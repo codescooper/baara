@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-type View = "accueil" | "caisse" | "stock" | "depenses" | "ecosysteme" | "langues";
+type View = "accueil" | "caisse" | "stock" | "depenses" | "credit" | "ecosysteme" | "langues";
 type Product = { id: number; name: string; emoji: string; price: number; cost: number; stock: number; min: number; unit: string };
 type Cart = Record<number, number>;
 type Expense = { id: number; label: string; category: string; amount: number };
+type Credit = { id: number; customer: string; phone: string; amount: number; paid: number; due: string; reason: string };
 type Receipt = { id: string; items: { name: string; qty: number; price: number }[]; total: number; method: string; date: string };
 
 const seedProducts: Product[] = [
@@ -24,6 +25,7 @@ export default function Home() {
   const [products, setProducts] = useState<Product[]>(seedProducts);
   const [cart, setCart] = useState<Cart>({});
   const [expenses, setExpenses] = useState<Expense[]>([{ id: 1, label: "Transport du matin", category: "Transport", amount: 3000 }]);
+  const [credits, setCredits] = useState<Credit[]>([{ id: 1, customer: "Moussa Koné", phone: "+225 07 00 00 00", amount: 12500, paid: 5000, due: "5 août", reason: "Riz et huile" }, { id: 2, customer: "Fatou Diallo", phone: "+225 05 00 00 00", amount: 8000, paid: 0, due: "Aujourd’hui", reason: "Produits boutique" }]);
   const [sales, setSales] = useState<Receipt[]>([]);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [online, setOnline] = useState(true);
@@ -39,6 +41,7 @@ export default function Home() {
           setProducts(data.products || seedProducts);
           setExpenses(data.expenses || []);
           setSales(data.sales || []);
+          setCredits(data.credits || []);
         });
       } catch { /* conserver les données de démonstration */ }
     }
@@ -51,8 +54,8 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("baara-data", JSON.stringify({ products, expenses, sales }));
-  }, [products, expenses, sales]);
+    localStorage.setItem("baara-data", JSON.stringify({ products, expenses, sales, credits }));
+  }, [products, expenses, sales, credits]);
 
   const cartItems = products.filter(p => cart[p.id]).map(p => ({ ...p, qty: cart[p.id] }));
   const total = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
@@ -88,7 +91,7 @@ export default function Home() {
     setTimeout(() => setNotice(""), 1800);
   };
 
-  const title = useMemo(() => ({ accueil: "Bonjour Aïssata", caisse: "Nouvelle vente", stock: "Mon stock", depenses: "Mes dépenses", ecosysteme: "Tout l’écosystème Baara", langues: "Baara Langues" }[view]), [view]);
+  const title = useMemo(() => ({ accueil: "Bonjour Aïssata", caisse: "Nouvelle vente", stock: "Mon stock", depenses: "Mes dépenses", credit: "Crédits clients", ecosysteme: "Tout l’écosystème Baara", langues: "Baara Langues" }[view]), [view]);
 
   return (
     <main className="app-shell">
@@ -99,6 +102,7 @@ export default function Home() {
           <NavButton active={view === "caisse"} icon="▣" label="Caisse" onClick={() => setView("caisse")} />
           <NavButton active={view === "stock"} icon="▤" label="Stock" onClick={() => setView("stock")} />
           <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => setView("depenses")} />
+          <NavButton active={view === "credit"} icon="↺" label="Crédit" onClick={() => setView("credit")} />
           <NavButton active={view === "ecosysteme"} icon="✦" label="Écosystème" onClick={() => setView("ecosysteme")} />
         </nav>
         <div className="shop-card"><span className="avatar">AB</span><div><b>Boutique Aïssata</b><small>Baara Essentiel · FCFA</small></div><span>⌄</span></div>
@@ -114,6 +118,7 @@ export default function Home() {
         {view === "caisse" && <Cashier products={products} cart={cart} total={total} onAdd={addToCart} onChange={(id, qty) => setCart(c => ({ ...c, [id]: Math.max(0, qty) }))} onCheckout={checkout} />}
         {view === "stock" && <Stock products={products} setProducts={setProducts} />}
         {view === "depenses" && <Expenses items={expenses} onAdd={() => setExpenseOpen(true)} />}
+        {view === "credit" && <Credits items={credits} setItems={setCredits} />}
         {view === "ecosysteme" && <Ecosystem onOpen={setView} />}
         {view === "langues" && <Languages />}
       </section>
@@ -184,6 +189,22 @@ function Expenses({ items, onAdd }: { items: Expense[]; onAdd: () => void }) {
   return <section className="panel table-panel"><div className="section-title"><div><p className="eyebrow">AUJOURD’HUI</p><h2>{money(items.reduce((s,x) => s+x.amount, 0))} dépensés</h2></div><button className="solid-button" onClick={onAdd}>＋ Nouvelle dépense</button></div><div className="expense-list">{items.map(item => <article key={item.id}><span className="stat-icon cream">↗</span><div><b>{item.label}</b><small>{item.category} · Aujourd’hui</small></div><strong>− {money(item.amount)}</strong></article>)}</div></section>;
 }
 
+function Credits({ items, setItems }: { items: Credit[]; setItems: React.Dispatch<React.SetStateAction<Credit[]>> }) {
+  const [adding,setAdding]=useState(false); const [payment,setPayment]=useState<Credit|null>(null);
+  const outstanding=items.reduce((sum,x)=>sum+Math.max(0,x.amount-x.paid),0);
+  return <><section className="credit-summary"><div><p className="eyebrow">À RÉCUPÉRER</p><strong>{money(outstanding)}</strong><small>{items.filter(x=>x.paid<x.amount).length} clients ont un solde ouvert</small></div><button onClick={()=>setAdding(true)}>＋ Accorder un crédit</button></section><section className="panel table-panel"><div className="section-title"><div><p className="eyebrow">CARNET NUMÉRIQUE</p><h2>Crédits en cours</h2></div><span className="trust-note">✓ Chaque opération produit une preuve</span></div><div className="credit-list">{items.map(item=>{const balance=Math.max(0,item.amount-item.paid);const progress=Math.min(100,item.paid/item.amount*100);return <article key={item.id}><span className="credit-avatar">{item.customer.split(" ").map(x=>x[0]).join("").slice(0,2)}</span><div className="credit-person"><b>{item.customer}</b><small>{item.reason} · Échéance : {item.due}</small><div className="progress"><i style={{width:`${progress}%`}} /></div></div><div className="credit-amount"><small>Reste à payer</small><strong>{money(balance)}</strong><span>{money(item.paid)} versés</span></div>{balance>0?<button onClick={()=>setPayment(item)}>＋ Versement</button>:<span className="paid-badge">Soldé</span>}</article>})}</div></section>{adding&&<CreditModal onClose={()=>setAdding(false)} onSave={credit=>{setItems(list=>[{...credit,id:Date.now(),paid:0},...list]);setAdding(false)}} />}{payment&&<PaymentModal credit={payment} onClose={()=>setPayment(null)} onSave={amount=>{setItems(list=>list.map(x=>x.id===payment.id?{...x,paid:Math.min(x.amount,x.paid+amount)}:x));setPayment(null)}} />}</>;
+}
+
+function CreditModal({onClose,onSave}:{onClose:()=>void;onSave:(x:Omit<Credit,"id"|"paid">)=>void}){
+  const [customer,setCustomer]=useState("");const [phone,setPhone]=useState("");const [amount,setAmount]=useState("");const [due,setDue]=useState("");const [reason,setReason]=useState("");
+  return <div className="modal-backdrop" onMouseDown={onClose}><form className="modal" onMouseDown={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();onSave({customer,phone,amount:Number(amount),due,reason})}}><button type="button" className="close" onClick={onClose}>×</button><p className="eyebrow">NOUVEAU CRÉDIT</p><h2>Qui vous doit de l’argent ?</h2><label>Nom du client<input autoFocus required value={customer} onChange={e=>setCustomer(e.target.value)} /></label><label>Téléphone<input required value={phone} onChange={e=>setPhone(e.target.value)} placeholder="+225…" /></label><div className="form-row"><label>Montant<input required type="number" min="1" value={amount} onChange={e=>setAmount(e.target.value)} /></label><label>Échéance<input required value={due} onChange={e=>setDue(e.target.value)} placeholder="15 août" /></label></div><label>Motif<input required value={reason} onChange={e=>setReason(e.target.value)} placeholder="Produits achetés" /></label><div className="confirm-warning">Le client doit confirmer le montant avant l’enregistrement.</div><button className="confirm" type="submit">Confirmer et créer la preuve</button></form></div>
+}
+
+function PaymentModal({credit,onClose,onSave}:{credit:Credit;onClose:()=>void;onSave:(n:number)=>void}){
+  const [amount,setAmount]=useState("");const balance=credit.amount-credit.paid;
+  return <div className="modal-backdrop" onMouseDown={onClose}><form className="modal payment-modal" onMouseDown={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();onSave(Number(amount))}}><button type="button" className="close" onClick={onClose}>×</button><p className="eyebrow">VERSEMENT CLIENT</p><h2>{credit.customer}</h2><p>Solde actuel : <b>{money(balance)}</b></p><label>Montant reçu<input autoFocus required type="number" min="1" max={balance} value={amount} onChange={e=>setAmount(e.target.value)} /></label><button className="confirm" type="submit">Enregistrer et générer la preuve</button></form></div>
+}
+
 const ecosystemGroups = [
   { title: "Gérer aujourd’hui", note: "Le socle quotidien, disponible même sans connexion.", modules: [
     { name:"Baara Caisse", icon:"▣", text:"Ventes rapides, espèces, mobile money et reçus.", state:"Disponible", tone:"green" },
@@ -196,7 +217,7 @@ const ecosystemGroups = [
     { name:"Baara Pay", icon:"●", text:"Paiements vérifiés et rapprochement automatique.", state:"Bientôt", tone:"blue" },
     { name:"Baara Shop", icon:"⌂", text:"Catalogue public, commandes et vente à distance.", state:"Bientôt", tone:"coral" },
     { name:"Baara Fidélité", icon:"♡", text:"Points, coupons QR et offres ciblées.", state:"Planifié", tone:"violet" },
-    { name:"Baara Crédit", icon:"↺", text:"Carnet de dettes, versements et rappels clients.", state:"Planifié", tone:"orange" },
+    { name:"Baara Crédit", icon:"↺", text:"Carnet de dettes, versements et rappels clients.", state:"Prototype", tone:"orange" },
   ]},
   { title: "Développer et connecter", note: "Les capacités pour passer d’une boutique à un réseau.", modules: [
     { name:"Baara Pro", icon:"◆", text:"Personnel, permissions, commissions et multi-boutiques.", state:"Planifié", tone:"violet" },
@@ -208,7 +229,7 @@ const ecosystemGroups = [
 
 function Ecosystem({ onOpen }: { onOpen: (v: View) => void }) {
   return <div className="ecosystem-page"><section className="ecosystem-hero"><div><p className="eyebrow">BAARA, UN SEUL COMPTE</p><h2>Les bons outils, au bon moment.</h2><p>Commencez simplement avec la caisse et le stock. Activez de nouveaux services à mesure que votre activité grandit.</p></div><div className="ecosystem-orbit"><span>B</span><i>Pay</i><i>Stock</i><i>Pro</i><i>Shop</i></div></section>
-    {ecosystemGroups.map((group, index) => <section className="ecosystem-group" key={group.title}><div className="group-heading"><span>0{index+1}</span><div><h3>{group.title}</h3><p>{group.note}</p></div></div><div className="module-grid">{group.modules.map(module => <article key={module.name} className="module-card"><span className={`module-icon ${module.tone}`}>{module.icon}</span><div className="module-state">{module.state}</div><h4>{module.name}</h4><p>{module.text}</p>{module.state === "Disponible" || module.state === "Prototype" ? <button onClick={() => onOpen(module.name.includes("Traduction") ? "langues" : module.name.includes("Stock") ? "stock" : module.name.includes("Dépenses") ? "depenses" : "caisse")}>Ouvrir →</button> : <small>Inclus dans la feuille de route</small>}</article>)}</div></section>)}
+    {ecosystemGroups.map((group, index) => <section className="ecosystem-group" key={group.title}><div className="group-heading"><span>0{index+1}</span><div><h3>{group.title}</h3><p>{group.note}</p></div></div><div className="module-grid">{group.modules.map(module => <article key={module.name} className="module-card"><span className={`module-icon ${module.tone}`}>{module.icon}</span><div className="module-state">{module.state}</div><h4>{module.name}</h4><p>{module.text}</p>{module.state === "Disponible" || module.state === "Prototype" ? <button onClick={() => onOpen(module.name.includes("Traduction") ? "langues" : module.name.includes("Crédit") ? "credit" : module.name.includes("Stock") ? "stock" : module.name.includes("Dépenses") ? "depenses" : "caisse")}>Ouvrir →</button> : <small>Inclus dans la feuille de route</small>}</article>)}</div></section>)}
     <section className="field-network"><div><p className="eyebrow">AU-DELÀ DE L’APPLICATION</p><h3>Un réseau pour accompagner chaque commerce.</h3><p>Agents Baara, kits QR, formation en langues locales, assistance téléphonique et partenaires agréés complètent la plateforme sur le terrain.</p></div><div className="network-points"><span>Agents terrain</span><span>Kits QR</span><span>Formation</span><span>Partenaires</span></div></section>
     <section className="language-fund"><div className="language-mark">◖))</div><div><p className="eyebrow">BAARA LANGUES · ENGAGEMENT OUVERT</p><h3>Faire entendre chaque langue africaine.</h3><p>À terme, Baara Voice doit comprendre et parler les langues locales africaines. Une part des revenus de BAARA financera des projets open source de collecte consentie, transcription, traduction et synthèse vocale.</p><div className="fund-principles"><span>Données consenties</span><span>Code ouvert</span><span>Communautés rémunérées</span><span>Résultats publiés</span></div></div><strong>Une technologie construite avec les communautés, utile au-delà de BAARA.</strong></section>
   </div>;
