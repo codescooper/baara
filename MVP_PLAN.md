@@ -1,4 +1,4 @@
-# QR SHOP — plan détaillé du MVP
+# BAARA — plan détaillé du MVP
 
 ## Objectif
 

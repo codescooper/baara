@@ -31,7 +31,7 @@ export default function Home() {
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    const stored = localStorage.getItem("qr-shop-demo");
+    const stored = localStorage.getItem("baara-data") || localStorage.getItem("qr-shop-demo");
     if (stored) {
       try {
         const data = JSON.parse(stored);
@@ -51,7 +51,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("qr-shop-demo", JSON.stringify({ products, expenses, sales }));
+    localStorage.setItem("baara-data", JSON.stringify({ products, expenses, sales }));
   }, [products, expenses, sales]);
 
   const cartItems = products.filter(p => cart[p.id]).map(p => ({ ...p, qty: cart[p.id] }));
@@ -71,7 +71,7 @@ export default function Home() {
   const checkout = (method: string) => {
     if (!cartItems.length) return;
     const next: Receipt = {
-      id: `QS-${String(2048 + sales.length).padStart(5, "0")}`,
+      id: `BA-${String(2048 + sales.length).padStart(5, "0")}`,
       items: cartItems.map(i => ({ name: i.name, qty: i.qty, price: i.price })),
       total, method, date: new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }).format(new Date()),
     };
@@ -93,14 +93,14 @@ export default function Home() {
   return (
     <main className="app-shell">
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark">Q</span><div><strong>QR SHOP</strong><small>Scanner. Gérer. Développer.</small></div></div>
+        <div className="brand"><span className="brand-mark">B</span><div><strong>BAARA</strong><small>Votre activité, bien gérée.</small></div></div>
         <nav aria-label="Navigation principale">
           <NavButton active={view === "accueil"} icon="⌂" label="Accueil" onClick={() => setView("accueil")} />
           <NavButton active={view === "caisse"} icon="▣" label="Caisse" onClick={() => setView("caisse")} />
           <NavButton active={view === "stock"} icon="▤" label="Stock" onClick={() => setView("stock")} />
           <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => setView("depenses")} />
         </nav>
-        <div className="shop-card"><span className="avatar">AB</span><div><b>Boutique Aïssata</b><small>Abidjan · FCFA</small></div><span>⌄</span></div>
+        <div className="shop-card"><span className="avatar">AB</span><div><b>Boutique Aïssata</b><small>Baara Essentiel · FCFA</small></div><span>⌄</span></div>
       </aside>
 
       <section className="workspace">
@@ -153,7 +153,7 @@ function Dashboard({ sales, expenses, profit, low, onView, onSpeak }: { sales: n
     <section className="panel stock-alerts"><div className="section-title"><div><p className="eyebrow">À SURVEILLER</p><h2>Stock bientôt épuisé</h2></div><button className="text-button" onClick={() => onView("stock")}>Voir le stock →</button></div>
       <div className="alert-list">{low.map(p => <article key={p.id}><span className="product-emoji">{p.emoji}</span><div><b>{p.name}</b><small>{p.stock} {p.unit}{p.stock > 1 ? "s" : ""} restant{p.stock > 1 ? "s" : ""}</small></div><span className={p.stock <= 2 ? "danger badge" : "warning badge"}>{p.stock <= 2 ? "Critique" : "Faible"}</span></article>)}</div>
     </section>
-    <section className="panel insight"><span>✦</span><div><p className="eyebrow">CONSEIL QR SHOP</p><h3>L’huile pourrait être épuisée avant vendredi.</h3><p>Vous en vendez environ 2 par jour. Pensez à commander au moins 10 litres.</p><button onClick={() => onView("stock")}>Préparer le stock</button></div></section>
+    <section className="panel insight"><span>✦</span><div><p className="eyebrow">CONSEIL BAARA</p><h3>L’huile pourrait être épuisée avant vendredi.</h3><p>Vous en vendez environ 2 par jour. Pensez à commander au moins 10 litres.</p><button onClick={() => onView("stock")}>Préparer le stock</button></div></section>
   </div>;
 }
 
@@ -165,7 +165,7 @@ function Cashier({ products, cart, total, onAdd, onChange, onCheckout }: { produ
 
 function Stock({ products, setProducts }: { products: Product[]; setProducts: React.Dispatch<React.SetStateAction<Product[]>> }) {
   const [adding, setAdding] = useState(false);
-  const exportData = () => { const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), products }, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "qr-shop-sauvegarde.json"; a.click(); URL.revokeObjectURL(url); };
+  const exportData = () => { const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), products }, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "baara-sauvegarde.json"; a.click(); URL.revokeObjectURL(url); };
   return <><section className="panel table-panel"><div className="section-title"><div><p className="eyebrow">{products.length} PRODUITS</p><h2>Inventaire de la boutique</h2></div><div className="header-buttons"><button className="outline-button" onClick={exportData}>↓ Sauvegarder</button><button className="solid-button" onClick={() => setAdding(true)}>＋ Ajouter un produit</button></div></div><div className="stock-table">{products.map(p => <article key={p.id}><span className="product-emoji">{p.emoji}</span><div className="product-name"><b>{p.name}</b><small>{money(p.price)} / {p.unit}</small></div><span className={p.stock <= p.min ? "warning badge" : "success badge"}>{p.stock <= p.min ? "Stock faible" : "En stock"}</span><strong>{p.stock} {p.unit}</strong><button aria-label={`Ajouter du stock pour ${p.name}`} onClick={() => setProducts(list => list.map(x => x.id === p.id ? { ...x, stock: x.stock + 5 } : x))}>＋5</button></article>)}</div></section>{adding && <ProductModal onClose={() => setAdding(false)} onSave={p => { setProducts(list => [...list, { ...p, id: Date.now() }]); setAdding(false); }} />}</>;
 }
 
