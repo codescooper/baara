@@ -1,0 +1,178 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+
+type View = "accueil" | "caisse" | "stock" | "depenses";
+type Product = { id: number; name: string; emoji: string; price: number; cost: number; stock: number; min: number; unit: string };
+type Cart = Record<number, number>;
+type Expense = { id: number; label: string; category: string; amount: number };
+type Receipt = { id: string; items: { name: string; qty: number; price: number }[]; total: number; method: string; date: string };
+
+const seedProducts: Product[] = [
+  { id: 1, name: "Riz local", emoji: "🍚", price: 750, cost: 540, stock: 18, min: 6, unit: "kg" },
+  { id: 2, name: "Huile", emoji: "🫗", price: 1200, cost: 900, stock: 4, min: 5, unit: "litre" },
+  { id: 3, name: "Tomates", emoji: "🍅", price: 500, cost: 320, stock: 12, min: 5, unit: "panier" },
+  { id: 4, name: "Savon", emoji: "🧼", price: 400, cost: 260, stock: 2, min: 4, unit: "pièce" },
+  { id: 5, name: "Sucre", emoji: "🧂", price: 650, cost: 480, stock: 9, min: 4, unit: "kg" },
+  { id: 6, name: "Jus bissap", emoji: "🥤", price: 300, cost: 150, stock: 21, min: 8, unit: "bouteille" },
+];
+
+const money = (value: number) => `${new Intl.NumberFormat("fr-FR").format(value)} F`;
+
+export default function Home() {
+  const [view, setView] = useState<View>("accueil");
+  const [products, setProducts] = useState<Product[]>(seedProducts);
+  const [cart, setCart] = useState<Cart>({});
+  const [expenses, setExpenses] = useState<Expense[]>([{ id: 1, label: "Transport du matin", category: "Transport", amount: 3000 }]);
+  const [sales, setSales] = useState<Receipt[]>([]);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [online, setOnline] = useState(true);
+  const [expenseOpen, setExpenseOpen] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    const stored = localStorage.getItem("qr-shop-demo");
+    if (stored) {
+      try {
+        const data = JSON.parse(stored);
+        setProducts(data.products || seedProducts);
+        setExpenses(data.expenses || []);
+        setSales(data.sales || []);
+      } catch { /* conserver les données de démonstration */ }
+    }
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("qr-shop-demo", JSON.stringify({ products, expenses, sales }));
+  }, [products, expenses, sales]);
+
+  const cartItems = products.filter(p => cart[p.id]).map(p => ({ ...p, qty: cart[p.id] }));
+  const total = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const todaySales = sales.reduce((sum, sale) => sum + sale.total, 0) + 124500;
+  const todayExpenses = expenses.reduce((sum, item) => sum + item.amount, 0);
+  const profit = Math.max(0, Math.round(todaySales * .28 - todayExpenses));
+  const lowStock = products.filter(p => p.stock <= p.min);
+
+  const addToCart = (id: number) => {
+    const product = products.find(p => p.id === id)!;
+    setCart(current => ({ ...current, [id]: Math.min((current[id] || 0) + 1, product.stock) }));
+    setNotice(`${product.name} ajouté`);
+    setTimeout(() => setNotice(""), 1300);
+  };
+
+  const checkout = (method: string) => {
+    if (!cartItems.length) return;
+    const next: Receipt = {
+      id: `QS-${String(2048 + sales.length).padStart(5, "0")}`,
+      items: cartItems.map(i => ({ name: i.name, qty: i.qty, price: i.price })),
+      total, method, date: new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }).format(new Date()),
+    };
+    setProducts(list => list.map(p => cart[p.id] ? { ...p, stock: p.stock - cart[p.id] } : p));
+    setSales(list => [next, ...list]);
+    setCart({});
+    setReceipt(next);
+  };
+
+  const speakSummary = () => {
+    const text = `Aujourd’hui, vous avez vendu ${todaySales} francs. Vos dépenses sont de ${todayExpenses} francs. Votre bénéfice estimé est de ${profit} francs.`;
+    if ("speechSynthesis" in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+    setNotice("Résumé vocal lancé");
+    setTimeout(() => setNotice(""), 1800);
+  };
+
+  const title = useMemo(() => ({ accueil: "Bonjour Aïssata", caisse: "Nouvelle vente", stock: "Mon stock", depenses: "Mes dépenses" }[view]), [view]);
+
+  return (
+    <main className="app-shell">
+      <aside className="sidebar">
+        <div className="brand"><span className="brand-mark">Q</span><div><strong>QR SHOP</strong><small>Scanner. Gérer. Développer.</small></div></div>
+        <nav aria-label="Navigation principale">
+          <NavButton active={view === "accueil"} icon="⌂" label="Accueil" onClick={() => setView("accueil")} />
+          <NavButton active={view === "caisse"} icon="▣" label="Caisse" onClick={() => setView("caisse")} />
+          <NavButton active={view === "stock"} icon="▤" label="Stock" onClick={() => setView("stock")} />
+          <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => setView("depenses")} />
+        </nav>
+        <div className="shop-card"><span className="avatar">AB</span><div><b>Boutique Aïssata</b><small>Abidjan · FCFA</small></div><span>⌄</span></div>
+      </aside>
+
+      <section className="workspace">
+        <header className="topbar">
+          <div><p className="eyebrow">Lundi 3 août</p><h1>{title}</h1></div>
+          <div className="top-actions"><span className={`network ${online ? "is-online" : ""}`}>● {online ? "Synchronisé" : "Hors connexion"}</span><button className="icon-button" aria-label="Notifications">♢<i>{lowStock.length}</i></button></div>
+        </header>
+
+        {view === "accueil" && <Dashboard sales={todaySales} expenses={todayExpenses} profit={profit} low={lowStock} onView={setView} onSpeak={speakSummary} />}
+        {view === "caisse" && <Cashier products={products} cart={cart} total={total} onAdd={addToCart} onChange={(id, qty) => setCart(c => ({ ...c, [id]: Math.max(0, qty) }))} onCheckout={checkout} />}
+        {view === "stock" && <Stock products={products} setProducts={setProducts} />}
+        {view === "depenses" && <Expenses items={expenses} onAdd={() => setExpenseOpen(true)} />}
+      </section>
+
+      <nav className="mobile-nav" aria-label="Navigation mobile">
+        <NavButton active={view === "accueil"} icon="⌂" label="Accueil" onClick={() => setView("accueil")} />
+        <NavButton active={view === "caisse"} icon="▣" label="Caisse" onClick={() => setView("caisse")} />
+        <button className="scan-fab" onClick={() => { setView("caisse"); setNotice("Scanner prêt"); }}>⌗<span>Scanner</span></button>
+        <NavButton active={view === "stock"} icon="▤" label="Stock" onClick={() => setView("stock")} />
+        <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => setView("depenses")} />
+      </nav>
+
+      {expenseOpen && <ExpenseModal onClose={() => setExpenseOpen(false)} onSave={item => { setExpenses(list => [{ ...item, id: Date.now() }, ...list]); setExpenseOpen(false); }} />}
+      {receipt && <ReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />}
+      {notice && <div className="toast" role="status">✓ {notice}</div>}
+    </main>
+  );
+}
+
+function NavButton({ active, icon, label, onClick }: { active: boolean; icon: string; label: string; onClick: () => void }) {
+  return <button className={active ? "active" : ""} onClick={onClick}><span>{icon}</span>{label}</button>;
+}
+
+function Dashboard({ sales, expenses, profit, low, onView, onSpeak }: { sales: number; expenses: number; profit: number; low: Product[]; onView: (v: View) => void; onSpeak: () => void }) {
+  return <div className="page-grid">
+    <section className="hero-card">
+      <div><span className="pill">AUJOURD’HUI</span><p>Chiffre d’affaires</p><strong>{money(sales)}</strong><small><b>↑ 12%</b> par rapport à hier</small></div>
+      <button className="listen" onClick={onSpeak}><span>◖))</span><div><b>Écouter mon résumé</b><small>Ventes, dépenses et bénéfice</small></div></button>
+    </section>
+    <section className="quick-actions">
+      <button className="primary-action" onClick={() => onView("caisse")}><span>⌗</span><div><b>Faire une vente</b><small>Scanner ou choisir un produit</small></div><em>→</em></button>
+      <button onClick={() => onView("stock")}><span>＋</span><div><b>Ajouter un produit</b><small>Photo, prix et quantité</small></div><em>→</em></button>
+      <button onClick={() => onView("depenses")}><span>↗</span><div><b>Noter une dépense</b><small>Montant et catégorie</small></div><em>→</em></button>
+    </section>
+    <section className="stats-row">
+      <article><span className="stat-icon mint">↗</span><div><small>Bénéfice estimé</small><strong>{money(profit)}</strong><p className="positive">↑ 8% cette semaine</p></div></article>
+      <article><span className="stat-icon cream">↙</span><div><small>Dépenses</small><strong>{money(expenses)}</strong><p>3 opérations aujourd’hui</p></div></article>
+      <article><span className="stat-icon blue">▣</span><div><small>Ventes</small><strong>47</strong><p>Panier moyen : 2 649 F</p></div></article>
+    </section>
+    <section className="panel stock-alerts"><div className="section-title"><div><p className="eyebrow">À SURVEILLER</p><h2>Stock bientôt épuisé</h2></div><button className="text-button" onClick={() => onView("stock")}>Voir le stock →</button></div>
+      <div className="alert-list">{low.map(p => <article key={p.id}><span className="product-emoji">{p.emoji}</span><div><b>{p.name}</b><small>{p.stock} {p.unit}{p.stock > 1 ? "s" : ""} restant{p.stock > 1 ? "s" : ""}</small></div><span className={p.stock <= 2 ? "danger badge" : "warning badge"}>{p.stock <= 2 ? "Critique" : "Faible"}</span></article>)}</div>
+    </section>
+    <section className="panel insight"><span>✦</span><div><p className="eyebrow">CONSEIL QR SHOP</p><h3>L’huile pourrait être épuisée avant vendredi.</h3><p>Vous en vendez environ 2 par jour. Pensez à commander au moins 10 litres.</p><button onClick={() => onView("stock")}>Préparer le stock</button></div></section>
+  </div>;
+}
+
+function Cashier({ products, cart, total, onAdd, onChange, onCheckout }: { products: Product[]; cart: Cart; total: number; onAdd: (id: number) => void; onChange: (id: number, q: number) => void; onCheckout: (m: string) => void }) {
+  const [method, setMethod] = useState("Espèces");
+  return <div className="cashier-layout"><section><div className="search-row"><label><span>⌕</span><input aria-label="Rechercher un produit" placeholder="Rechercher un produit…" /></label><button className="scan-button">⌗ Scanner un QR</button></div><div className="product-grid">{products.map(p => <button key={p.id} className="product-card" onClick={() => onAdd(p.id)} disabled={!p.stock}><span>{p.emoji}</span><b>{p.name}</b><small>{p.stock} en stock</small><strong>{money(p.price)}</strong><i>＋</i></button>)}</div></section>
+    <aside className="cart-panel"><div className="section-title"><h2>Panier</h2><span>{Object.values(cart).reduce((a,b) => a+b,0)} article(s)</span></div><div className="cart-items">{products.filter(p => cart[p.id]).map(p => <article key={p.id}><span>{p.emoji}</span><div><b>{p.name}</b><small>{money(p.price)}</small></div><div className="stepper"><button onClick={() => onChange(p.id, cart[p.id]-1)}>−</button><b>{cart[p.id]}</b><button onClick={() => onChange(p.id, cart[p.id]+1)}>＋</button></div></article>)}{!total && <div className="empty"><span>🧺</span><b>Le panier est vide</b><p>Touchez un produit pour l’ajouter.</p></div>}</div><div className="cart-footer"><div className="total"><span>Total</span><strong>{money(total)}</strong></div><div className="payment"><button className={method === "Espèces" ? "active" : ""} onClick={() => setMethod("Espèces")}>💵 Espèces</button><button className={method === "Mobile money" ? "active" : ""} onClick={() => setMethod("Mobile money")}>📱 Mobile</button></div><button className="confirm" disabled={!total} onClick={() => onCheckout(method)}>Confirmer la vente <span>→</span></button></div></aside></div>;
+}
+
+function Stock({ products, setProducts }: { products: Product[]; setProducts: React.Dispatch<React.SetStateAction<Product[]>> }) {
+  return <section className="panel table-panel"><div className="section-title"><div><p className="eyebrow">{products.length} PRODUITS</p><h2>Inventaire de la boutique</h2></div><button className="solid-button">＋ Ajouter un produit</button></div><div className="stock-table">{products.map(p => <article key={p.id}><span className="product-emoji">{p.emoji}</span><div className="product-name"><b>{p.name}</b><small>{money(p.price)} / {p.unit}</small></div><span className={p.stock <= p.min ? "warning badge" : "success badge"}>{p.stock <= p.min ? "Stock faible" : "En stock"}</span><strong>{p.stock} {p.unit}</strong><button aria-label={`Ajouter du stock pour ${p.name}`} onClick={() => setProducts(list => list.map(x => x.id === p.id ? { ...x, stock: x.stock + 5 } : x))}>＋5</button></article>)}</div></section>;
+}
+
+function Expenses({ items, onAdd }: { items: Expense[]; onAdd: () => void }) {
+  return <section className="panel table-panel"><div className="section-title"><div><p className="eyebrow">AUJOURD’HUI</p><h2>{money(items.reduce((s,x) => s+x.amount, 0))} dépensés</h2></div><button className="solid-button" onClick={onAdd}>＋ Nouvelle dépense</button></div><div className="expense-list">{items.map(item => <article key={item.id}><span className="stat-icon cream">↗</span><div><b>{item.label}</b><small>{item.category} · Aujourd’hui</small></div><strong>− {money(item.amount)}</strong></article>)}</div></section>;
+}
+
+function ExpenseModal({ onClose, onSave }: { onClose: () => void; onSave: (x: Omit<Expense,"id">) => void }) {
+  const [amount, setAmount] = useState(""); const [label, setLabel] = useState(""); const [category, setCategory] = useState("Transport");
+  return <div className="modal-backdrop" onMouseDown={onClose}><form className="modal" onMouseDown={e => e.stopPropagation()} onSubmit={e => { e.preventDefault(); onSave({ amount: Number(amount), label: label || category, category }); }}><button type="button" className="close" onClick={onClose}>×</button><p className="eyebrow">DÉPENSE</p><h2>Qu’avez-vous payé ?</h2><label>Montant (FCFA)<input autoFocus type="number" min="1" required value={amount} onChange={e => setAmount(e.target.value)} placeholder="3 000" /></label><label>Motif<input value={label} onChange={e => setLabel(e.target.value)} placeholder="Transport du matin" /></label><label>Catégorie<select value={category} onChange={e => setCategory(e.target.value)}><option>Transport</option><option>Achats</option><option>Loyer</option><option>Électricité</option><option>Entretien</option></select></label><button className="confirm" type="submit">Enregistrer la dépense</button></form></div>;
+}
+
+function ReceiptModal({ receipt, onClose }: { receipt: Receipt; onClose: () => void }) {
+  return <div className="modal-backdrop"><section className="modal receipt"><div className="success-check">✓</div><p className="eyebrow">VENTE TERMINÉE</p><h2>{money(receipt.total)}</h2><small>{receipt.id} · {receipt.date}</small><div className="receipt-lines">{receipt.items.map((i, n) => <p key={n}><span>{i.qty} × {i.name}</span><b>{money(i.qty*i.price)}</b></p>)}<p><span>Paiement</span><b>{receipt.method}</b></p></div><div className="qr-demo" aria-label="QR du reçu"><span>QR</span></div><p className="receipt-help">Le client peut scanner ce code pour retrouver son reçu.</p><button className="confirm" onClick={() => window.print()}>Imprimer le reçu</button><button className="secondary-button" onClick={onClose}>Terminer</button></section></div>;
+}
