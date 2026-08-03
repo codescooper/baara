@@ -31,6 +31,9 @@ export default function Home() {
   const [online, setOnline] = useState(true);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [syncReady, setSyncReady] = useState(false);
+  const [syncState, setSyncState] = useState<"local"|"syncing"|"synced"|"error">("local");
+  const [identity, setIdentity] = useState("");
 
   useEffect(() => {
     const stored = localStorage.getItem("baara-data") || localStorage.getItem("qr-shop-demo");
@@ -50,12 +53,32 @@ export default function Home() {
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    fetch("/api/sync").then(async response => {
+      if (!response.ok) throw new Error("sync unavailable");
+      const cloud = await response.json();
+      setIdentity(cloud.user?.name || cloud.user?.email || "Compte Baara");
+      if (cloud.snapshot) {
+        setProducts(cloud.snapshot.products || seedProducts);
+        setExpenses(cloud.snapshot.expenses || []);
+        setSales(cloud.snapshot.sales || []);
+        setCredits(cloud.snapshot.credits || []);
+      }
+      setSyncState("synced");
+    }).catch(() => setSyncState("local")).finally(() => setSyncReady(true));
     return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
   }, []);
 
   useEffect(() => {
     localStorage.setItem("baara-data", JSON.stringify({ products, expenses, sales, credits }));
-  }, [products, expenses, sales, credits]);
+    if (!syncReady || !navigator.onLine) return;
+    const timer = window.setTimeout(() => {
+      setSyncState("syncing");
+      fetch("/api/sync", { method:"PUT", headers:{"content-type":"application/json"}, body:JSON.stringify({ products, expenses, sales, credits }) })
+        .then(response => { if (!response.ok) throw new Error("sync failed"); setSyncState("synced"); })
+        .catch(() => setSyncState("error"));
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [products, expenses, sales, credits, syncReady]);
 
   const cartItems = products.filter(p => cart[p.id]).map(p => ({ ...p, qty: cart[p.id] }));
   const total = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
@@ -111,7 +134,7 @@ export default function Home() {
       <section className="workspace">
         <header className="topbar">
           <div><p className="eyebrow">Lundi 3 août</p><h1>{title}</h1></div>
-          <div className="top-actions"><span className={`network ${online ? "is-online" : ""}`}>● {online ? "Synchronisé" : "Hors connexion"}</span><button className="icon-button" aria-label="Notifications">♢<i>{lowStock.length}</i></button></div>
+          <div className="top-actions"><div className="identity-chip"><b>{identity || "Baara ID"}</b><small>{syncState === "syncing" ? "Synchronisation…" : syncState === "synced" ? "Données sécurisées" : syncState === "error" ? "À resynchroniser" : "Mode appareil"}</small></div><span className={`network ${online ? "is-online" : ""}`}>● {online ? "En ligne" : "Hors connexion"}</span><button className="icon-button" aria-label="Notifications">♢<i>{lowStock.length}</i></button></div>
         </header>
 
         {view === "accueil" && <Dashboard sales={todaySales} expenses={todayExpenses} profit={profit} low={lowStock} onView={setView} onSpeak={speakSummary} />}
