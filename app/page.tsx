@@ -35,15 +35,18 @@ export default function Home() {
     if (stored) {
       try {
         const data = JSON.parse(stored);
-        setProducts(data.products || seedProducts);
-        setExpenses(data.expenses || []);
-        setSales(data.sales || []);
+        queueMicrotask(() => {
+          setProducts(data.products || seedProducts);
+          setExpenses(data.expenses || []);
+          setSales(data.sales || []);
+        });
       } catch { /* conserver les données de démonstration */ }
     }
     const update = () => setOnline(navigator.onLine);
     update();
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
   }, []);
 
@@ -161,7 +164,14 @@ function Cashier({ products, cart, total, onAdd, onChange, onCheckout }: { produ
 }
 
 function Stock({ products, setProducts }: { products: Product[]; setProducts: React.Dispatch<React.SetStateAction<Product[]>> }) {
-  return <section className="panel table-panel"><div className="section-title"><div><p className="eyebrow">{products.length} PRODUITS</p><h2>Inventaire de la boutique</h2></div><button className="solid-button">＋ Ajouter un produit</button></div><div className="stock-table">{products.map(p => <article key={p.id}><span className="product-emoji">{p.emoji}</span><div className="product-name"><b>{p.name}</b><small>{money(p.price)} / {p.unit}</small></div><span className={p.stock <= p.min ? "warning badge" : "success badge"}>{p.stock <= p.min ? "Stock faible" : "En stock"}</span><strong>{p.stock} {p.unit}</strong><button aria-label={`Ajouter du stock pour ${p.name}`} onClick={() => setProducts(list => list.map(x => x.id === p.id ? { ...x, stock: x.stock + 5 } : x))}>＋5</button></article>)}</div></section>;
+  const [adding, setAdding] = useState(false);
+  const exportData = () => { const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), products }, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "qr-shop-sauvegarde.json"; a.click(); URL.revokeObjectURL(url); };
+  return <><section className="panel table-panel"><div className="section-title"><div><p className="eyebrow">{products.length} PRODUITS</p><h2>Inventaire de la boutique</h2></div><div className="header-buttons"><button className="outline-button" onClick={exportData}>↓ Sauvegarder</button><button className="solid-button" onClick={() => setAdding(true)}>＋ Ajouter un produit</button></div></div><div className="stock-table">{products.map(p => <article key={p.id}><span className="product-emoji">{p.emoji}</span><div className="product-name"><b>{p.name}</b><small>{money(p.price)} / {p.unit}</small></div><span className={p.stock <= p.min ? "warning badge" : "success badge"}>{p.stock <= p.min ? "Stock faible" : "En stock"}</span><strong>{p.stock} {p.unit}</strong><button aria-label={`Ajouter du stock pour ${p.name}`} onClick={() => setProducts(list => list.map(x => x.id === p.id ? { ...x, stock: x.stock + 5 } : x))}>＋5</button></article>)}</div></section>{adding && <ProductModal onClose={() => setAdding(false)} onSave={p => { setProducts(list => [...list, { ...p, id: Date.now() }]); setAdding(false); }} />}</>;
+}
+
+function ProductModal({ onClose, onSave }: { onClose: () => void; onSave: (p: Omit<Product,"id">) => void }) {
+  const [name,setName]=useState(""); const [price,setPrice]=useState(""); const [cost,setCost]=useState(""); const [stock,setStock]=useState(""); const [unit,setUnit]=useState("pièce"); const [emoji,setEmoji]=useState("📦");
+  return <div className="modal-backdrop" onMouseDown={onClose}><form className="modal" onMouseDown={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();onSave({name,emoji,price:Number(price),cost:Number(cost)||0,stock:Number(stock),min:Math.max(1,Math.ceil(Number(stock)*.2)),unit});}}><button type="button" className="close" onClick={onClose}>×</button><p className="eyebrow">CATALOGUE</p><h2>Ajouter un produit</h2><div className="form-row"><label>Icône<input value={emoji} maxLength={3} onChange={e=>setEmoji(e.target.value)} /></label><label>Nom<input autoFocus required value={name} onChange={e=>setName(e.target.value)} placeholder="Ex. Farine" /></label></div><div className="form-row"><label>Prix de vente<input required type="number" min="1" value={price} onChange={e=>setPrice(e.target.value)} /></label><label>Prix d’achat<input type="number" min="0" value={cost} onChange={e=>setCost(e.target.value)} /></label></div><div className="form-row"><label>Quantité<input required type="number" min="0" value={stock} onChange={e=>setStock(e.target.value)} /></label><label>Unité<select value={unit} onChange={e=>setUnit(e.target.value)}><option>pièce</option><option>kg</option><option>litre</option><option>carton</option><option>sac</option></select></label></div><button className="confirm" type="submit">Créer le produit et son QR</button></form></div>;
 }
 
 function Expenses({ items, onAdd }: { items: Expense[]; onAdd: () => void }) {
