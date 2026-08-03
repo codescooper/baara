@@ -22,7 +22,21 @@ BAARA n’affiche jamais toute sa puissance au premier jour. Le commerçant comm
 - **Baara QR** : boutique, produit, service, commande, reçu et emplacement.
 - **Baara Sync** : opérations hors connexion, reprise et résolution des conflits.
 - **Baara Trust** : permissions, journal inviolable, limites et double validation.
-- **Baara Voice** : lecture, dictée, langues locales et contenus enregistrés.
+- **Baara Voice** : lecture, dictée, traduction et synthèse vocale, avec l’objectif de couvrir progressivement toutes les langues locales africaines.
+
+## Baara Langues — fonds open source
+
+Une part des revenus annuels de BAARA finance des projets open source utiles à la traduction, la transcription, la reconnaissance et la synthèse vocale dans les langues africaines. Le pourcentage, les bénéficiaires, les montants et les résultats sont publiés chaque année.
+
+Le fonds applique cinq principes :
+
+1. obtenir un consentement explicite pour toute collecte de voix ou de texte ;
+2. rémunérer équitablement locuteurs, linguistes, traducteurs et communautés ;
+3. publier les corpus, modèles ou outils sous une licence ouverte lorsque les droits le permettent ;
+4. documenter les limites, biais, variantes dialectales et conditions d’utilisation ;
+5. permettre à d’autres services éducatifs, publics et technologiques de réutiliser les résultats.
+
+La couverture linguistique avance par vagues selon les pays de déploiement. Une langue n’est déclarée disponible qu’après des tests menés avec ses locuteurs et une mesure publique de la qualité.
 
 ## Réseau terrain
 
