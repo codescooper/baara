@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-type View = "accueil" | "caisse" | "stock" | "depenses";
+type View = "accueil" | "caisse" | "stock" | "depenses" | "ecosysteme";
 type Product = { id: number; name: string; emoji: string; price: number; cost: number; stock: number; min: number; unit: string };
 type Cart = Record<number, number>;
 type Expense = { id: number; label: string; category: string; amount: number };
@@ -88,7 +88,7 @@ export default function Home() {
     setTimeout(() => setNotice(""), 1800);
   };
 
-  const title = useMemo(() => ({ accueil: "Bonjour Aïssata", caisse: "Nouvelle vente", stock: "Mon stock", depenses: "Mes dépenses" }[view]), [view]);
+  const title = useMemo(() => ({ accueil: "Bonjour Aïssata", caisse: "Nouvelle vente", stock: "Mon stock", depenses: "Mes dépenses", ecosysteme: "Tout l’écosystème Baara" }[view]), [view]);
 
   return (
     <main className="app-shell">
@@ -99,6 +99,7 @@ export default function Home() {
           <NavButton active={view === "caisse"} icon="▣" label="Caisse" onClick={() => setView("caisse")} />
           <NavButton active={view === "stock"} icon="▤" label="Stock" onClick={() => setView("stock")} />
           <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => setView("depenses")} />
+          <NavButton active={view === "ecosysteme"} icon="✦" label="Écosystème" onClick={() => setView("ecosysteme")} />
         </nav>
         <div className="shop-card"><span className="avatar">AB</span><div><b>Boutique Aïssata</b><small>Baara Essentiel · FCFA</small></div><span>⌄</span></div>
       </aside>
@@ -113,6 +114,7 @@ export default function Home() {
         {view === "caisse" && <Cashier products={products} cart={cart} total={total} onAdd={addToCart} onChange={(id, qty) => setCart(c => ({ ...c, [id]: Math.max(0, qty) }))} onCheckout={checkout} />}
         {view === "stock" && <Stock products={products} setProducts={setProducts} />}
         {view === "depenses" && <Expenses items={expenses} onAdd={() => setExpenseOpen(true)} />}
+        {view === "ecosysteme" && <Ecosystem onOpen={setView} />}
       </section>
 
       <nav className="mobile-nav" aria-label="Navigation mobile">
@@ -176,6 +178,34 @@ function ProductModal({ onClose, onSave }: { onClose: () => void; onSave: (p: Om
 
 function Expenses({ items, onAdd }: { items: Expense[]; onAdd: () => void }) {
   return <section className="panel table-panel"><div className="section-title"><div><p className="eyebrow">AUJOURD’HUI</p><h2>{money(items.reduce((s,x) => s+x.amount, 0))} dépensés</h2></div><button className="solid-button" onClick={onAdd}>＋ Nouvelle dépense</button></div><div className="expense-list">{items.map(item => <article key={item.id}><span className="stat-icon cream">↗</span><div><b>{item.label}</b><small>{item.category} · Aujourd’hui</small></div><strong>− {money(item.amount)}</strong></article>)}</div></section>;
+}
+
+const ecosystemGroups = [
+  { title: "Gérer aujourd’hui", note: "Le socle quotidien, disponible même sans connexion.", modules: [
+    { name:"Baara Caisse", icon:"▣", text:"Ventes rapides, espèces, mobile money et reçus.", state:"Disponible", tone:"green" },
+    { name:"Baara Stock", icon:"▤", text:"Catalogue, inventaire, alertes et QR produits.", state:"Disponible", tone:"orange" },
+    { name:"Baara Dépenses", icon:"↗", text:"Charges, justificatifs et bénéfice quotidien.", state:"Disponible", tone:"blue" },
+    { name:"Baara Voix", icon:"◖))", text:"Instructions audio et commandes en langues locales.", state:"En test", tone:"violet" },
+  ]},
+  { title: "Vendre et fidéliser", note: "Les outils qui relient la boutique à ses clients.", modules: [
+    { name:"Baara Pay", icon:"●", text:"Paiements vérifiés et rapprochement automatique.", state:"Bientôt", tone:"blue" },
+    { name:"Baara Shop", icon:"⌂", text:"Catalogue public, commandes et vente à distance.", state:"Bientôt", tone:"coral" },
+    { name:"Baara Fidélité", icon:"♡", text:"Points, coupons QR et offres ciblées.", state:"Planifié", tone:"violet" },
+    { name:"Baara Crédit", icon:"↺", text:"Carnet de dettes, versements et rappels clients.", state:"Planifié", tone:"orange" },
+  ]},
+  { title: "Développer et connecter", note: "Les capacités pour passer d’une boutique à un réseau.", modules: [
+    { name:"Baara Pro", icon:"◆", text:"Personnel, permissions, commissions et multi-boutiques.", state:"Planifié", tone:"violet" },
+    { name:"Baara Livraison", icon:"→", text:"Préparation, tournées et preuve de remise.", state:"Planifié", tone:"coral" },
+    { name:"Baara Connect", icon:"⌁", text:"Fournisseurs, banques, télécoms et API partenaires.", state:"Plus tard", tone:"blue" },
+    { name:"Baara Insights", icon:"✦", text:"Prévisions explicables et détection d’anomalies.", state:"Plus tard", tone:"green" },
+  ]},
+];
+
+function Ecosystem({ onOpen }: { onOpen: (v: View) => void }) {
+  return <div className="ecosystem-page"><section className="ecosystem-hero"><div><p className="eyebrow">BAARA, UN SEUL COMPTE</p><h2>Les bons outils, au bon moment.</h2><p>Commencez simplement avec la caisse et le stock. Activez de nouveaux services à mesure que votre activité grandit.</p></div><div className="ecosystem-orbit"><span>B</span><i>Pay</i><i>Stock</i><i>Pro</i><i>Shop</i></div></section>
+    {ecosystemGroups.map((group, index) => <section className="ecosystem-group" key={group.title}><div className="group-heading"><span>0{index+1}</span><div><h3>{group.title}</h3><p>{group.note}</p></div></div><div className="module-grid">{group.modules.map(module => <article key={module.name} className="module-card"><span className={`module-icon ${module.tone}`}>{module.icon}</span><div className="module-state">{module.state}</div><h4>{module.name}</h4><p>{module.text}</p>{module.state === "Disponible" ? <button onClick={() => onOpen(module.name.includes("Stock") ? "stock" : module.name.includes("Dépenses") ? "depenses" : "caisse")}>Ouvrir →</button> : <small>Inclus dans la feuille de route</small>}</article>)}</div></section>)}
+    <section className="field-network"><div><p className="eyebrow">AU-DELÀ DE L’APPLICATION</p><h3>Un réseau pour accompagner chaque commerce.</h3><p>Agents Baara, kits QR, formation en langues locales, assistance téléphonique et partenaires agréés complètent la plateforme sur le terrain.</p></div><div className="network-points"><span>Agents terrain</span><span>Kits QR</span><span>Formation</span><span>Partenaires</span></div></section>
+  </div>;
 }
 
 function ExpenseModal({ onClose, onSave }: { onClose: () => void; onSave: (x: Omit<Expense,"id">) => void }) {

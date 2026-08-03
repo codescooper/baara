@@ -1,0 +1,42 @@
+# BAARA — feuille de route de l’écosystème
+
+## Principe directeur
+
+BAARA n’affiche jamais toute sa puissance au premier jour. Le commerçant commence avec un noyau quotidien, puis active les capacités utiles à son activité. Chaque module partage le même compte, le même catalogue, le même journal d’opérations et la même expérience hors connexion.
+
+## Cercle 1 — Gérer aujourd’hui
+
+**Baara Caisse, Baara Stock, Baara Dépenses, Baara Reçus et Baara Voix.** Objectif : rendre la vente, le stock, la dépense et le résumé quotidien fiables en moins de dix minutes d’installation.
+
+## Cercle 2 — Vendre et fidéliser
+
+**Baara Pay, Baara Shop, Baara Fidélité et Baara Crédit.** Objectif : relier la boutique à ses clients, encaisser avec une preuve fiable et structurer les ventes à distance.
+
+## Cercle 3 — Développer et connecter
+
+**Baara Pro, Baara Livraison, Baara Connect et Baara Insights.** Objectif : gérer plusieurs employés ou boutiques, connecter les partenaires et transformer les données en recommandations explicables.
+
+## Infrastructure commune
+
+- **Baara ID** : commerce, employé, client et appareil autorisé.
+- **Baara QR** : boutique, produit, service, commande, reçu et emplacement.
+- **Baara Sync** : opérations hors connexion, reprise et résolution des conflits.
+- **Baara Trust** : permissions, journal inviolable, limites et double validation.
+- **Baara Voice** : lecture, dictée, langues locales et contenus enregistrés.
+
+## Réseau terrain
+
+L’écosystème comprend aussi les Agents Baara, le Kit Baara, les formateurs certifiés, l’assistance multilingue et les partenaires de paiement, de télécommunication, d’impression et de logistique.
+
+## Ordre de lancement
+
+1. Stabiliser Caisse, Stock, Dépenses, Reçus et hors connexion.
+2. Piloter Baara Crédit auprès des boutiques qui utilisent encore un cahier de dettes.
+3. Connecter Baara Pay avec un seul partenaire agréé dans le pays pilote.
+4. Ouvrir Baara Shop et Fidélité après validation du catalogue et des paiements.
+5. Ajouter Pro, Livraison et Connect lorsque les premiers réseaux multi-boutiques apparaissent.
+6. Activer Insights uniquement après obtention de données suffisantes et audit des recommandations.
+
+## Règle de sécurité
+
+Aucun paiement externe n’est marqué « confirmé » sans preuve directe du prestataire. Aucun QR public ne contient de donnée personnelle ou financière sensible.
