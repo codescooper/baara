@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-type View = "accueil" | "caisse" | "stock" | "depenses" | "ecosysteme";
+type View = "accueil" | "caisse" | "stock" | "depenses" | "ecosysteme" | "langues";
 type Product = { id: number; name: string; emoji: string; price: number; cost: number; stock: number; min: number; unit: string };
 type Cart = Record<number, number>;
 type Expense = { id: number; label: string; category: string; amount: number };
@@ -88,7 +88,7 @@ export default function Home() {
     setTimeout(() => setNotice(""), 1800);
   };
 
-  const title = useMemo(() => ({ accueil: "Bonjour Aïssata", caisse: "Nouvelle vente", stock: "Mon stock", depenses: "Mes dépenses", ecosysteme: "Tout l’écosystème Baara" }[view]), [view]);
+  const title = useMemo(() => ({ accueil: "Bonjour Aïssata", caisse: "Nouvelle vente", stock: "Mon stock", depenses: "Mes dépenses", ecosysteme: "Tout l’écosystème Baara", langues: "Baara Langues" }[view]), [view]);
 
   return (
     <main className="app-shell">
@@ -115,6 +115,7 @@ export default function Home() {
         {view === "stock" && <Stock products={products} setProducts={setProducts} />}
         {view === "depenses" && <Expenses items={expenses} onAdd={() => setExpenseOpen(true)} />}
         {view === "ecosysteme" && <Ecosystem onOpen={setView} />}
+        {view === "langues" && <Languages />}
       </section>
 
       <nav className="mobile-nav" aria-label="Navigation mobile">
@@ -161,7 +162,10 @@ function Dashboard({ sales, expenses, profit, low, onView, onSpeak }: { sales: n
 
 function Cashier({ products, cart, total, onAdd, onChange, onCheckout }: { products: Product[]; cart: Cart; total: number; onAdd: (id: number) => void; onChange: (id: number, q: number) => void; onCheckout: (m: string) => void }) {
   const [method, setMethod] = useState("Espèces");
-  return <div className="cashier-layout"><section><div className="search-row"><label><span>⌕</span><input aria-label="Rechercher un produit" placeholder="Rechercher un produit…" /></label><button className="scan-button">⌗ Scanner un QR</button></div><div className="product-grid">{products.map(p => <button key={p.id} className="product-card" onClick={() => onAdd(p.id)} disabled={!p.stock}><span>{p.emoji}</span><b>{p.name}</b><small>{p.stock} en stock</small><strong>{money(p.price)}</strong><i>＋</i></button>)}</div></section>
+  const [query, setQuery] = useState("");
+  const normalized = query.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const filtered = products.filter(p => p.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(normalized));
+  return <div className="cashier-layout"><section><div className="search-row"><label><span>⌕</span><input aria-label="Rechercher un produit" placeholder="Rechercher un produit…" value={query} onChange={e => setQuery(e.target.value)} /><small>{filtered.length} résultat{filtered.length > 1 ? "s" : ""}</small></label><button className="scan-button">⌗ Scanner un QR</button></div><div className="product-grid">{filtered.map(p => <button key={p.id} className="product-card" onClick={() => onAdd(p.id)} disabled={!p.stock}><span>{p.emoji}</span><b>{p.name}</b><small>{p.stock} en stock</small><strong>{money(p.price)}</strong><i>＋</i></button>)}{!filtered.length && <div className="no-results"><span>⌕</span><b>Aucun produit trouvé</b><p>Vérifiez le nom ou ajoutez ce produit au catalogue.</p><button onClick={() => setQuery("")}>Effacer la recherche</button></div>}</div></section>
     <aside className="cart-panel"><div className="section-title"><h2>Panier</h2><span>{Object.values(cart).reduce((a,b) => a+b,0)} article(s)</span></div><div className="cart-items">{products.filter(p => cart[p.id]).map(p => <article key={p.id}><span>{p.emoji}</span><div><b>{p.name}</b><small>{money(p.price)}</small></div><div className="stepper"><button onClick={() => onChange(p.id, cart[p.id]-1)}>−</button><b>{cart[p.id]}</b><button onClick={() => onChange(p.id, cart[p.id]+1)}>＋</button></div></article>)}{!total && <div className="empty"><span>🧺</span><b>Le panier est vide</b><p>Touchez un produit pour l’ajouter.</p></div>}</div><div className="cart-footer"><div className="total"><span>Total</span><strong>{money(total)}</strong></div><div className="payment"><button className={method === "Espèces" ? "active" : ""} onClick={() => setMethod("Espèces")}>💵 Espèces</button><button className={method === "Mobile money" ? "active" : ""} onClick={() => setMethod("Mobile money")}>📱 Mobile</button></div><button className="confirm" disabled={!total} onClick={() => onCheckout(method)}>Confirmer la vente <span>→</span></button></div></aside></div>;
 }
 
@@ -186,6 +190,7 @@ const ecosystemGroups = [
     { name:"Baara Stock", icon:"▤", text:"Catalogue, inventaire, alertes et QR produits.", state:"Disponible", tone:"orange" },
     { name:"Baara Dépenses", icon:"↗", text:"Charges, justificatifs et bénéfice quotidien.", state:"Disponible", tone:"blue" },
     { name:"Baara Voix", icon:"◖))", text:"Synthèse, écoute et commandes dans les langues africaines.", state:"En test", tone:"violet" },
+    { name:"Baara Traduction", icon:"文", text:"Langue africaine vers langue africaine, et vers le monde.", state:"Prototype", tone:"green" },
   ]},
   { title: "Vendre et fidéliser", note: "Les outils qui relient la boutique à ses clients.", modules: [
     { name:"Baara Pay", icon:"●", text:"Paiements vérifiés et rapprochement automatique.", state:"Bientôt", tone:"blue" },
@@ -203,10 +208,17 @@ const ecosystemGroups = [
 
 function Ecosystem({ onOpen }: { onOpen: (v: View) => void }) {
   return <div className="ecosystem-page"><section className="ecosystem-hero"><div><p className="eyebrow">BAARA, UN SEUL COMPTE</p><h2>Les bons outils, au bon moment.</h2><p>Commencez simplement avec la caisse et le stock. Activez de nouveaux services à mesure que votre activité grandit.</p></div><div className="ecosystem-orbit"><span>B</span><i>Pay</i><i>Stock</i><i>Pro</i><i>Shop</i></div></section>
-    {ecosystemGroups.map((group, index) => <section className="ecosystem-group" key={group.title}><div className="group-heading"><span>0{index+1}</span><div><h3>{group.title}</h3><p>{group.note}</p></div></div><div className="module-grid">{group.modules.map(module => <article key={module.name} className="module-card"><span className={`module-icon ${module.tone}`}>{module.icon}</span><div className="module-state">{module.state}</div><h4>{module.name}</h4><p>{module.text}</p>{module.state === "Disponible" ? <button onClick={() => onOpen(module.name.includes("Stock") ? "stock" : module.name.includes("Dépenses") ? "depenses" : "caisse")}>Ouvrir →</button> : <small>Inclus dans la feuille de route</small>}</article>)}</div></section>)}
+    {ecosystemGroups.map((group, index) => <section className="ecosystem-group" key={group.title}><div className="group-heading"><span>0{index+1}</span><div><h3>{group.title}</h3><p>{group.note}</p></div></div><div className="module-grid">{group.modules.map(module => <article key={module.name} className="module-card"><span className={`module-icon ${module.tone}`}>{module.icon}</span><div className="module-state">{module.state}</div><h4>{module.name}</h4><p>{module.text}</p>{module.state === "Disponible" || module.state === "Prototype" ? <button onClick={() => onOpen(module.name.includes("Traduction") ? "langues" : module.name.includes("Stock") ? "stock" : module.name.includes("Dépenses") ? "depenses" : "caisse")}>Ouvrir →</button> : <small>Inclus dans la feuille de route</small>}</article>)}</div></section>)}
     <section className="field-network"><div><p className="eyebrow">AU-DELÀ DE L’APPLICATION</p><h3>Un réseau pour accompagner chaque commerce.</h3><p>Agents Baara, kits QR, formation en langues locales, assistance téléphonique et partenaires agréés complètent la plateforme sur le terrain.</p></div><div className="network-points"><span>Agents terrain</span><span>Kits QR</span><span>Formation</span><span>Partenaires</span></div></section>
     <section className="language-fund"><div className="language-mark">◖))</div><div><p className="eyebrow">BAARA LANGUES · ENGAGEMENT OUVERT</p><h3>Faire entendre chaque langue africaine.</h3><p>À terme, Baara Voice doit comprendre et parler les langues locales africaines. Une part des revenus de BAARA financera des projets open source de collecte consentie, transcription, traduction et synthèse vocale.</p><div className="fund-principles"><span>Données consenties</span><span>Code ouvert</span><span>Communautés rémunérées</span><span>Résultats publiés</span></div></div><strong>Une technologie construite avec les communautés, utile au-delà de BAARA.</strong></section>
   </div>;
+}
+
+function Languages() {
+  const [source, setSource] = useState("Français"); const [target, setTarget] = useState("Bambara"); const [text, setText] = useState("Bienvenue dans ma boutique"); const [translated, setTranslated] = useState("Prototype — modèle bambara à connecter et valider avec ses locuteurs.");
+  const samples: Record<string,string> = { Français:"Bienvenue dans ma boutique", English:"Welcome to my shop" };
+  const translate = () => setTranslated(samples[target] || `Prototype — modèle ${target.toLowerCase()} à connecter et valider avec ses locuteurs.`);
+  return <div className="translation-page"><section className="translation-hero"><p className="eyebrow">PROTOTYPE · BAARA LANGUES</p><h2>Nos langues parlent entre elles — et avec le monde.</h2><p>Traduisez du texte ou de la voix entre langues africaines, français, anglais, arabe et portugais. Ce prototype utilise des phrases de démonstration; les modèles ouverts arriveront progressivement.</p></section><section className="translator"><div className="translator-pane"><label>Langue de départ<select value={source} onChange={e=>setSource(e.target.value)}>{["Français","English","Bambara","Wolof","Swahili","Arabe","Portugais"].map(x=><option key={x}>{x}</option>)}</select></label><textarea value={text} onChange={e=>setText(e.target.value)} aria-label="Texte à traduire" /><button className="voice-action">◖)) Dicter</button></div><button className="swap" aria-label="Inverser les langues" onClick={()=>{setSource(target);setTarget(source);setText(translated);setTranslated("");}}>⇄</button><div className="translator-pane result"><label>Langue d’arrivée<select value={target} onChange={e=>setTarget(e.target.value)}>{["Bambara","Wolof","Swahili","Français","English","Arabe","Portugais"].map(x=><option key={x}>{x}</option>)}</select></label><div className="translation-output">{translated || "La traduction apparaîtra ici."}</div><button className="voice-action" onClick={()=>window.speechSynthesis?.speak(new SpeechSynthesisUtterance(translated))}>◖)) Écouter</button></div></section><button className="translate-button" onClick={translate}>Traduire maintenant</button><section className="language-note"><b>Approche communautaire et ouverte</b><p>Chaque paire de langues sera évaluée avec ses locuteurs. BAARA financera les corpus et outils open source nécessaires, sans déclarer une langue prête avant validation.</p></section></div>;
 }
 
 function ExpenseModal({ onClose, onSave }: { onClose: () => void; onSave: (x: Omit<Expense,"id">) => void }) {

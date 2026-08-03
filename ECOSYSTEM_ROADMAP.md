@@ -38,6 +38,15 @@ Le fonds applique cinq principes :
 
 La couverture linguistique avance par vagues selon les pays de déploiement. Une langue n’est déclarée disponible qu’après des tests menés avec ses locuteurs et une mesure publique de la qualité.
 
+### Baara Traduction
+
+Le module couvre deux directions complémentaires :
+
+- **interafricaine** : traduction directe entre langues africaines, sans imposer systématiquement le français ou l’anglais comme langue intermédiaire ;
+- **internationale** : traduction aller-retour entre langues africaines et français, anglais, arabe ou portugais.
+
+Le produit prévoit le texte, la voix, la lecture audio et, à terme, la traduction de conversations. Le prototype visible dans l’application utilise seulement des phrases de démonstration : il ne doit pas être présenté comme un moteur de traduction fiable avant connexion à des modèles évalués.
+
 ## Réseau terrain
 
 L’écosystème comprend aussi les Agents Baara, le Kit Baara, les formateurs certifiés, l’assistance multilingue et les partenaires de paiement, de télécommunication, d’impression et de logistique.
