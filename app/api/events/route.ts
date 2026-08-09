@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "../../chatgpt-auth";
 
-const allowed = new Set(["sale", "expense", "credit", "payment", "cancellation"]);
+const allowed = new Set(["sale", "expense", "credit", "payment", "cancellation", "closure", "restore"]);
 export async function GET(request: Request) {
   const user = await getChatGPTUser(); if (!user) return Response.json({ error:"Authentification requise" }, { status:401 });
   const q = new URL(request.url).searchParams.get("q")?.trim().slice(0,80) || ""; const like = `%${q}%`;

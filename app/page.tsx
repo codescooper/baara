@@ -2,14 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-type View = "accueil" | "caisse" | "stock" | "depenses" | "credit" | "journal" | "ecosysteme" | "langues";
+type View = "accueil" | "caisse" | "stock" | "depenses" | "credit" | "journal" | "outils" | "ecosysteme" | "langues";
 type Product = { id: number; name: string; emoji: string; price: number; cost: number; stock: number; min: number; unit: string };
 type Cart = Record<number, number>;
 type Expense = { id: number; label: string; category: string; amount: number };
 type Credit = { id: number; customer: string; phone: string; amount: number; paid: number; due: string; reason: string };
-type Receipt = { id: string; items: { name: string; qty: number; price: number }[]; total: number; method: string; date: string };
+type Receipt = { id: string; items: { name: string; qty: number; price: number }[]; total: number; method: string; date: string; cancelled?:boolean };
 type Shop = { name:string; country:string; currency:string; language:string; activity:string };
-type JournalEvent = { id:number; event_type:"sale"|"expense"|"credit"|"payment"|"cancellation"; label:string; amount:number; reference:string; created_at:string };
+type JournalEvent = { id:number; event_type:"sale"|"expense"|"credit"|"payment"|"cancellation"|"closure"|"restore"; label:string; amount:number; reference:string; created_at:string };
 
 const money = (value: number) => `${new Intl.NumberFormat("fr-FR").format(value)} F`;
 
@@ -68,7 +68,7 @@ export default function Home() {
 
   const cartItems = products.filter(p => cart[p.id]).map(p => ({ ...p, qty: cart[p.id] }));
   const total = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
-  const todaySales = sales.reduce((sum, sale) => sum + sale.total, 0);
+  const todaySales = sales.filter(sale=>!sale.cancelled).reduce((sum, sale) => sum + sale.total, 0);
   const todayExpenses = expenses.reduce((sum, item) => sum + item.amount, 0);
   const profit = Math.max(0, Math.round(todaySales * .28 - todayExpenses));
   const lowStock = products.filter(p => p.stock <= p.min);
@@ -84,7 +84,7 @@ export default function Home() {
   const checkout = (method: string) => {
     if (!cartItems.length) return;
     const next: Receipt = {
-      id: `BA-${String(2048 + sales.length).padStart(5, "0")}`,
+      id: `BA-${Date.now().toString(36).toUpperCase()}`,
       items: cartItems.map(i => ({ name: i.name, qty: i.qty, price: i.price })),
       total, method, date: new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }).format(new Date()),
     };
@@ -95,6 +95,9 @@ export default function Home() {
     recordEvent("sale",`Vente ${next.id}`,next.total,{method,items:next.items});
   };
 
+  const cancelSale=(sale:Receipt)=>{if(sale.cancelled)return;setSales(list=>list.map(item=>item.id===sale.id?{...item,cancelled:true}:item));setProducts(list=>list.map(product=>{const sold=sale.items.find(item=>item.name===product.name);return sold?{...product,stock:product.stock+sold.qty}:product}));recordEvent("cancellation",`Annulation ${sale.id}`,-sale.total,{saleId:sale.id});setNotice("Vente annulée et stock rétabli");setTimeout(()=>setNotice(""),1800)};
+  const restoreBackup=(data:{shop?:Shop;products?:Product[];expenses?:Expense[];sales?:Receipt[];credits?:Credit[]})=>{if(!data.shop||!Array.isArray(data.products)||!Array.isArray(data.sales))throw new Error("Sauvegarde invalide");setShop(data.shop);setProducts(data.products);setExpenses(data.expenses||[]);setSales(data.sales);setCredits(data.credits||[]);recordEvent("restore","Restauration d’une sauvegarde",0,{items:data.products.length});setNotice("Sauvegarde restaurée");setTimeout(()=>setNotice(""),1800)};
+
   const speakSummary = () => {
     const text = `Aujourd’hui, vous avez vendu ${todaySales} francs. Vos dépenses sont de ${todayExpenses} francs. Votre bénéfice estimé est de ${profit} francs.`;
     if ("speechSynthesis" in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
@@ -102,7 +105,7 @@ export default function Home() {
     setTimeout(() => setNotice(""), 1800);
   };
 
-  const title = useMemo(() => ({ accueil: `Bonjour${shop ? ` · ${shop.name}` : ""}`, caisse: "Nouvelle vente", stock: "Mon stock", depenses: "Mes dépenses", credit: "Crédits clients", journal:"Journal des preuves", ecosysteme: "Tout l’écosystème Baara", langues: "Baara Langues" }[view]), [view,shop]);
+  const title = useMemo(() => ({ accueil: `Bonjour${shop ? ` · ${shop.name}` : ""}`, caisse: "Nouvelle vente", stock: "Mon stock", depenses: "Mes dépenses", credit: "Crédits clients", journal:"Journal des preuves", outils:"Clôture et sauvegarde", ecosysteme: "Tout l’écosystème Baara", langues: "Baara Langues" }[view]), [view,shop]);
 
   if(!syncReady) return <main className="onboarding-shell"><div className="onboarding-card"><span className="brand-mark">B</span><h1>Préparation de votre espace Baara…</h1></div></main>;
   if(!shop) return <Onboarding identity={identity} onComplete={setShop} />;
@@ -118,6 +121,7 @@ export default function Home() {
           <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => setView("depenses")} />
           <NavButton active={view === "credit"} icon="↺" label="Crédit" onClick={() => setView("credit")} />
           <NavButton active={view === "journal"} icon="≡" label="Journal" onClick={() => setView("journal")} />
+          <NavButton active={view === "outils"} icon="◇" label="Outils" onClick={() => setView("outils")} />
           <NavButton active={view === "ecosysteme"} icon="✦" label="Écosystème" onClick={() => setView("ecosysteme")} />
         </nav>
         <div className="shop-card"><span className="avatar">{shop.name.slice(0,2).toUpperCase()}</span><div><b>{shop.name}</b><small>{shop.activity} · {shop.currency}</small></div><span>⌄</span></div>
@@ -135,6 +139,7 @@ export default function Home() {
         {view === "depenses" && <Expenses items={expenses} onAdd={() => setExpenseOpen(true)} />}
         {view === "credit" && <Credits items={credits} setItems={setCredits} onEvent={recordEvent} />}
         {view === "journal" && <Journal refreshKey={journalVersion} />}
+        {view === "outils" && <PilotTools shop={shop} products={products} expenses={expenses} sales={sales} credits={credits} onRestore={restoreBackup} onCancel={cancelSale} onCloseDay={()=>{recordEvent("closure","Clôture de journée",todaySales,{expenses:todayExpenses,profit});setNotice("Journée clôturée · preuve créée");setTimeout(()=>setNotice(""),1800)}} />}
         {view === "ecosysteme" && <Ecosystem onOpen={setView} />}
         {view === "langues" && <Languages />}
       </section>
@@ -163,7 +168,14 @@ function Onboarding({identity,onComplete}:{identity:string;onComplete:(shop:Shop
   return <main className="onboarding-shell"><form className="onboarding-card" onSubmit={e=>{e.preventDefault();onComplete({name,country,currency,language,activity})}}><div className="brand"><span className="brand-mark">B</span><div><strong>BAARA</strong><small>Votre activité, bien gérée.</small></div></div><p className="eyebrow">BIENVENUE {identity?.toUpperCase()}</p><h1>Configurons votre boutique</h1><p>Quelques informations suffisent. Votre espace sera vide et prêt pour vos vraies données.</p><label>Nom de la boutique<input autoFocus required value={name} onChange={e=>setName(e.target.value)} placeholder="Ex. Boutique Aminata" /></label><div className="form-row"><label>Pays<select value={country} onChange={e=>setCountry(e.target.value)}><option>Côte d’Ivoire</option><option>Mali</option><option>Sénégal</option><option>Burkina Faso</option><option>Guinée</option><option>Bénin</option><option>Togo</option></select></label><label>Devise<select value={currency} onChange={e=>setCurrency(e.target.value)}><option>FCFA</option><option>GNF</option><option>GHS</option><option>NGN</option></select></label></div><div className="form-row"><label>Activité<select value={activity} onChange={e=>setActivity(e.target.value)}><option>Commerce</option><option>Restauration</option><option>Services</option><option>Artisanat</option></select></label><label>Langue<select value={language} onChange={e=>setLanguage(e.target.value)}><option>Français</option><option>Bambara</option><option>Dioula</option><option>Wolof</option><option>Anglais</option></select></label></div><button className="confirm" type="submit">Créer mon espace sécurisé →</button><small className="privacy-note">Vos données sont séparées de celles des autres boutiques et liées à votre compte Baara.</small></form></main>
 }
 
-function Journal({refreshKey}:{refreshKey:number}){const[events,setEvents]=useState<JournalEvent[]>([]);const[query,setQuery]=useState("");const[loading,setLoading]=useState(true);useEffect(()=>{const timer=window.setTimeout(()=>{setLoading(true);fetch(`/api/events?q=${encodeURIComponent(query)}`).then(r=>r.ok?r.json():Promise.reject()).then(data=>setEvents(data.events||[])).catch(()=>setEvents([])).finally(()=>setLoading(false))},180);return()=>clearTimeout(timer)},[query,refreshKey]);const names={sale:"Vente",expense:"Dépense",credit:"Crédit",payment:"Versement",cancellation:"Annulation"};return <section className="panel journal-panel"><div className="section-title"><div><p className="eyebrow">REGISTRE SÉCURISÉ</p><h2>{events.length} preuve{events.length>1?"s":""}</h2></div><span className="trust-note">✓ Historique non modifiable</span></div><label className="journal-search"><span>⌕</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher une opération ou une référence…" /></label><div className="journal-list">{loading?<div className="journal-empty">Chargement…</div>:events.map(event=><article key={event.id}><span className={`journal-kind ${event.event_type}`}>{names[event.event_type]}</span><div><b>{event.label}</b><small>{new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short"}).format(new Date(`${event.created_at}Z`))}</small></div><strong>{money(event.amount)}</strong><code>{event.reference}</code></article>)}{!loading&&!events.length&&<div className="journal-empty">{query?"Aucune preuve trouvée.":"Votre prochaine opération apparaîtra ici."}</div>}</div></section>}
+function PilotTools({shop,products,expenses,sales,credits,onRestore,onCancel,onCloseDay}:{shop:Shop;products:Product[];expenses:Expense[];sales:Receipt[];credits:Credit[];onRestore:(data:{shop?:Shop;products?:Product[];expenses?:Expense[];sales?:Receipt[];credits?:Credit[]})=>void;onCancel:(sale:Receipt)=>void;onCloseDay:()=>void}){
+  const[error,setError]=useState("");const activeSales=sales.filter(s=>!s.cancelled);const revenue=activeSales.reduce((sum,s)=>sum+s.total,0);const spent=expenses.reduce((sum,e)=>sum+e.amount,0);
+  const download=()=>{const payload={format:"baara-backup",version:1,exportedAt:new Date().toISOString(),shop,products,expenses,sales,credits};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=`baara-${shop.name.toLowerCase().replace(/[^a-z0-9]+/g,"-")}-${new Date().toISOString().slice(0,10)}.json`;link.click();URL.revokeObjectURL(url)};
+  const importFile=(file?:File)=>{if(!file)return;setError("");file.text().then(text=>{const data=JSON.parse(text);if(data.format!=="baara-backup")throw new Error();onRestore(data)}).catch(()=>setError("Ce fichier n’est pas une sauvegarde Baara valide."))};
+  return <div className="tools-grid"><section className="closing-card"><p className="eyebrow">AUJOURD’HUI</p><h2>Clôture de journée</h2><div className="closing-stats"><span><small>Ventes nettes</small><strong>{money(revenue)}</strong></span><span><small>Dépenses</small><strong>{money(spent)}</strong></span><span><small>Solde estimé</small><strong>{money(revenue-spent)}</strong></span></div><button className="confirm" onClick={onCloseDay}>Clôturer et créer la preuve</button><small>La clôture est ajoutée au journal et ne supprime aucune opération.</small></section><section className="panel backup-card"><p className="eyebrow">PROTECTION DES DONNÉES</p><h2>Sauvegarde complète</h2><p>Conservez une copie portable de votre boutique, catalogue, ventes, dépenses et crédits.</p><button className="solid-button" onClick={download}>↓ Télécharger ma sauvegarde</button><label className="restore-button">Restaurer un fichier<input type="file" accept="application/json,.json" onChange={e=>importFile(e.target.files?.[0])} /></label>{error&&<p className="restore-error">{error}</p>}</section><section className="panel sales-history"><div className="section-title"><div><p className="eyebrow">CORRECTIONS TRAÇABLES</p><h2>Dernières ventes</h2></div></div>{sales.slice(0,20).map(sale=><article key={sale.id} className={sale.cancelled?"is-cancelled":""}><div><b>{sale.id}</b><small>{sale.date} · {sale.method}</small></div><strong>{money(sale.total)}</strong>{sale.cancelled?<span>Annulée</span>:<button onClick={()=>onCancel(sale)}>Annuler</button>}</article>)}{!sales.length&&<div className="journal-empty">Aucune vente enregistrée.</div>}</section></div>
+}
+
+function Journal({refreshKey}:{refreshKey:number}){const[events,setEvents]=useState<JournalEvent[]>([]);const[query,setQuery]=useState("");const[loading,setLoading]=useState(true);useEffect(()=>{const timer=window.setTimeout(()=>{setLoading(true);fetch(`/api/events?q=${encodeURIComponent(query)}`).then(r=>r.ok?r.json():Promise.reject()).then(data=>setEvents(data.events||[])).catch(()=>setEvents([])).finally(()=>setLoading(false))},180);return()=>clearTimeout(timer)},[query,refreshKey]);const names:Record<JournalEvent["event_type"],string>={sale:"Vente",expense:"Dépense",credit:"Crédit",payment:"Versement",cancellation:"Annulation",closure:"Clôture",restore:"Restauration"};return <section className="panel journal-panel"><div className="section-title"><div><p className="eyebrow">REGISTRE SÉCURISÉ</p><h2>{events.length} preuve{events.length>1?"s":""}</h2></div><span className="trust-note">✓ Historique non modifiable</span></div><label className="journal-search"><span>⌕</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher une opération ou une référence…" /></label><div className="journal-list">{loading?<div className="journal-empty">Chargement…</div>:events.map(event=><article key={event.id}><span className={`journal-kind ${event.event_type}`}>{names[event.event_type]}</span><div><b>{event.label}</b><small>{new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short"}).format(new Date(`${event.created_at}Z`))}</small></div><strong>{money(event.amount)}</strong><code>{event.reference}</code></article>)}{!loading&&!events.length&&<div className="journal-empty">{query?"Aucune preuve trouvée.":"Votre prochaine opération apparaîtra ici."}</div>}</div></section>}
 
 function Dashboard({ sales, expenses, profit, low, onView, onSpeak }: { sales: number; expenses: number; profit: number; low: Product[]; onView: (v: View) => void; onSpeak: () => void }) {
   return <div className="page-grid">
