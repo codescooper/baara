@@ -2,30 +2,23 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-type View = "accueil" | "caisse" | "stock" | "depenses" | "credit" | "ecosysteme" | "langues";
+type View = "accueil" | "caisse" | "stock" | "depenses" | "credit" | "journal" | "ecosysteme" | "langues";
 type Product = { id: number; name: string; emoji: string; price: number; cost: number; stock: number; min: number; unit: string };
 type Cart = Record<number, number>;
 type Expense = { id: number; label: string; category: string; amount: number };
 type Credit = { id: number; customer: string; phone: string; amount: number; paid: number; due: string; reason: string };
 type Receipt = { id: string; items: { name: string; qty: number; price: number }[]; total: number; method: string; date: string };
-
-const seedProducts: Product[] = [
-  { id: 1, name: "Riz local", emoji: "🍚", price: 750, cost: 540, stock: 18, min: 6, unit: "kg" },
-  { id: 2, name: "Huile", emoji: "🫗", price: 1200, cost: 900, stock: 4, min: 5, unit: "litre" },
-  { id: 3, name: "Tomates", emoji: "🍅", price: 500, cost: 320, stock: 12, min: 5, unit: "panier" },
-  { id: 4, name: "Savon", emoji: "🧼", price: 400, cost: 260, stock: 2, min: 4, unit: "pièce" },
-  { id: 5, name: "Sucre", emoji: "🧂", price: 650, cost: 480, stock: 9, min: 4, unit: "kg" },
-  { id: 6, name: "Jus bissap", emoji: "🥤", price: 300, cost: 150, stock: 21, min: 8, unit: "bouteille" },
-];
+type Shop = { name:string; country:string; currency:string; language:string; activity:string };
+type JournalEvent = { id:number; event_type:"sale"|"expense"|"credit"|"payment"|"cancellation"; label:string; amount:number; reference:string; created_at:string };
 
 const money = (value: number) => `${new Intl.NumberFormat("fr-FR").format(value)} F`;
 
 export default function Home() {
   const [view, setView] = useState<View>("accueil");
-  const [products, setProducts] = useState<Product[]>(seedProducts);
+  const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<Cart>({});
-  const [expenses, setExpenses] = useState<Expense[]>([{ id: 1, label: "Transport du matin", category: "Transport", amount: 3000 }]);
-  const [credits, setCredits] = useState<Credit[]>([{ id: 1, customer: "Moussa Koné", phone: "+225 07 00 00 00", amount: 12500, paid: 5000, due: "5 août", reason: "Riz et huile" }, { id: 2, customer: "Fatou Diallo", phone: "+225 05 00 00 00", amount: 8000, paid: 0, due: "Aujourd’hui", reason: "Produits boutique" }]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [credits, setCredits] = useState<Credit[]>([]);
   const [sales, setSales] = useState<Receipt[]>([]);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [online, setOnline] = useState(true);
@@ -34,20 +27,11 @@ export default function Home() {
   const [syncReady, setSyncReady] = useState(false);
   const [syncState, setSyncState] = useState<"local"|"syncing"|"synced"|"error">("local");
   const [identity, setIdentity] = useState("");
+  const [identityKey, setIdentityKey] = useState("");
+  const [shop, setShop] = useState<Shop|null>(null);
+  const [journalVersion, setJournalVersion] = useState(0);
 
   useEffect(() => {
-    const stored = localStorage.getItem("baara-data") || localStorage.getItem("qr-shop-demo");
-    if (stored) {
-      try {
-        const data = JSON.parse(stored);
-        queueMicrotask(() => {
-          setProducts(data.products || seedProducts);
-          setExpenses(data.expenses || []);
-          setSales(data.sales || []);
-          setCredits(data.credits || []);
-        });
-      } catch { /* conserver les données de démonstration */ }
-    }
     const update = () => setOnline(navigator.onLine);
     update();
     window.addEventListener("online", update);
@@ -57,32 +41,34 @@ export default function Home() {
       if (!response.ok) throw new Error("sync unavailable");
       const cloud = await response.json();
       setIdentity(cloud.user?.name || cloud.user?.email || "Compte Baara");
+      setIdentityKey(cloud.user?.email || "compte");
       if (cloud.snapshot) {
-        setProducts(cloud.snapshot.products || seedProducts);
+        setShop(cloud.snapshot.shop || null);
+        setProducts(cloud.snapshot.products || []);
         setExpenses(cloud.snapshot.expenses || []);
         setSales(cloud.snapshot.sales || []);
         setCredits(cloud.snapshot.credits || []);
-      }
+      } else { const cached=localStorage.getItem(`baara-data:${cloud.user?.email}`); if(cached){const data=JSON.parse(cached);setShop(data.shop||null);setProducts(data.products||[]);setExpenses(data.expenses||[]);setSales(data.sales||[]);setCredits(data.credits||[]);} }
       setSyncState("synced");
     }).catch(() => setSyncState("local")).finally(() => setSyncReady(true));
     return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("baara-data", JSON.stringify({ products, expenses, sales, credits }));
+    if(identityKey) localStorage.setItem(`baara-data:${identityKey}`, JSON.stringify({ shop, products, expenses, sales, credits }));
     if (!syncReady || !navigator.onLine) return;
     const timer = window.setTimeout(() => {
       setSyncState("syncing");
-      fetch("/api/sync", { method:"PUT", headers:{"content-type":"application/json"}, body:JSON.stringify({ products, expenses, sales, credits }) })
+      fetch("/api/sync", { method:"PUT", headers:{"content-type":"application/json"}, body:JSON.stringify({ shop, products, expenses, sales, credits }) })
         .then(response => { if (!response.ok) throw new Error("sync failed"); setSyncState("synced"); })
         .catch(() => setSyncState("error"));
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [products, expenses, sales, credits, syncReady]);
+  }, [shop, products, expenses, sales, credits, syncReady, identityKey]);
 
   const cartItems = products.filter(p => cart[p.id]).map(p => ({ ...p, qty: cart[p.id] }));
   const total = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
-  const todaySales = sales.reduce((sum, sale) => sum + sale.total, 0) + 124500;
+  const todaySales = sales.reduce((sum, sale) => sum + sale.total, 0);
   const todayExpenses = expenses.reduce((sum, item) => sum + item.amount, 0);
   const profit = Math.max(0, Math.round(todaySales * .28 - todayExpenses));
   const lowStock = products.filter(p => p.stock <= p.min);
@@ -93,6 +79,7 @@ export default function Home() {
     setNotice(`${product.name} ajouté`);
     setTimeout(() => setNotice(""), 1300);
   };
+  const recordEvent = (eventType:JournalEvent["event_type"],label:string,amount:number,metadata:object={}) => fetch("/api/events",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({eventType,label,amount,metadata})}).then(r=>{if(!r.ok)throw new Error();setJournalVersion(v=>v+1)}).catch(()=>{setNotice("Preuve à synchroniser");setTimeout(()=>setNotice(""),1800)});
 
   const checkout = (method: string) => {
     if (!cartItems.length) return;
@@ -105,6 +92,7 @@ export default function Home() {
     setSales(list => [next, ...list]);
     setCart({});
     setReceipt(next);
+    recordEvent("sale",`Vente ${next.id}`,next.total,{method,items:next.items});
   };
 
   const speakSummary = () => {
@@ -114,7 +102,10 @@ export default function Home() {
     setTimeout(() => setNotice(""), 1800);
   };
 
-  const title = useMemo(() => ({ accueil: "Bonjour Aïssata", caisse: "Nouvelle vente", stock: "Mon stock", depenses: "Mes dépenses", credit: "Crédits clients", ecosysteme: "Tout l’écosystème Baara", langues: "Baara Langues" }[view]), [view]);
+  const title = useMemo(() => ({ accueil: `Bonjour${shop ? ` · ${shop.name}` : ""}`, caisse: "Nouvelle vente", stock: "Mon stock", depenses: "Mes dépenses", credit: "Crédits clients", journal:"Journal des preuves", ecosysteme: "Tout l’écosystème Baara", langues: "Baara Langues" }[view]), [view,shop]);
+
+  if(!syncReady) return <main className="onboarding-shell"><div className="onboarding-card"><span className="brand-mark">B</span><h1>Préparation de votre espace Baara…</h1></div></main>;
+  if(!shop) return <Onboarding identity={identity} onComplete={setShop} />;
 
   return (
     <main className="app-shell">
@@ -126,14 +117,15 @@ export default function Home() {
           <NavButton active={view === "stock"} icon="▤" label="Stock" onClick={() => setView("stock")} />
           <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => setView("depenses")} />
           <NavButton active={view === "credit"} icon="↺" label="Crédit" onClick={() => setView("credit")} />
+          <NavButton active={view === "journal"} icon="≡" label="Journal" onClick={() => setView("journal")} />
           <NavButton active={view === "ecosysteme"} icon="✦" label="Écosystème" onClick={() => setView("ecosysteme")} />
         </nav>
-        <div className="shop-card"><span className="avatar">AB</span><div><b>Boutique Aïssata</b><small>Baara Essentiel · FCFA</small></div><span>⌄</span></div>
+        <div className="shop-card"><span className="avatar">{shop.name.slice(0,2).toUpperCase()}</span><div><b>{shop.name}</b><small>{shop.activity} · {shop.currency}</small></div><span>⌄</span></div>
       </aside>
 
       <section className="workspace">
         <header className="topbar">
-          <div><p className="eyebrow">Lundi 3 août</p><h1>{title}</h1></div>
+          <div><p className="eyebrow">{new Intl.DateTimeFormat("fr-FR",{dateStyle:"full"}).format(new Date())}</p><h1>{title}</h1></div>
           <div className="top-actions"><div className="identity-chip"><b>{identity || "Baara ID"}</b><small>{syncState === "syncing" ? "Synchronisation…" : syncState === "synced" ? "Données sécurisées" : syncState === "error" ? "À resynchroniser" : "Mode appareil"}</small></div><span className={`network ${online ? "is-online" : ""}`}>● {online ? "En ligne" : "Hors connexion"}</span><button className="icon-button" aria-label="Notifications">♢<i>{lowStock.length}</i></button></div>
         </header>
 
@@ -141,7 +133,8 @@ export default function Home() {
         {view === "caisse" && <Cashier products={products} cart={cart} total={total} onAdd={addToCart} onChange={(id, qty) => setCart(c => ({ ...c, [id]: Math.max(0, qty) }))} onCheckout={checkout} />}
         {view === "stock" && <Stock products={products} setProducts={setProducts} />}
         {view === "depenses" && <Expenses items={expenses} onAdd={() => setExpenseOpen(true)} />}
-        {view === "credit" && <Credits items={credits} setItems={setCredits} />}
+        {view === "credit" && <Credits items={credits} setItems={setCredits} onEvent={recordEvent} />}
+        {view === "journal" && <Journal refreshKey={journalVersion} />}
         {view === "ecosysteme" && <Ecosystem onOpen={setView} />}
         {view === "langues" && <Languages />}
       </section>
@@ -154,7 +147,7 @@ export default function Home() {
         <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => setView("depenses")} />
       </nav>
 
-      {expenseOpen && <ExpenseModal onClose={() => setExpenseOpen(false)} onSave={item => { setExpenses(list => [{ ...item, id: Date.now() }, ...list]); setExpenseOpen(false); }} />}
+      {expenseOpen && <ExpenseModal onClose={() => setExpenseOpen(false)} onSave={item => { setExpenses(list => [{ ...item, id: Date.now() }, ...list]);recordEvent("expense",item.label,item.amount,{category:item.category});setExpenseOpen(false); }} />}
       {receipt && <ReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />}
       {notice && <div className="toast" role="status">✓ {notice}</div>}
     </main>
@@ -164,6 +157,13 @@ export default function Home() {
 function NavButton({ active, icon, label, onClick }: { active: boolean; icon: string; label: string; onClick: () => void }) {
   return <button className={active ? "active" : ""} onClick={onClick}><span>{icon}</span>{label}</button>;
 }
+
+function Onboarding({identity,onComplete}:{identity:string;onComplete:(shop:Shop)=>void}){
+  const [name,setName]=useState("");const [country,setCountry]=useState("Côte d’Ivoire");const [currency,setCurrency]=useState("FCFA");const [language,setLanguage]=useState("Français");const [activity,setActivity]=useState("Commerce");
+  return <main className="onboarding-shell"><form className="onboarding-card" onSubmit={e=>{e.preventDefault();onComplete({name,country,currency,language,activity})}}><div className="brand"><span className="brand-mark">B</span><div><strong>BAARA</strong><small>Votre activité, bien gérée.</small></div></div><p className="eyebrow">BIENVENUE {identity?.toUpperCase()}</p><h1>Configurons votre boutique</h1><p>Quelques informations suffisent. Votre espace sera vide et prêt pour vos vraies données.</p><label>Nom de la boutique<input autoFocus required value={name} onChange={e=>setName(e.target.value)} placeholder="Ex. Boutique Aminata" /></label><div className="form-row"><label>Pays<select value={country} onChange={e=>setCountry(e.target.value)}><option>Côte d’Ivoire</option><option>Mali</option><option>Sénégal</option><option>Burkina Faso</option><option>Guinée</option><option>Bénin</option><option>Togo</option></select></label><label>Devise<select value={currency} onChange={e=>setCurrency(e.target.value)}><option>FCFA</option><option>GNF</option><option>GHS</option><option>NGN</option></select></label></div><div className="form-row"><label>Activité<select value={activity} onChange={e=>setActivity(e.target.value)}><option>Commerce</option><option>Restauration</option><option>Services</option><option>Artisanat</option></select></label><label>Langue<select value={language} onChange={e=>setLanguage(e.target.value)}><option>Français</option><option>Bambara</option><option>Dioula</option><option>Wolof</option><option>Anglais</option></select></label></div><button className="confirm" type="submit">Créer mon espace sécurisé →</button><small className="privacy-note">Vos données sont séparées de celles des autres boutiques et liées à votre compte Baara.</small></form></main>
+}
+
+function Journal({refreshKey}:{refreshKey:number}){const[events,setEvents]=useState<JournalEvent[]>([]);const[query,setQuery]=useState("");const[loading,setLoading]=useState(true);useEffect(()=>{const timer=window.setTimeout(()=>{setLoading(true);fetch(`/api/events?q=${encodeURIComponent(query)}`).then(r=>r.ok?r.json():Promise.reject()).then(data=>setEvents(data.events||[])).catch(()=>setEvents([])).finally(()=>setLoading(false))},180);return()=>clearTimeout(timer)},[query,refreshKey]);const names={sale:"Vente",expense:"Dépense",credit:"Crédit",payment:"Versement",cancellation:"Annulation"};return <section className="panel journal-panel"><div className="section-title"><div><p className="eyebrow">REGISTRE SÉCURISÉ</p><h2>{events.length} preuve{events.length>1?"s":""}</h2></div><span className="trust-note">✓ Historique non modifiable</span></div><label className="journal-search"><span>⌕</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher une opération ou une référence…" /></label><div className="journal-list">{loading?<div className="journal-empty">Chargement…</div>:events.map(event=><article key={event.id}><span className={`journal-kind ${event.event_type}`}>{names[event.event_type]}</span><div><b>{event.label}</b><small>{new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short"}).format(new Date(`${event.created_at}Z`))}</small></div><strong>{money(event.amount)}</strong><code>{event.reference}</code></article>)}{!loading&&!events.length&&<div className="journal-empty">{query?"Aucune preuve trouvée.":"Votre prochaine opération apparaîtra ici."}</div>}</div></section>}
 
 function Dashboard({ sales, expenses, profit, low, onView, onSpeak }: { sales: number; expenses: number; profit: number; low: Product[]; onView: (v: View) => void; onSpeak: () => void }) {
   return <div className="page-grid">
@@ -212,10 +212,10 @@ function Expenses({ items, onAdd }: { items: Expense[]; onAdd: () => void }) {
   return <section className="panel table-panel"><div className="section-title"><div><p className="eyebrow">AUJOURD’HUI</p><h2>{money(items.reduce((s,x) => s+x.amount, 0))} dépensés</h2></div><button className="solid-button" onClick={onAdd}>＋ Nouvelle dépense</button></div><div className="expense-list">{items.map(item => <article key={item.id}><span className="stat-icon cream">↗</span><div><b>{item.label}</b><small>{item.category} · Aujourd’hui</small></div><strong>− {money(item.amount)}</strong></article>)}</div></section>;
 }
 
-function Credits({ items, setItems }: { items: Credit[]; setItems: React.Dispatch<React.SetStateAction<Credit[]>> }) {
+function Credits({ items, setItems, onEvent }: { items: Credit[]; setItems: React.Dispatch<React.SetStateAction<Credit[]>>; onEvent:(type:JournalEvent["event_type"],label:string,amount:number,metadata?:object)=>void }) {
   const [adding,setAdding]=useState(false); const [payment,setPayment]=useState<Credit|null>(null);
   const outstanding=items.reduce((sum,x)=>sum+Math.max(0,x.amount-x.paid),0);
-  return <><section className="credit-summary"><div><p className="eyebrow">À RÉCUPÉRER</p><strong>{money(outstanding)}</strong><small>{items.filter(x=>x.paid<x.amount).length} clients ont un solde ouvert</small></div><button onClick={()=>setAdding(true)}>＋ Accorder un crédit</button></section><section className="panel table-panel"><div className="section-title"><div><p className="eyebrow">CARNET NUMÉRIQUE</p><h2>Crédits en cours</h2></div><span className="trust-note">✓ Chaque opération produit une preuve</span></div><div className="credit-list">{items.map(item=>{const balance=Math.max(0,item.amount-item.paid);const progress=Math.min(100,item.paid/item.amount*100);return <article key={item.id}><span className="credit-avatar">{item.customer.split(" ").map(x=>x[0]).join("").slice(0,2)}</span><div className="credit-person"><b>{item.customer}</b><small>{item.reason} · Échéance : {item.due}</small><div className="progress"><i style={{width:`${progress}%`}} /></div></div><div className="credit-amount"><small>Reste à payer</small><strong>{money(balance)}</strong><span>{money(item.paid)} versés</span></div>{balance>0?<button onClick={()=>setPayment(item)}>＋ Versement</button>:<span className="paid-badge">Soldé</span>}</article>})}</div></section>{adding&&<CreditModal onClose={()=>setAdding(false)} onSave={credit=>{setItems(list=>[{...credit,id:Date.now(),paid:0},...list]);setAdding(false)}} />}{payment&&<PaymentModal credit={payment} onClose={()=>setPayment(null)} onSave={amount=>{setItems(list=>list.map(x=>x.id===payment.id?{...x,paid:Math.min(x.amount,x.paid+amount)}:x));setPayment(null)}} />}</>;
+  return <><section className="credit-summary"><div><p className="eyebrow">À RÉCUPÉRER</p><strong>{money(outstanding)}</strong><small>{items.filter(x=>x.paid<x.amount).length} clients ont un solde ouvert</small></div><button onClick={()=>setAdding(true)}>＋ Accorder un crédit</button></section><section className="panel table-panel"><div className="section-title"><div><p className="eyebrow">CARNET NUMÉRIQUE</p><h2>Crédits en cours</h2></div><span className="trust-note">✓ Chaque opération produit une preuve</span></div><div className="credit-list">{items.map(item=>{const balance=Math.max(0,item.amount-item.paid);const progress=Math.min(100,item.paid/item.amount*100);return <article key={item.id}><span className="credit-avatar">{item.customer.split(" ").map(x=>x[0]).join("").slice(0,2)}</span><div className="credit-person"><b>{item.customer}</b><small>{item.reason} · Échéance : {item.due}</small><div className="progress"><i style={{width:`${progress}%`}} /></div></div><div className="credit-amount"><small>Reste à payer</small><strong>{money(balance)}</strong><span>{money(item.paid)} versés</span></div>{balance>0?<button onClick={()=>setPayment(item)}>＋ Versement</button>:<span className="paid-badge">Soldé</span>}</article>})}</div></section>{adding&&<CreditModal onClose={()=>setAdding(false)} onSave={credit=>{setItems(list=>[{...credit,id:Date.now(),paid:0},...list]);onEvent("credit",`Crédit accordé à ${credit.customer}`,credit.amount,{due:credit.due});setAdding(false)}} />}{payment&&<PaymentModal credit={payment} onClose={()=>setPayment(null)} onSave={amount=>{setItems(list=>list.map(x=>x.id===payment.id?{...x,paid:Math.min(x.amount,x.paid+amount)}:x));onEvent("payment",`Versement de ${payment.customer}`,amount,{creditId:payment.id});setPayment(null)}} />}</>;
 }
 
 function CreditModal({onClose,onSave}:{onClose:()=>void;onSave:(x:Omit<Credit,"id"|"paid">)=>void}){
