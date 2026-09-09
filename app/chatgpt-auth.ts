@@ -1,4 +1,4 @@
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 export type ChatGPTUser = {
@@ -17,6 +17,7 @@ const PERCENT_ENCODED_UTF8 = "percent-encoded-utf-8";
 const SIGN_IN_PATH = "/signin-with-chatgpt";
 const SIGN_OUT_PATH = "/signout-with-chatgpt";
 const CALLBACK_PATH = "/callback";
+const LOCAL_AUTH_COOKIE = "baara-local-auth";
 
 const LOCAL_DEVELOPMENT_USER: ChatGPTUser = {
   userId: "baara-local-development",
@@ -30,7 +31,10 @@ export async function getChatGPTUser(): Promise<ChatGPTUser | null> {
   const userId = requestHeaders.get(USER_ID_HEADER);
   const email = requestHeaders.get(USER_EMAIL_HEADER);
   if (!userId || !email) {
-    return process.env.NODE_ENV === "development"
+    if (process.env.NODE_ENV !== "development") return null;
+
+    const cookieStore = await cookies();
+    return cookieStore.get(LOCAL_AUTH_COOKIE)?.value === "active"
       ? LOCAL_DEVELOPMENT_USER
       : null;
   }
@@ -55,6 +59,10 @@ export async function requireChatGPTUser(
 ): Promise<ChatGPTUser> {
   const user = await getChatGPTUser();
   if (user) return user;
+
+  if (process.env.NODE_ENV === "development") {
+    redirect("/connexion");
+  }
 
   redirect(chatGPTSignInPath(returnTo));
 }

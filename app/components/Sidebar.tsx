@@ -39,14 +39,16 @@ export function Sidebar({ view, setView, shop, identityKey }: Props) {
           <small>{shop.activity} · {shop.currency}</small>
         </div>
         {identityKey.endsWith("@baara.test") ? (
-          <span className="session-action">Local</span>
+          <a className="session-action" href="/connexion?deconnexion=1">
+            Déconnexion
+          </a>
         ) : (
           <a
             className="session-action"
             href="/signout-with-chatgpt?return_to=%2F"
             target="_top"
           >
-            Sortir
+            Déconnexion
           </a>
         )}
       </div>

@@ -91,6 +91,9 @@ test("the application keeps production authentication mandatory", async () => {
 
   assert.match(page, /requireChatGPTUser\("\/"\)/);
   assert.match(page, /dynamic = "force-dynamic"/);
-  assert.match(auth, /process\.env\.NODE_ENV === "development"/);
+  assert.match(auth, /process\.env\.NODE_ENV !== "development"/);
+  assert.match(auth, /baara-local-auth/);
+  assert.match(auth, /value === "active"/);
+  assert.match(auth, /redirect\("\/connexion"\)/);
   assert.match(auth, /redirect\(chatGPTSignInPath\(returnTo\)\)/);
 });
