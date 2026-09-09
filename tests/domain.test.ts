@@ -81,3 +81,16 @@ test("the service worker never caches authenticated APIs", async () => {
   );
   assert.doesNotMatch(apiBranch, /caches\.|respondWith/);
 });
+
+test("the application keeps production authentication mandatory", async () => {
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const auth = await readFile(
+    new URL("../app/chatgpt-auth.ts", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(page, /requireChatGPTUser\("\/"\)/);
+  assert.match(page, /dynamic = "force-dynamic"/);
+  assert.match(auth, /process\.env\.NODE_ENV === "development"/);
+  assert.match(auth, /redirect\(chatGPTSignInPath\(returnTo\)\)/);
+});
