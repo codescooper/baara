@@ -1,0 +1,128 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Shop, Product, Expense, Receipt, Credit, SyncState } from "../types";
+import { loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue } from "../lib/sync";
+import type { AppState } from "../lib/sync";
+
+export function useBaaraState() {
+  const [shop, setShop] = useState<Shop | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [sales, setSales] = useState<Receipt[]>([]);
+  const [credits, setCredits] = useState<Credit[]>([]);
+  const [online, setOnline] = useState(true);
+  const [syncState, setSyncState] = useState<SyncState>("local");
+  const [syncReady, setSyncReady] = useState(false);
+  const [identity, setIdentity] = useState("");
+  const [identityKey, setIdentityKey] = useState("");
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Load data on mount
+  useEffect(() => {
+    const updateOnline = () => setOnline(navigator.onLine);
+    updateOnline();
+    window.addEventListener("online", updateOnline);
+    window.addEventListener("offline", updateOnline);
+
+    if ("serviceWorker" in navigator)
+      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+
+    fetchSnapshot()
+      .then(({ user, snapshot }) => {
+        setIdentity(user.name);
+        setIdentityKey(user.email);
+        if (snapshot) {
+          setShop(snapshot.shop || null);
+          setProducts(snapshot.products || []);
+          setExpenses(snapshot.expenses || []);
+          setSales(snapshot.sales || []);
+          setCredits(snapshot.credits || []);
+        } else {
+          const cached = loadLocal(user.email);
+          if (cached) {
+            setShop(cached.shop);
+            setProducts(cached.products);
+            setExpenses(cached.expenses);
+            setSales(cached.sales);
+            setCredits(cached.credits);
+          }
+        }
+        setSyncState("synced");
+      })
+      .catch(() => setSyncState("local"))
+      .finally(() => setSyncReady(true));
+
+    return () => {
+      window.removeEventListener("online", updateOnline);
+      window.removeEventListener("offline", updateOnline);
+    };
+  }, []);
+
+  // Sync to cloud on data change
+  useEffect(() => {
+    if (identityKey) {
+      saveLocal(identityKey, { shop, products, expenses, sales, credits });
+    }
+    if (!syncReady) return;
+
+    // Drain offline queue when online
+    if (navigator.onLine) {
+      drainOfflineQueue(identityKey).then((n) => {
+        if (n > 0) setSyncState("synced");
+      });
+    }
+
+    if (!navigator.onLine) return;
+
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      setSyncState("syncing");
+      pushSnapshot({ shop, products, expenses, sales, credits })
+        .then(() => setSyncState("synced"))
+        .catch(() => setSyncState("error"));
+    }, 700);
+
+    return () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    };
+  }, [shop, products, expenses, sales, credits, syncReady, identityKey]);
+
+  const state: AppState = { shop, products, expenses, sales, credits };
+
+  const updateShop = useCallback((s: Shop) => setShop(s), []);
+  const updateProducts = useCallback(
+    (action: Product[] | ((prev: Product[]) => Product[])) =>
+      typeof action === "function" ? setProducts(action) : setProducts(action),
+    []
+  );
+  const updateExpenses = useCallback(
+    (action: Expense[] | ((prev: Expense[]) => Expense[])) =>
+      typeof action === "function" ? setExpenses(action) : setExpenses(action),
+    []
+  );
+  const updateSales = useCallback(
+    (action: Receipt[] | ((prev: Receipt[]) => Receipt[])) =>
+      typeof action === "function" ? setSales(action) : setSales(action),
+    []
+  );
+  const updateCredits = useCallback(
+    (action: Credit[] | ((prev: Credit[]) => Credit[])) =>
+      typeof action === "function" ? setCredits(action) : setCredits(action),
+    []
+  );
+
+  return {
+    ...state,
+    online,
+    syncState,
+    syncReady,
+    identity,
+    identityKey,
+    updateShop,
+    updateProducts,
+    updateExpenses,
+    updateSales,
+    updateCredits,
+  };
+}

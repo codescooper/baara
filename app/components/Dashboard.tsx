@@ -1,0 +1,122 @@
+"use client";
+
+import { View, Product } from "../types";
+import { money } from "../lib/utils";
+
+type Props = {
+  salesTotal: number;
+  expensesTotal: number;
+  profit: number;
+  salesCount: number;
+  avgBasket: number;
+  low: Product[];
+  onView: (v: View) => void;
+  onSpeak: () => void;
+  currency: string;
+};
+
+export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBasket, low, onView, onSpeak, currency }: Props) {
+  return (
+    <div className="page-grid">
+      <section className="hero-card">
+        <div>
+          <span className="pill">AUJOURD&rsquo;HUI</span>
+          <p>Chiffre d&rsquo;affaires</p>
+          <strong>{money(salesTotal, currency)}</strong>
+        </div>
+        <button className="listen" onClick={onSpeak}>
+          <span>◖))</span>
+          <div>
+            <b>Écouter mon résumé</b>
+            <small>Ventes, dépenses et bénéfice</small>
+          </div>
+        </button>
+      </section>
+
+      <section className="quick-actions">
+        <button className="primary-action" onClick={() => onView("caisse")}>
+          <span>⌗</span>
+          <div>
+            <b>Faire une vente</b>
+            <small>Rechercher ou choisir un produit</small>
+          </div>
+          <em>→</em>
+        </button>
+        <button onClick={() => onView("stock")}>
+          <span>＋</span>
+          <div>
+            <b>Ajouter un produit</b>
+            <small>Nom, prix et quantité</small>
+          </div>
+          <em>→</em>
+        </button>
+        <button onClick={() => onView("depenses")}>
+          <span>↗</span>
+          <div>
+            <b>Noter une dépense</b>
+            <small>Montant et catégorie</small>
+          </div>
+          <em>→</em>
+        </button>
+      </section>
+
+      <section className="stats-row">
+        <article>
+          <span className="stat-icon mint">↗</span>
+          <div>
+            <small>Bénéfice estimé</small>
+            <strong>{money(profit, currency)}</strong>
+          </div>
+        </article>
+        <article>
+          <span className="stat-icon cream">↙</span>
+          <div>
+            <small>Dépenses</small>
+            <strong>{money(expensesTotal, currency)}</strong>
+          </div>
+        </article>
+        <article>
+          <span className="stat-icon blue">▣</span>
+          <div>
+            <small>Ventes</small>
+            <strong>{salesCount}</strong>
+            <p>
+              Panier moyen : {money(avgBasket, currency)}
+            </p>
+          </div>
+        </article>
+      </section>
+
+      <section className="panel stock-alerts">
+        <div className="section-title">
+          <div>
+            <p className="eyebrow">À SURVEILLER</p>
+            <h2>Stock bientôt épuisé</h2>
+          </div>
+          <button className="text-button" onClick={() => onView("stock")}>
+            Voir le stock →
+          </button>
+        </div>
+        <div className="alert-list">
+          {low.map((p) => (
+            <article key={p.id}>
+              <span className="product-emoji">{p.emoji}</span>
+              <div>
+                <b>{p.name}</b>
+                <small>
+                  {p.stock} {p.unit}{p.stock > 1 ? "s" : ""} restant{p.stock > 1 ? "s" : ""}
+                </small>
+              </div>
+              <span className={p.stock <= 2 ? "danger badge" : "warning badge"}>
+                {p.stock <= 2 ? "Critique" : "Faible"}
+              </span>
+            </article>
+          ))}
+          {!low.length && (
+            <div className="journal-empty">Tout va bien — aucun stock critique.</div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

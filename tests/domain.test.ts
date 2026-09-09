@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+import { parseBackup } from "../app/lib/backup.ts";
+import {
+  calculateProfit,
+  clampCartQuantity,
+  decrementStock,
+  restoreSaleStock,
+  todaysExpenses,
+  todaysSales,
+} from "../app/lib/utils.ts";
+import type { Product, Receipt } from "../app/types.ts";
+
+const product: Product = {
+  id: 7,
+  name: "Riz",
+  emoji: "🍚",
+  price: 1000,
+  cost: 600,
+  stock: 10,
+  min: 2,
+  unit: "sac",
+};
+
+test("a completed sale is bounded by stock and can restore the exact product", () => {
+  assert.equal(clampCartQuantity(12, product.stock), 10);
+  assert.equal(clampCartQuantity(-2, product.stock), 0);
+
+  const sale: Receipt = {
+    id: "BA-TEST",
+    items: [{ productId: 7, name: "Ancien nom", qty: 3, price: 1000, cost: 600 }],
+    total: 3000,
+    method: "Espèces",
+    date: "09 sept. 10:00",
+    createdAt: "2026-09-09T08:00:00.000Z",
+  };
+  const decremented = decrementStock([product], { 7: 3 });
+  assert.equal(decremented[0].stock, 7);
+  assert.equal(restoreSaleStock(decremented, sale)[0].stock, 10);
+});
+
+test("daily figures exclude older records and retain losses", () => {
+  const now = new Date(2026, 8, 9, 12);
+  const current = new Date(2026, 8, 9, 9).toISOString();
+  const previous = new Date(2026, 8, 8, 9).toISOString();
+  const sales: Receipt[] = [
+    { id: "1", items: [{ qty: 1, name: "Riz", price: 1000, cost: 900 }], total: 1000, method: "Espèces", date: "", createdAt: current },
+    { id: "2", items: [], total: 5000, method: "Espèces", date: "", createdAt: previous },
+  ];
+  const expenses = [
+    { id: 1, label: "Transport", category: "Transport", amount: 300, createdAt: current },
+    { id: 2, label: "Ancienne", category: "Autre", amount: 5000, createdAt: previous },
+  ];
+  assert.equal(todaysSales(sales, now).length, 1);
+  assert.equal(todaysExpenses(expenses, now).length, 1);
+  assert.equal(calculateProfit(todaysSales(sales, now), todaysExpenses(expenses, now)), -200);
+});
+
+test("backup validation rejects malformed business data", () => {
+  const valid = {
+    format: "baara-backup",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    shop: { name: "Boutique", country: "Mali", currency: "FCFA", language: "Français", activity: "Commerce" },
+    products: [product],
+    expenses: [],
+    sales: [],
+    credits: [],
+  };
+  assert.equal(parseBackup(JSON.stringify(valid)).shop?.name, "Boutique");
+  assert.throws(() => parseBackup(JSON.stringify({ ...valid, products: [{ id: 1 }] })));
+});
+
+test("the service worker never caches authenticated APIs", async () => {
+  const source = await readFile(new URL("../public/sw.js", import.meta.url), "utf8");
+  const apiBranch = source.slice(
+    source.indexOf('url.pathname.startsWith("/api/")'),
+    source.indexOf('e.request.mode === "navigate"')
+  );
+  assert.doesNotMatch(apiBranch, /caches\.|respondWith/);
+});

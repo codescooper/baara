@@ -1,0 +1,98 @@
+export type View = "accueil" | "caisse" | "stock" | "depenses" | "credit" | "journal" | "outils" | "aide" | "pilotage" | "ecosysteme" | "langues";
+
+export type Product = {
+  id: number;
+  name: string;
+  emoji: string;
+  price: number;
+  cost: number;
+  stock: number;
+  min: number;
+  unit: string;
+};
+
+export type Cart = Record<number, number>;
+
+export type Expense = {
+  id: number;
+  label: string;
+  category: string;
+  amount: number;
+  createdAt?: string;
+};
+
+export type Credit = {
+  id: number;
+  customer: string;
+  phone: string;
+  amount: number;
+  paid: number;
+  due: string;
+  reason: string;
+};
+
+export type ReceiptItem = {
+  productId?: number;
+  name: string;
+  qty: number;
+  price: number;
+  cost?: number;
+};
+
+export type Receipt = {
+  id: string;
+  items: ReceiptItem[];
+  total: number;
+  method: string;
+  date: string;
+  createdAt?: string;
+  cancelled?: boolean;
+};
+
+export type Shop = {
+  name: string;
+  country: string;
+  currency: string;
+  language: string;
+  activity: string;
+};
+
+export type JournalEvent = {
+  id: number;
+  event_type:
+    | "sale"
+    | "expense"
+    | "expense_update"
+    | "expense_delete"
+    | "credit"
+    | "payment"
+    | "cancellation"
+    | "closure"
+    | "restore";
+  label: string;
+  amount: number;
+  reference: string;
+  created_at: string;
+};
+
+export type PilotFeedback = {
+  id: number;
+  owner_email: string;
+  category: string;
+  message: string;
+  status: "new" | "reviewing" | "resolved";
+  created_at: string;
+};
+
+export type SyncState = "local" | "syncing" | "synced" | "error";
+
+export type BackupData = {
+  format: string;
+  version: number;
+  exportedAt: string;
+  shop?: Shop;
+  products?: Product[];
+  expenses?: Expense[];
+  sales?: Receipt[];
+  credits?: Credit[];
+};

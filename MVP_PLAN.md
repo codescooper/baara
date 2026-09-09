@@ -20,7 +20,7 @@ Une propriétaire de boutique de quartier utilisant principalement un téléphon
 
 ## Hors périmètre de la première version
 
-Paiements réellement connectés, authentification multi-utilisateurs, synchronisation entre appareils, fiscalité par pays, SMS, commandes fournisseurs, crédit, livraison, rendez-vous, fidélité et prédictions.
+Paiements réellement connectés, fiscalité par pays, SMS, commandes fournisseurs, livraison, rendez-vous, fidélité et prédictions. L’authentification et la synchronisation privée font partie du pilote fermé. Le crédit reste expérimental jusqu’à validation du noyau Caisse–Stock–Dépenses–Reçus.
 
 ## Parcours critiques
 

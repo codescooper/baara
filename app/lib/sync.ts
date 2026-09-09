@@ -1,0 +1,140 @@
+import type { Shop, Product, Expense, Receipt, Credit } from "../types";
+
+export type AppState = {
+  shop: Shop | null;
+  products: Product[];
+  expenses: Expense[];
+  sales: Receipt[];
+  credits: Credit[];
+};
+
+const STORAGE_PREFIX = "baara-data:";
+
+export const loadLocal = (key: string): AppState | null => {
+  try {
+    const raw = localStorage.getItem(`${STORAGE_PREFIX}${key}`);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+
+export const saveLocal = (key: string, state: AppState): void => {
+  try {
+    localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(state));
+  } catch {
+    // Storage full — silently fail
+  }
+};
+
+export const fetchSnapshot = async (): Promise<{
+  user: { email: string; name: string };
+  snapshot: AppState | null;
+}> => {
+  const response = await fetch("/api/sync");
+  if (!response.ok) throw new Error("sync unavailable");
+  const cloud = await response.json();
+  return {
+    user: {
+      email: cloud.user?.email || "compte",
+      name: cloud.user?.name || cloud.user?.email || "Compte Baara",
+    },
+    snapshot: cloud.snapshot || null,
+  };
+};
+
+export const pushSnapshot = async (state: AppState): Promise<void> => {
+  const response = await fetch("/api/sync", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(state),
+  });
+  if (!response.ok) throw new Error("sync failed");
+};
+
+export const recordEvent = async (
+  eventType: string,
+  label: string,
+  amount: number,
+  metadata: object = {},
+  ownerKey = ""
+): Promise<string | null> => {
+  try {
+    const response = await fetch("/api/events", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ eventType, label, amount, metadata }),
+    });
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    return data.reference;
+  } catch {
+    // Store in offline queue
+    if (ownerKey) queueOfflineEvent(ownerKey, { eventType, label, amount, metadata });
+    return null;
+  }
+};
+
+type OfflineEvent = {
+  eventType: string;
+  label: string;
+  amount: number;
+  metadata: object;
+  timestamp: number;
+};
+
+const offlineQueueKey = (ownerKey: string) => `baara-offline-queue:${ownerKey}`;
+
+export const queueOfflineEvent = (
+  ownerKey: string,
+  event: Omit<OfflineEvent, "timestamp">
+) => {
+  try {
+    const key = offlineQueueKey(ownerKey);
+    const raw = localStorage.getItem(key);
+    const queue: OfflineEvent[] = raw ? JSON.parse(raw) : [];
+    queue.push({ ...event, timestamp: Date.now() });
+    localStorage.setItem(key, JSON.stringify(queue));
+  } catch {
+    // Silently fail
+  }
+};
+
+export const drainOfflineQueue = async (ownerKey: string): Promise<number> => {
+  try {
+    if (!ownerKey) return 0;
+    const key = offlineQueueKey(ownerKey);
+    const raw = localStorage.getItem(key);
+    if (!raw) return 0;
+    const queue: OfflineEvent[] = JSON.parse(raw);
+    if (!queue.length) return 0;
+
+    let sent = 0;
+    const remaining: OfflineEvent[] = [];
+
+    for (const event of queue) {
+      try {
+        const response = await fetch("/api/events", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            eventType: event.eventType,
+            label: event.label,
+            amount: event.amount,
+            metadata: event.metadata,
+          }),
+        });
+        if (response.ok) sent++;
+        else remaining.push(event);
+      } catch {
+        remaining.push(event);
+      }
+    }
+
+    localStorage.setItem(key, JSON.stringify(remaining));
+    return sent;
+  } catch {
+    return 0;
+  }
+};
