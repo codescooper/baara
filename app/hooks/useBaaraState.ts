@@ -5,6 +5,9 @@ import type { Shop, Product, Expense, Receipt, Credit, SyncState } from "../type
 import { loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue } from "../lib/sync";
 import type { AppState } from "../lib/sync";
 
+const withPersistentQrIds = (products: Product[]) =>
+  products.map((product) => product.qrId ? product : { ...product, qrId: crypto.randomUUID() });
+
 export function useBaaraState() {
   const [shop, setShop] = useState<Shop | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -41,7 +44,7 @@ export function useBaaraState() {
         setIsAdmin(user.isAdmin);
         if (snapshot) {
           setShop(snapshot.shop || null);
-          setProducts(snapshot.products || []);
+          setProducts(withPersistentQrIds(snapshot.products || []));
           setExpenses(snapshot.expenses || []);
           setSales(snapshot.sales || []);
           setCredits(snapshot.credits || []);
@@ -49,7 +52,7 @@ export function useBaaraState() {
           const cached = loadLocal(user.email);
           if (cached) {
             setShop(cached.shop);
-            setProducts(cached.products);
+            setProducts(withPersistentQrIds(cached.products));
             setExpenses(cached.expenses);
             setSales(cached.sales);
             setCredits(cached.credits);

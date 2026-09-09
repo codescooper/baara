@@ -12,7 +12,7 @@ export function MobileNav({ view, setView }: Props) {
   return (
     <nav className="mobile-nav" aria-label="Navigation mobile">
       <NavButton active={view === "accueil"} icon="⌂" label="Accueil" onClick={() => setView("accueil")} />
-      <NavButton active={view === "caisse"} icon="▣" label="Caisse" onClick={() => setView("caisse")} />
+      <NavButton active={view === "qr"} icon="▦" label="QR" onClick={() => setView("qr")} />
       <button
         className="scan-fab"
         aria-label="Ouvrir la caisse"

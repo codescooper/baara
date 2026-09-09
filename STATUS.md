@@ -23,6 +23,13 @@ Stabilisation du pilote et préparation d'une migration contrôlée vers VPS.
 - [x] Correctifs critiques d'authentification, d'administration, de webhook et d'en-têtes HTTP.
 - [x] Parcours guidé et lisibilité renforcés pour les utilisateurs peu technophiles.
 - [x] Next.js et React mis à jour ; audit des dépendances de production sans vulnérabilité connue.
+- [x] `main` alignée sur le socle stabilisé et développement futur organisé en branches courtes.
+- [x] Invitations bêta individuelles, liées à l'e-mail et valables 14 jours.
+- [x] Espace de retours avec statut, réponse de l'équipe et historique côté testeur.
+- [x] QR permanent par produit, sélection multiple et impressions A4 ou rouleau 40 × 30 mm.
+- [x] Pages publiques produit et compteur de scans QR.
+- [x] Tableau de santé partageable, révocable et strictement en lecture seule.
+- [x] Messages WhatsApp/SMS/e-mail des testeurs documentés dans `BETA_TEST_MESSAGES.md`.
 
 ## 🚧 En cours / À faire
 - [ ] Renseigner les trois secrets GeniusPay sandbox dans l’hébergement et tester un paiement complet.
@@ -31,9 +38,11 @@ Stabilisation du pilote et préparation d'une migration contrôlée vers VPS.
 - [ ] Décider puis réaliser le portage Cloudflare Workers/D1 vers Node.js/PostgreSQL pour le VPS.
 - [ ] Tester la restauration des sauvegardes et la synchronisation sur deux appareils.
 - [ ] Mener un test terrain guidé avec 5 à 10 commerçants.
+- [ ] Choisir et configurer le domaine permanent utilisé par les QR avant toute impression réelle.
+- [ ] Tester physiquement les gabarits A4 et rouleau sur les imprimantes des commerçants.
 
 ## ⏭️ Prochaine action
-Configurer les clés GeniusPay sandbox et valider un paiement complet, puis décider officiellement entre maintien du pilote Cloudflare et migration Node/PostgreSQL sur VPS.
+Configurer le domaine permanent BAARA, publier la bêta fermée avec invitations, puis inviter les 5 premiers commerçants en suivant `BETA_OPERATIONS.md`.
 
 ## ⚠️ Risques
 - Les tests des routes d’authentification restent principalement manuels.

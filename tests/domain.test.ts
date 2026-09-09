@@ -168,3 +168,42 @@ test("the first-use experience gives readable, explicit guidance", async () => {
   assert.match(cashier, /1\. Touchez un produit/);
   assert.match(cashier, /aria-pressed/);
 });
+
+test("beta invitations are email-bound and can be required", async () => {
+  const register = await readFile(new URL("../app/api/auth/register/route.ts", import.meta.url), "utf8");
+  const invites = await readFile(new URL("../app/api/beta-invites/route.ts", import.meta.url), "utf8");
+  assert.match(register, /BAARA_BETA_INVITES_REQUIRED|betaInvitesRequired/);
+  assert.match(register, /code_hash = \? AND email = \?/);
+  assert.match(register, /used_by IS NULL/);
+  assert.match(invites, /datetime\('now', '\+14 days'\)/);
+});
+
+test("product QR identifiers survive product edits and support both print formats", async () => {
+  const stock = await readFile(new URL("../app/components/Stock.tsx", import.meta.url), "utf8");
+  const qr = await readFile(new URL("../app/components/QrLabels.tsx", import.meta.url), "utf8");
+  const sync = await readFile(new URL("../app/api/sync/route.ts", import.meta.url), "utf8");
+  assert.match(stock, /qrId: crypto\.randomUUID\(\)/);
+  assert.match(qr, /product\.qrId/);
+  assert.match(qr, /Feuille A4 à découper/);
+  assert.match(qr, /Petite imprimante 40 × 30 mm/);
+  assert.match(sync, /product_qr_catalog/);
+});
+
+test("shared shop health is read-only and revocable", async () => {
+  const shareApi = await readFile(new URL("../app/api/share/route.ts", import.meta.url), "utf8");
+  const page = await readFile(new URL("../app/partage/[token]/page.tsx", import.meta.url), "utf8");
+  assert.match(shareApi, /enabled=0/);
+  assert.match(shareApi, /randomHex\(32\)/);
+  assert.match(page, /LECTURE SEULE/);
+  assert.match(page, /À DÉCIDER/);
+  assert.doesNotMatch(page, /updateProducts|updateSales|updateCredits/);
+});
+
+test("testers can read the status and response to their own feedback", async () => {
+  const route = await readFile(new URL("../app/api/feedback/route.ts", import.meta.url), "utf8");
+  const help = await readFile(new URL("../app/components/HelpCenter.tsx", import.meta.url), "utf8");
+  assert.match(route, /WHERE owner_id = \?/);
+  assert.match(route, /response=\?/);
+  assert.match(help, /Vos messages et nos réponses/);
+  assert.match(help, /Réponse BAARA/);
+});

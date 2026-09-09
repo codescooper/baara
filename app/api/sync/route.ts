@@ -7,6 +7,25 @@ import { isAdminUserId } from "../../lib/admin";
 
 const MAX_PAYLOAD = 750_000;
 
+type PublicProduct = { id: number; name: string; price: number; unit: string; qrId: string };
+type PublicShop = { name: string; currency: string };
+
+async function syncQrCatalog(ownerId: string, body: unknown) {
+  const state = body as { shop?: PublicShop; products?: PublicProduct[] };
+  if (!state.shop || !Array.isArray(state.products)) return;
+  const products = state.products.filter((product) =>
+    Number.isInteger(product.id) && typeof product.name === "string" && typeof product.price === "number" &&
+    typeof product.unit === "string" && typeof product.qrId === "string" && /^[0-9a-f-]{20,64}$/i.test(product.qrId),
+  ).slice(0, 500);
+
+  await env.DB.prepare("UPDATE product_qr_catalog SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE owner_id = ?").bind(ownerId).run();
+  for (let offset = 0; offset < products.length; offset += 80) {
+    await env.DB.batch(products.slice(offset, offset + 80).map((product) => env.DB.prepare(
+      "INSERT INTO product_qr_catalog(qr_id, owner_id, product_id, product_name, shop_name, price, currency, unit, active, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP) ON CONFLICT(qr_id) DO UPDATE SET product_name=excluded.product_name, shop_name=excluded.shop_name, price=excluded.price, currency=excluded.currency, unit=excluded.unit, active=1, updated_at=CURRENT_TIMESTAMP WHERE product_qr_catalog.owner_id=excluded.owner_id",
+    ).bind(product.qrId, ownerId, product.id, product.name.slice(0, 160), state.shop!.name.slice(0, 160), Math.max(0, Math.round(product.price)), state.shop!.currency.slice(0, 12), product.unit.slice(0, 40))));
+  }
+}
+
 export async function GET() {
   const user = await getChatGPTUser();
   if (!user)
@@ -110,6 +129,8 @@ export async function PUT(request: Request) {
       .bind(user.userId, user.email, payload)
       .run();
   }
+
+  await syncQrCatalog(user.userId, body);
 
   return Response.json({ ok: true, updatedAt: new Date().toISOString() });
 }

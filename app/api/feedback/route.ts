@@ -8,12 +8,16 @@ export async function GET() {
   const user = await getChatGPTUser();
   if (!user)
     return Response.json({ error: "Authentification requise" }, { status: 401 });
-  if (!isAdminUserId(user.userId))
-    return Response.json({ error: "Accès réservé" }, { status: 403 });
+  if (!isAdminUserId(user.userId)) {
+    const own = await env.DB.prepare(
+      "SELECT id, category, message, status, response, created_at, updated_at FROM pilot_feedback WHERE owner_id = ? ORDER BY id DESC LIMIT 50",
+    ).bind(user.userId).all();
+    return Response.json({ feedback: own.results }, { headers: { "Cache-Control": "private, no-store" } });
+  }
 
   const [feedback, shops, events] = await env.DB.batch([
     env.DB.prepare(
-      "SELECT id, owner_email, category, message, status, created_at FROM pilot_feedback ORDER BY id DESC LIMIT 100"
+      "SELECT id, owner_email, category, message, status, response, created_at, updated_at FROM pilot_feedback ORDER BY id DESC LIMIT 100"
     ),
     env.DB.prepare("SELECT COUNT(*) AS total FROM user_snapshots"),
     env.DB.prepare(
@@ -73,7 +77,7 @@ export async function PATCH(request: Request) {
   if (!isAdminUserId(user.userId))
     return Response.json({ error: "Accès réservé" }, { status: 403 });
 
-  let body: { id?: unknown; status?: unknown };
+  let body: { id?: unknown; status?: unknown; response?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -87,8 +91,9 @@ export async function PATCH(request: Request) {
   )
     return Response.json({ error: "Mise à jour invalide" }, { status: 400 });
 
-  await env.DB.prepare("UPDATE pilot_feedback SET status=? WHERE id=?")
-    .bind(body.status, body.id)
+  const response = typeof body.response === "string" ? body.response.trim().slice(0, 2000) : "";
+  await env.DB.prepare("UPDATE pilot_feedback SET status=?, response=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+    .bind(body.status, response || null, body.id)
     .run();
 
   return Response.json({ ok: true });

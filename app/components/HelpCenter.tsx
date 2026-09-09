@@ -1,11 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { PilotFeedback } from "../types";
 
 export function HelpCenter() {
   const [category, setCategory] = useState("Question");
   const [message, setMessage] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [feedback, setFeedback] = useState<PilotFeedback[]>([]);
+
+  const loadFeedback = () => fetch("/api/feedback")
+    .then((response) => response.ok ? response.json() : Promise.reject())
+    .then((data: { feedback?: PilotFeedback[] }) => setFeedback(data.feedback || []))
+    .catch(() => undefined);
+
+  useEffect(() => { loadFeedback(); }, []);
 
   const send = (e: React.FormEvent) => {
     e.preventDefault();
@@ -19,6 +28,7 @@ export function HelpCenter() {
         if (!r.ok) throw new Error();
         setState("sent");
         setMessage("");
+        loadFeedback();
       })
       .catch(() => setState("error"));
   };
@@ -71,11 +81,11 @@ export function HelpCenter() {
       </section>
 
       <form className="panel support-card" onSubmit={send}>
-        <p className="eyebrow">SUPPORT PILOTE</p>
-        <h2>Parlez-nous d&rsquo;un problème</h2>
+        <p className="eyebrow">VOS RETOURS BÊTA</p>
+        <h2>Dites-nous ce qu&rsquo;il faut adapter</h2>
         <p>
-          Votre message sera lié à votre compte afin que l&rsquo;équipe puisse
-          comprendre et suivre la demande.
+          Une difficulté, une idée ou une manière de travailler différente ?
+          Envoyez-la ici. L&rsquo;équipe vous répondra dans cet espace.
         </p>
 
         <label>
@@ -88,6 +98,8 @@ export function HelpCenter() {
             <option>Problème bloquant</option>
             <option>Données ou synchronisation</option>
             <option>Suggestion</option>
+            <option>Adapter à mon activité</option>
+            <option>Je n&rsquo;ai pas compris</option>
           </select>
         </label>
 
@@ -98,7 +110,7 @@ export function HelpCenter() {
             minLength={10}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            placeholder="Décrivez ce que vous avez observé, essayé ou souhaité."
+            placeholder="Exemple : je vends au carton et à la pièce, comment enregistrer les deux ?"
           />
         </label>
 
@@ -121,6 +133,21 @@ export function HelpCenter() {
           </p>
         )}
       </form>
+
+      <section className="panel feedback-history">
+        <p className="eyebrow">SUIVI DE VOS DEMANDES</p>
+        <h2>Vos messages et nos réponses</h2>
+        {feedback.map((item) => (
+          <article key={item.id}>
+            <span className={`feedback-status ${item.status}`}>
+              {item.status === "new" ? "Reçu" : item.status === "reviewing" ? "En cours" : "Traité"}
+            </span>
+            <div><b>{item.category}</b><p>{item.message}</p></div>
+            {item.response && <blockquote><b>Réponse BAARA</b><p>{item.response}</p></blockquote>}
+          </article>
+        ))}
+        {!feedback.length && <div className="journal-empty">Vos demandes apparaîtront ici après leur envoi.</div>}
+      </section>
     </div>
   );
 }

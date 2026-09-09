@@ -11,6 +11,9 @@ export function PilotDashboard() {
     activeUsers: number;
   } | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
+  const [inviteState, setInviteState] = useState<"idle" | "sending" | "error">("idle");
 
   useEffect(() => {
     fetch("/api/feedback")
@@ -21,12 +24,24 @@ export function PilotDashboard() {
       );
   }, [refresh]);
 
-  const update = (id: number, status: PilotFeedback["status"]) =>
+  const update = (id: number, status: PilotFeedback["status"], response = "") =>
     fetch("/api/feedback", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id, status }),
+      body: JSON.stringify({ id, status, response }),
     }).then(() => setRefresh((x) => x + 1));
+
+  const createInvite = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setInviteState("sending");
+    try {
+      const response = await fetch("/api/beta-invites", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: inviteEmail }) });
+      const result = await response.json() as { code?: string };
+      if (!response.ok || !result.code) throw new Error();
+      setInviteCode(result.code);
+      setInviteState("idle");
+    } catch { setInviteState("error"); }
+  };
 
   const openCount =
     data?.feedback.filter((x) => x.status !== "resolved").length ?? "—";
@@ -84,6 +99,20 @@ export function PilotDashboard() {
         </div>
       </section>
 
+      <section className="panel beta-invite-card">
+        <div>
+          <p className="eyebrow">ACCÈS À LA BÊTA</p>
+          <h2>Inviter un commerçant</h2>
+          <p>Le code fonctionne pendant 14 jours et uniquement avec l&rsquo;adresse indiquée.</p>
+        </div>
+        <form onSubmit={createInvite}>
+          <label>Adresse e-mail du testeur<input required type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="testeur@exemple.com" /></label>
+          <button className="solid-button" type="submit" disabled={inviteState === "sending"}>{inviteState === "sending" ? "Création…" : "Créer l’invitation"}</button>
+        </form>
+        {inviteCode && <div className="invite-result" role="status"><span>Code à envoyer</span><strong>{inviteCode}</strong><button type="button" onClick={() => navigator.clipboard?.writeText(inviteCode)}>Copier le code</button></div>}
+        {inviteState === "error" && <p className="restore-error">Impossible de créer cette invitation.</p>}
+      </section>
+
       <section className="panel feedback-inbox">
         <div className="section-title">
           <div>
@@ -91,38 +120,7 @@ export function PilotDashboard() {
             <h2>Retours des pilotes</h2>
           </div>
         </div>
-        {data?.feedback.map((item) => (
-          <article key={item.id}>
-            <span className={`feedback-status ${item.status}`}>
-              {item.status === "new"
-                ? "Nouveau"
-                : item.status === "reviewing"
-                  ? "En cours"
-                  : "Résolu"}
-            </span>
-            <div>
-              <b>{item.category}</b>
-              <p>{item.message}</p>
-              <small>
-                {item.owner_email} ·{" "}
-                {new Intl.DateTimeFormat("fr-FR", {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                }).format(new Date(`${item.created_at}Z`))}
-              </small>
-            </div>
-            <select
-              value={item.status}
-              onChange={(e) =>
-                update(item.id, e.target.value as PilotFeedback["status"])
-              }
-            >
-              <option value="new">Nouveau</option>
-              <option value="reviewing">En cours</option>
-              <option value="resolved">Résolu</option>
-            </select>
-          </article>
-        ))}
+        {data?.feedback.map((item) => <FeedbackAdminItem key={item.id} item={item} onSave={update} />)}
         {data?.feedback.length === 0 && (
           <div className="journal-empty">
             Aucun retour pour le moment. Les retours des pilotes apparaîtront
@@ -132,4 +130,14 @@ export function PilotDashboard() {
       </section>
     </div>
   );
+}
+
+function FeedbackAdminItem({ item, onSave }: { item: PilotFeedback; onSave: (id: number, status: PilotFeedback["status"], response?: string) => void }) {
+  const [status, setStatus] = useState(item.status);
+  const [response, setResponse] = useState(item.response || "");
+  return <article>
+    <span className={`feedback-status ${status}`}>{status === "new" ? "Nouveau" : status === "reviewing" ? "En cours" : "Résolu"}</span>
+    <div><b>{item.category}</b><p>{item.message}</p><small>{item.owner_email} · {new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(`${item.created_at}Z`))}</small></div>
+    <div className="feedback-answer"><label>Réponse au testeur<textarea value={response} onChange={(event) => setResponse(event.target.value)} placeholder="Expliquez la solution ou la prochaine étape." /></label><select value={status} onChange={(event) => setStatus(event.target.value as PilotFeedback["status"])}><option value="new">Nouveau</option><option value="reviewing">En cours</option><option value="resolved">Résolu</option></select><button className="outline-button" type="button" onClick={() => onSave(item.id, status, response)}>Envoyer la réponse</button></div>
+  </article>;
 }

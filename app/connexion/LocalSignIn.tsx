@@ -5,7 +5,7 @@ import Link from "next/link";
 
 type Mode = "login" | "register";
 
-export default function LocalSignIn({ signedOut, initialMode, returnTo }: { signedOut: boolean; initialMode: Mode; returnTo: string }) {
+export default function LocalSignIn({ signedOut, initialMode, returnTo, invitation }: { signedOut: boolean; initialMode: Mode; returnTo: string; invitation: string }) {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -28,7 +28,7 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo }: { sign
       const response = await fetch(`/api/auth/${mode === "login" ? "login" : "register"}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: form.get("name"), email: form.get("email"), password }),
+        body: JSON.stringify({ name: form.get("name"), email: form.get("email"), password, inviteCode: form.get("inviteCode") }),
       });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error || "Connexion impossible");
@@ -74,6 +74,12 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo }: { sign
           {mode === "register" && (
             <label>Nom complet
               <input name="name" type="text" autoComplete="name" minLength={2} maxLength={80} required />
+            </label>
+          )}
+          {mode === "register" && (
+            <label>Code d&rsquo;invitation bêta
+              <input name="inviteCode" type="text" defaultValue={invitation} autoComplete="one-time-code" placeholder="BAARA-XXXX-XXXX-XXXX" aria-describedby="invite-help" required />
+              <small id="invite-help" className="field-help">Ce code vous est envoyé par l&rsquo;équipe BAARA. Il protège les données du groupe pilote.</small>
             </label>
           )}
           <label>Adresse e-mail

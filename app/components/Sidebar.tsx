@@ -23,10 +23,12 @@ export function Sidebar({ view, setView, shop, isAdmin }: Props) {
         <NavButton active={view === "accueil"} icon="⌂" label="Accueil" onClick={() => setView("accueil")} />
         <NavButton active={view === "caisse"} icon="▣" label="Caisse" onClick={() => setView("caisse")} />
         <NavButton active={view === "stock"} icon="▤" label="Stock" onClick={() => setView("stock")} />
+        <NavButton active={view === "qr"} icon="▦" label="QR produits" onClick={() => setView("qr")} />
         <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => setView("depenses")} />
         <NavButton active={view === "credit"} icon="↺" label="Crédits clients" onClick={() => setView("credit")} />
         <NavButton active={view === "journal"} icon="≡" label="Journal" onClick={() => setView("journal")} />
         <NavButton active={view === "outils"} icon="◇" label="Outils" onClick={() => setView("outils")} />
+        <NavButton active={view === "partage"} icon="◉" label="Tableau partagé" onClick={() => setView("partage")} />
         <NavButton active={view === "aide"} icon="?" label="Aide" onClick={() => setView("aide")} />
         {isAdmin && (
           <NavButton active={view === "pilotage"} icon="◎" label="Pilotage" onClick={() => setView("pilotage")} />

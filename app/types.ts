@@ -1,4 +1,4 @@
-export type View = "accueil" | "caisse" | "stock" | "depenses" | "credit" | "journal" | "outils" | "aide" | "pilotage" | "ecosysteme" | "langues";
+export type View = "accueil" | "caisse" | "stock" | "qr" | "partage" | "depenses" | "credit" | "journal" | "outils" | "aide" | "pilotage" | "ecosysteme" | "langues";
 
 export type Product = {
   id: number;
@@ -9,6 +9,7 @@ export type Product = {
   stock: number;
   min: number;
   unit: string;
+  qrId?: string;
 };
 
 export type Cart = Record<number, number>;
@@ -81,7 +82,9 @@ export type PilotFeedback = {
   category: string;
   message: string;
   status: "new" | "reviewing" | "resolved";
+  response?: string | null;
   created_at: string;
+  updated_at?: string;
 };
 
 export type SyncState = "local" | "syncing" | "synced" | "error";

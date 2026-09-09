@@ -10,13 +10,14 @@ import {
   recordAuthFailure,
   randomHex,
 } from "../../../lib/local-auth";
+import { betaInvitesRequired, hashInviteCode } from "../../../lib/beta-invites";
 
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) {
     return Response.json({ error: "Requête refusée" }, { status: 403 });
   }
 
-  let body: { name?: unknown; email?: unknown; password?: unknown };
+  let body: { name?: unknown; email?: unknown; password?: unknown; inviteCode?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -26,6 +27,7 @@ export async function POST(request: Request) {
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
   const password = typeof body.password === "string" ? body.password : "";
+  const inviteCode = typeof body.inviteCode === "string" ? body.inviteCode : "";
 
   if (await isAuthRateLimited(request, "__registration__", 10)) {
     return Response.json({ error: "Trop de créations de compte. Réessayez dans 15 minutes." }, { status: 429 });
@@ -51,6 +53,16 @@ export async function POST(request: Request) {
     return Response.json({ error: "Un compte utilise déjà cet e-mail" }, { status: 409 });
   }
 
+  let inviteHash = "";
+  if (betaInvitesRequired()) {
+    inviteHash = await hashInviteCode(inviteCode);
+    const invite = await env.DB.prepare(
+      "SELECT code_hash FROM beta_invites WHERE code_hash = ? AND email = ? AND used_by IS NULL AND expires_at > CURRENT_TIMESTAMP LIMIT 1",
+    ).bind(inviteHash, email).first();
+    if (!invite)
+      return Response.json({ error: "Invitation invalide, expirée ou prévue pour une autre adresse." }, { status: 403 });
+  }
+
   const userId = crypto.randomUUID();
   await recordAuthFailure(request, "__registration__");
   const salt = randomHex(16);
@@ -58,7 +70,7 @@ export async function POST(request: Request) {
   const session = await createSessionValues();
 
   try {
-    await env.DB.batch([
+    const operations = [
       env.DB.prepare(
         "INSERT INTO local_users(id, name, email, password_hash, password_salt, created_at) VALUES(?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
       ).bind(userId, name, email, passwordHash, salt),
@@ -68,7 +80,13 @@ export async function POST(request: Request) {
       env.DB.prepare(
         "INSERT INTO subscriptions(owner_id, plan, status, monthly_amount, currency, provider, updated_at) VALUES(?, 'boutique', 'pending', 10000, 'XOF', 'geniuspay', CURRENT_TIMESTAMP)",
       ).bind(userId),
-    ]);
+    ];
+    if (inviteHash) {
+      operations.push(env.DB.prepare(
+        "UPDATE beta_invites SET used_by = ?, used_at = CURRENT_TIMESTAMP WHERE code_hash = ? AND email = ? AND used_by IS NULL",
+      ).bind(userId, inviteHash, email));
+    }
+    await env.DB.batch(operations);
   } catch {
     return Response.json({ error: "Impossible de créer ce compte" }, { status: 409 });
   }

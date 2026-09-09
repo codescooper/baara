@@ -26,6 +26,8 @@ import { ReceiptModal } from "./ReceiptModal";
 import { Onboarding } from "./Onboarding";
 import { Toast } from "./Toast";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { QrLabels } from "./QrLabels";
+import { ShareCenter } from "./ShareCenter";
 
 export default function BaaraApp() {
   const [view, setView] = useState<View>("accueil");
@@ -45,6 +47,8 @@ export default function BaaraApp() {
     accueil: `Bonjour${state.shop ? ` · ${state.shop.name}` : ""}`,
     caisse: "Nouvelle vente",
     stock: "Mon stock",
+    qr: "QR de mes produits",
+    partage: "Tableau à partager",
     depenses: "Mes dépenses",
     credit: "Crédits clients",
     journal: "Journal des preuves",
@@ -192,8 +196,10 @@ export default function BaaraApp() {
             />
           )}
           {view === "stock" && (
-            <Stock products={state.products} setProducts={state.updateProducts} currency={state.shop.currency} />
+            <Stock products={state.products} setProducts={state.updateProducts} currency={state.shop.currency} onOpenQr={() => setView("qr")} />
           )}
+          {view === "qr" && <QrLabels products={state.products} shop={state.shop} />}
+          {view === "partage" && <ShareCenter />}
           {view === "depenses" && (
             <Expenses
               items={todayExpenses}

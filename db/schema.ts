@@ -38,8 +38,44 @@ export const transactionEvents = sqliteTable("transaction_events", {
 
 export const pilotFeedback = sqliteTable("pilot_feedback", {
   id: integer("id").primaryKey({ autoIncrement: true }), ownerId: text("owner_id").notNull(), ownerEmail: text("owner_email").notNull(),
-  category: text("category").notNull(), message: text("message").notNull(), status: text("status").notNull().default("new"), createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  category: text("category").notNull(), message: text("message").notNull(), status: text("status").notNull().default("new"), response: text("response"), createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`), updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, table => [index("pilot_feedback_owner_created_idx").on(table.ownerId, table.createdAt)]);
+
+export const betaInvites = sqliteTable("beta_invites", {
+  codeHash: text("code_hash").primaryKey(),
+  email: text("email").notNull(),
+  createdBy: text("created_by").notNull(),
+  usedBy: text("used_by"),
+  expiresAt: text("expires_at").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  usedAt: text("used_at"),
+}, table => [index("beta_invites_email_idx").on(table.email)]);
+
+export const productQrCatalog = sqliteTable("product_qr_catalog", {
+  qrId: text("qr_id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  productId: integer("product_id").notNull(),
+  productName: text("product_name").notNull(),
+  shopName: text("shop_name").notNull(),
+  price: integer("price").notNull(),
+  currency: text("currency").notNull(),
+  unit: text("unit").notNull(),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  scanCount: integer("scan_count").notNull().default(0),
+  lastScannedAt: text("last_scanned_at"),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [
+  uniqueIndex("product_qr_catalog_owner_product_idx").on(table.ownerId, table.productId),
+  index("product_qr_catalog_owner_idx").on(table.ownerId),
+]);
+
+export const shopShareLinks = sqliteTable("shop_share_links", {
+  ownerId: text("owner_id").primaryKey(),
+  token: text("token").notNull(),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [uniqueIndex("shop_share_links_token_idx").on(table.token)]);
 
 export const subscriptions = sqliteTable("subscriptions", {
   ownerId: text("owner_id").primaryKey(),

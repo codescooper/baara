@@ -8,9 +8,10 @@ type Props = {
   products: Product[];
   setProducts: React.Dispatch<React.SetStateAction<Product[]>>;
   currency: string;
+  onOpenQr: () => void;
 };
 
-export function Stock({ products, setProducts, currency }: Props) {
+export function Stock({ products, setProducts, currency, onOpenQr }: Props) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
 
@@ -41,6 +42,7 @@ export function Stock({ products, setProducts, currency }: Props) {
             <h2>Inventaire de la boutique</h2>
           </div>
           <div className="header-buttons">
+            <button className="outline-button" onClick={onOpenQr}>▦ Imprimer les QR</button>
             <button className="outline-button" onClick={exportData}>
               ↓ Sauvegarder
             </button>
@@ -103,7 +105,7 @@ export function Stock({ products, setProducts, currency }: Props) {
           onClose={() => setAdding(false)}
           currency={currency}
           onSave={(p) => {
-            setProducts((list) => [...list, { ...p, id: Date.now() }]);
+            setProducts((list) => [...list, { ...p, id: Date.now(), qrId: crypto.randomUUID() }]);
             setAdding(false);
           }}
         />
