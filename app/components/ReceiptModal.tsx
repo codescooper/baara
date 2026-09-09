@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import Image from "next/image";
+import QRCode from "qrcode";
+import { useEffect, useMemo, useState } from "react";
 import type { Receipt, Shop } from "../types";
 import { money } from "../lib/utils";
 
@@ -12,6 +14,22 @@ type Props = {
 
 export function ReceiptModal({ receipt, shop, onClose }: Props) {
   const [text, setText] = useState("Partager le reçu");
+  const [qrImage, setQrImage] = useState("");
+  const [browserOrigin, setBrowserOrigin] = useState("");
+  const receiptUrl = useMemo(() => {
+    const origin = (process.env.NEXT_PUBLIC_BAARA_PUBLIC_ORIGIN || browserOrigin).replace(/\/$/, "");
+    return receipt.qrToken && origin ? `${origin}/recu/${receipt.qrToken}` : "";
+  }, [browserOrigin, receipt.qrToken]);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setBrowserOrigin(window.location.origin));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    if (!receiptUrl) return;
+    QRCode.toDataURL(receiptUrl, { errorCorrectionLevel: "M", margin: 1, width: 220 }).then(setQrImage).catch(() => undefined);
+  }, [receiptUrl]);
 
   const share = async () => {
     const details = [
@@ -22,8 +40,9 @@ export function ReceiptModal({ receipt, shop, onClose }: Props) {
       ),
       `Total : ${money(receipt.total, shop.currency)}`,
       `Paiement : ${receipt.method}`,
+      receiptUrl ? `Reçu permanent : ${receiptUrl}` : "",
       "Géré avec BARAFOR",
-    ].join("\n");
+    ].filter(Boolean).join("\n");
 
     try {
       if (navigator.share) {
@@ -61,6 +80,10 @@ export function ReceiptModal({ receipt, shop, onClose }: Props) {
             <b>{receipt.method}</b>
           </p>
         </div>
+        {qrImage && <div className="receipt-qr">
+          <Image unoptimized src={qrImage} width={150} height={150} alt="QR permanent de ce reçu" />
+          <div><b>Le reçu reste accessible</b><small>Le client scanne ce QR maintenant ou plus tard.</small></div>
+        </div>}
         <div className="receipt-actions">
           <button className="confirm" onClick={share}>
             ↗ {text}

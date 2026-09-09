@@ -253,3 +253,33 @@ test("stock controls remain inside the panel at tablet and phone widths", async 
   assert.match(css, /\.stock-actions\{grid-column:2;justify-self:start/);
   assert.match(css, /\.table-panel\{overflow:hidden\}/);
 });
+
+test("the cashier scanner adds a shop product and camera access stays same-origin", async () => {
+  const cashier = await readFile(new URL("../app/components/Cashier.tsx", import.meta.url), "utf8");
+  const scanner = await readFile(new URL("../app/components/QrScannerModal.tsx", import.meta.url), "utf8");
+  const worker = await readFile(new URL("../worker/index.ts", import.meta.url), "utf8");
+  assert.match(cashier, /Scanner un QR/);
+  assert.match(scanner, /pathname\.match\(\/\^\\\/qr/);
+  assert.match(scanner, /productsRef\.current\.find/);
+  assert.match(scanner, /onAddRef\.current\(product\.id\)/);
+  assert.match(scanner, /Ce produit n’appartient pas à cette boutique/);
+  assert.match(worker, /camera=\(self\)/);
+  assert.doesNotMatch(worker, /camera=\(\)/);
+});
+
+test("completed sales receive a durable public QR receipt", async () => {
+  const cart = await readFile(new URL("../app/hooks/useCart.ts", import.meta.url), "utf8");
+  const sync = await readFile(new URL("../app/api/sync/route.ts", import.meta.url), "utf8");
+  const receiptApi = await readFile(new URL("../app/api/receipts/route.ts", import.meta.url), "utf8");
+  const receiptPage = await readFile(new URL("../app/recu/[token]/page.tsx", import.meta.url), "utf8");
+  const receiptModal = await readFile(new URL("../app/components/ReceiptModal.tsx", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../drizzle/0007_tense_redwing.sql", import.meta.url), "utf8");
+  assert.match(cart, /qrToken: crypto\.randomUUID\(\)/);
+  assert.match(sync, /syncReceiptCatalog/);
+  assert.match(receiptApi, /getChatGPTUser/);
+  assert.match(receiptApi, /ON CONFLICT\(qr_token\)/);
+  assert.match(receiptPage, /REÇU VÉRIFIÉ PAR BARAFOR/);
+  assert.match(receiptPage, /Reçu annulé/);
+  assert.match(receiptModal, /\/recu\/\$\{receipt\.qrToken\}/);
+  assert.match(migration, /CREATE TABLE `receipt_qr_catalog`/);
+});

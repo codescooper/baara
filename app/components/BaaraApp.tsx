@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { BackupData, Expense, Receipt, View } from "../types";
 import { averageBasket, calculateProfit, countSales, decrementStock, restoreSaleStock, speakSummary as speakSummaryFn, todaysExpenses, todaysSales } from "../lib/utils";
-import { recordEvent } from "../lib/sync";
+import { publishReceipt, recordEvent } from "../lib/sync";
 import { useBaaraState } from "../hooks/useBaaraState";
 import { useCart } from "../hooks/useCart";
 import { useToast } from "../hooks/useToast";
@@ -78,6 +78,7 @@ export default function BaaraApp() {
       state.updateProducts((list) => decrementStock(list, decrement));
       state.updateSales((list) => [r, ...list]);
       setReceipt(r);
+      void publishReceipt(r, state.shop!).catch(() => undefined);
       showToast("Vente enregistrée");
     }
   };

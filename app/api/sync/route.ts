@@ -9,6 +9,7 @@ const MAX_PAYLOAD = 750_000;
 
 type PublicProduct = { id: number; name: string; price: number; unit: string; qrId: string };
 type PublicShop = { name: string; currency: string };
+type PublicReceipt = { id: string; qrToken?: string; total: number; method: string; createdAt?: string; cancelled?: boolean; items: Array<{ name: string; qty: number; price: number }> };
 
 async function syncQrCatalog(ownerId: string, body: unknown) {
   const state = body as { shop?: PublicShop; products?: PublicProduct[] };
@@ -23,6 +24,24 @@ async function syncQrCatalog(ownerId: string, body: unknown) {
     await env.DB.batch(products.slice(offset, offset + 80).map((product) => env.DB.prepare(
       "INSERT INTO product_qr_catalog(qr_id, owner_id, product_id, product_name, shop_name, price, currency, unit, active, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP) ON CONFLICT(qr_id) DO UPDATE SET product_name=excluded.product_name, shop_name=excluded.shop_name, price=excluded.price, currency=excluded.currency, unit=excluded.unit, active=1, updated_at=CURRENT_TIMESTAMP WHERE product_qr_catalog.owner_id=excluded.owner_id",
     ).bind(product.qrId, ownerId, product.id, product.name.slice(0, 160), state.shop!.name.slice(0, 160), Math.max(0, Math.round(product.price)), state.shop!.currency.slice(0, 12), product.unit.slice(0, 40))));
+  }
+}
+
+async function syncReceiptCatalog(ownerId: string, body: unknown) {
+  const state = body as { shop?: PublicShop; sales?: PublicReceipt[] };
+  if (!state.shop || !Array.isArray(state.sales)) return;
+  const receipts = state.sales.filter((receipt) =>
+    typeof receipt.id === "string" && typeof receipt.qrToken === "string" && /^[0-9a-f-]{36}$/i.test(receipt.qrToken) &&
+    typeof receipt.total === "number" && typeof receipt.method === "string" && typeof receipt.createdAt === "string" && Array.isArray(receipt.items),
+  ).slice(0, 1000);
+
+  for (let offset = 0; offset < receipts.length; offset += 60) {
+    await env.DB.batch(receipts.slice(offset, offset + 60).map((receipt) => {
+      const items = receipt.items.filter((item) => typeof item.name === "string" && typeof item.qty === "number" && typeof item.price === "number").slice(0, 100);
+      return env.DB.prepare(
+        "INSERT INTO receipt_qr_catalog(qr_token, owner_id, receipt_id, shop_name, currency, total, payment_method, items_json, cancelled, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(qr_token) DO UPDATE SET shop_name=excluded.shop_name, currency=excluded.currency, total=excluded.total, payment_method=excluded.payment_method, items_json=excluded.items_json, cancelled=excluded.cancelled, updated_at=CURRENT_TIMESTAMP WHERE receipt_qr_catalog.owner_id=excluded.owner_id",
+      ).bind(receipt.qrToken, ownerId, receipt.id.slice(0, 80), state.shop!.name.slice(0, 160), state.shop!.currency.slice(0, 12), Math.max(0, Math.round(receipt.total)), receipt.method.slice(0, 40), JSON.stringify(items), receipt.cancelled ? 1 : 0, receipt.createdAt);
+    }));
   }
 }
 
@@ -131,6 +150,7 @@ export async function PUT(request: Request) {
   }
 
   await syncQrCatalog(user.userId, body);
+  await syncReceiptCatalog(user.userId, body);
 
   return Response.json({ ok: true, updatedAt: new Date().toISOString() });
 }

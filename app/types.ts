@@ -43,6 +43,7 @@ export type ReceiptItem = {
 
 export type Receipt = {
   id: string;
+  qrToken?: string;
   items: ReceiptItem[];
   total: number;
   method: string;

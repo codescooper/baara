@@ -173,3 +173,33 @@ button { cursor:pointer; }
   .table-panel .header-buttons{grid-template-columns:1fr}
   .table-panel .header-buttons .solid-button{grid-column:auto}
 }
+
+/* === QR-assisted checkout and permanent receipts === */
+.scanner-modal{width:min(520px,100%)}
+.qr-camera{min-height:260px;border-radius:16px;overflow:hidden;background:#102f27;display:grid;place-items:center}
+.qr-camera:empty::before{content:"Ouverture de la caméra…";color:#d9ece4;font-weight:800}
+.qr-camera video{object-fit:cover}
+.scanner-message{margin:12px 0;padding:11px 13px;border-radius:10px;background:#e8f5ee;color:#176245;font-weight:800;line-height:1.45}
+.scanner-message.error{background:#fff0ed;color:#9d3628}
+.manual-scan{display:grid;grid-template-columns:1fr auto;gap:9px;align-items:end}
+.manual-scan label{margin:0}
+.manual-scan .outline-button{min-height:48px}
+.receipt-qr{display:flex;align-items:center;gap:14px;text-align:left;margin:16px 0;padding:12px;background:#f1f7f3;border-radius:13px}
+.receipt-qr img{width:96px;height:96px;flex:0 0 96px}
+.receipt-qr b,.receipt-qr small{display:block}.receipt-qr small{color:var(--muted);margin-top:4px;line-height:1.45}
+.qr-download{width:100%;margin-top:8px;min-height:44px}
+.public-receipt{min-height:100vh;background:#eef3ef;color:#17362b;padding:32px max(18px,calc((100vw - 620px)/2));font-family:Arial,sans-serif}
+.public-receipt header{display:flex;align-items:center;gap:14px;margin-bottom:22px}.public-receipt header h1{margin:4px 0 0;font-size:clamp(25px,6vw,36px)}
+.public-receipt-card{background:#fff;border:1px solid #d8e3dc;border-radius:22px;padding:24px;box-shadow:0 18px 50px #17362b12}
+.receipt-status{display:flex;align-items:center;gap:12px}.receipt-status>span{width:46px;height:46px;display:grid;place-items:center;border-radius:50%;background:var(--lime);font-size:24px;font-weight:900}.receipt-status b,.receipt-status small{display:block}.receipt-status small{color:#6a7b73;margin-top:4px}
+.public-receipt-card.cancelled{border-color:#e5b8b0}.public-receipt-card.cancelled .receipt-status>span{background:#ffe4df;color:#a33c2f}
+.public-receipt-lines{border-top:1px dashed #bdcbc2;border-bottom:1px dashed #bdcbc2;margin:22px 0;padding:8px 0}.public-receipt-lines p,.public-receipt-total{display:flex;justify-content:space-between;gap:20px}.public-receipt-lines p{font-size:.9rem}.public-receipt-lines b{text-align:right}
+.public-receipt-total{align-items:center}.public-receipt-total strong{font-size:clamp(25px,7vw,38px);color:var(--green)}
+.public-receipt dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0 0}.public-receipt dl div{background:#f5f7f4;border-radius:10px;padding:12px}.public-receipt dt{font-size:.75rem;color:#6a7b73}.public-receipt dd{margin:5px 0 0;font-weight:800}.public-receipt-note{text-align:center;color:#65766e;font-size:.85rem;line-height:1.5;padding:10px 20px}
+@media(max-width:520px){.manual-scan{grid-template-columns:1fr}.receipt-qr{display:grid;justify-items:center;text-align:center}.public-receipt-card{padding:19px}.public-receipt dl{grid-template-columns:1fr}}
+
+@media print{
+  .receipt,.receipt *{visibility:visible!important}
+  .receipt{position:absolute;inset:0;margin:auto;box-shadow:none!important;max-height:none;overflow:visible}
+  .receipt .receipt-actions,.receipt>.secondary-button{display:none!important}
+}

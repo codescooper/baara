@@ -11,7 +11,7 @@ import { ProductVisual } from "./ProductVisual";
 type PrintFormat = "a4" | "roll";
 
 export function QrLabels({ products, shop }: { products: Product[]; shop: Shop }) {
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(products.flatMap((product) => product.qrId ? [product.qrId] : [])));
   const [format, setFormat] = useState<PrintFormat>("a4");
   const [images, setImages] = useState<Record<string, string>>({});
   const [scanStats, setScanStats] = useState<Record<string, { count: number; last: string | null }>>({});
@@ -43,6 +43,19 @@ export function QrLabels({ products, shop }: { products: Product[]; shop: Shop }
   const chosen = useMemo(() => products.filter((product) => product.qrId && selected.has(product.qrId)), [products, selected]);
   const toggle = (qrId: string) => setSelected((current) => { const next = new Set(current); if (next.has(qrId)) next.delete(qrId); else next.add(qrId); return next; });
   const selectAll = () => setSelected(new Set(products.flatMap((product) => product.qrId ? [product.qrId] : [])));
+  const downloadSheet = () => {
+    const escape = (value: string) => value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
+    const labels = chosen.flatMap((product) => product.qrId && images[product.qrId] ? [`<article><img src="${images[product.qrId]}" alt=""><div><b>${escape(product.name)}</b><strong>${escape(money(product.price, shop.currency))}</strong><small>${escape(shop.name)} · ${escape(product.unit)}</small></div></article>`] : []).join("");
+    if (!labels) return;
+    const isRoll = format === "roll";
+    const html = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>QR BARAFOR</title><style>@page{margin:7mm}*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;display:${isRoll ? "block" : "grid"};grid-template-columns:repeat(4,47mm);grid-auto-rows:33mm;gap:2mm}article{width:${isRoll ? "40mm" : "auto"};height:${isRoll ? "30mm" : "auto"};display:flex;align-items:center;gap:2mm;padding:2mm;border:${isRoll ? "0" : "1px dashed #888"};break-inside:avoid;${isRoll ? "page-break-after:always" : ""}}img{width:${isRoll ? "26mm" : "27mm"};height:${isRoll ? "26mm" : "27mm"}}div{display:grid;gap:1mm;min-width:0}b,strong,small{overflow:hidden;overflow-wrap:anywhere}b,strong{font-size:${isRoll ? "7.5pt" : "9pt"}}small{font-size:${isRoll ? "5.5pt" : "6.5pt"}}</style><body>${labels}<script>window.onload=()=>window.print()<\/script></body></html>`;
+    const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `barafor-qr-${format}.html`;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  };
 
   return <div className="qr-module">
     <section className="panel qr-intro">
@@ -54,6 +67,7 @@ export function QrLabels({ products, shop }: { products: Product[]; shop: Shop }
       <div className="qr-control-row"><button className="outline-button" type="button" onClick={selectAll}>Tout sélectionner</button><button className="outline-button" type="button" onClick={() => setSelected(new Set())}>Tout enlever</button><strong>{chosen.length} sélectionné(s)</strong></div>
       <fieldset><legend>Format d&rsquo;impression</legend><label><input type="radio" name="format" checked={format === "a4"} onChange={() => setFormat("a4")} /> Feuille A4 à découper</label><label><input type="radio" name="format" checked={format === "roll"} onChange={() => setFormat("roll")} /> Petite imprimante 40 × 30 mm</label></fieldset>
       <button className="confirm" type="button" disabled={!chosen.length || !permanentOriginReady} onClick={() => window.print()}>🖨 Imprimer {chosen.length || "les"} étiquette(s)</button>
+      <button className="outline-button qr-download" type="button" disabled={!chosen.length || chosen.some((product) => !product.qrId || !images[product.qrId])} onClick={downloadSheet}>↓ Télécharger la planche</button>
       <small>Dans la fenêtre d&rsquo;impression, vous pouvez aussi choisir « Enregistrer en PDF ».</small>
     </section>
 

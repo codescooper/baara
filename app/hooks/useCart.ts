@@ -58,6 +58,7 @@ export function useCart(products: Product[], ownerKey: string) {
 
       const receipt: Receipt = {
         id: generateReceiptId(),
+        qrToken: crypto.randomUUID(),
         items,
         total,
         method,

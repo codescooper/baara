@@ -55,6 +55,15 @@ export const pushSnapshot = async (state: AppState): Promise<void> => {
   await readApiJson<{ ok?: boolean }>(response, "La sauvegarde en ligne a échoué. Vos données restent sur cet appareil.");
 };
 
+export const publishReceipt = async (receipt: Receipt, shop: Shop): Promise<void> => {
+  const response = await fetch("/api/receipts", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ receipt, shop }),
+  });
+  await readApiJson<{ ok?: boolean }>(response, "Le reçu sera publié à la prochaine synchronisation.");
+};
+
 export const recordEvent = async (
   eventType: string,
   label: string,

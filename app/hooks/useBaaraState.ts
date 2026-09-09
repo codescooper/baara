@@ -8,6 +8,9 @@ import type { AppState } from "../lib/sync";
 const withPersistentQrIds = (products: Product[]) =>
   products.map((product) => product.qrId ? product : { ...product, qrId: crypto.randomUUID() });
 
+const withPersistentReceiptQrTokens = (receipts: Receipt[]) =>
+  receipts.map((receipt) => receipt.qrToken ? receipt : { ...receipt, qrToken: crypto.randomUUID() });
+
 export function useBaaraState() {
   const [shop, setShop] = useState<Shop | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -46,7 +49,7 @@ export function useBaaraState() {
           setShop(snapshot.shop || null);
           setProducts(withPersistentQrIds(snapshot.products || []));
           setExpenses(snapshot.expenses || []);
-          setSales(snapshot.sales || []);
+          setSales(withPersistentReceiptQrTokens(snapshot.sales || []));
           setCredits(snapshot.credits || []);
         } else {
           const cached = loadLocal(user.email);
@@ -54,7 +57,7 @@ export function useBaaraState() {
             setShop(cached.shop);
             setProducts(withPersistentQrIds(cached.products));
             setExpenses(cached.expenses);
-            setSales(cached.sales);
+            setSales(withPersistentReceiptQrTokens(cached.sales));
             setCredits(cached.credits);
           }
         }
@@ -77,13 +80,13 @@ export function useBaaraState() {
     if (!syncReady) return;
 
     // Drain offline queue when online
-    if (navigator.onLine) {
+    if (online) {
       drainOfflineQueue(identityKey).then((n) => {
         if (n > 0) setSyncState("synced");
       });
     }
 
-    if (!navigator.onLine) return;
+    if (!online) return;
 
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(() => {
@@ -96,7 +99,7 @@ export function useBaaraState() {
     return () => {
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     };
-  }, [shop, products, expenses, sales, credits, syncReady, identityKey]);
+  }, [shop, products, expenses, sales, credits, syncReady, identityKey, online]);
 
   const state: AppState = { shop, products, expenses, sales, credits };
 
@@ -113,7 +116,9 @@ export function useBaaraState() {
   );
   const updateSales = useCallback(
     (action: Receipt[] | ((prev: Receipt[]) => Receipt[])) =>
-      typeof action === "function" ? setSales(action) : setSales(action),
+      typeof action === "function"
+        ? setSales((previous) => withPersistentReceiptQrTokens(action(previous)))
+        : setSales(withPersistentReceiptQrTokens(action)),
     []
   );
   const updateCredits = useCallback(

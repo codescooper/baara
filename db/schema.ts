@@ -69,6 +69,23 @@ export const productQrCatalog = sqliteTable("product_qr_catalog", {
   index("product_qr_catalog_owner_idx").on(table.ownerId),
 ]);
 
+export const receiptQrCatalog = sqliteTable("receipt_qr_catalog", {
+  qrToken: text("qr_token").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  receiptId: text("receipt_id").notNull(),
+  shopName: text("shop_name").notNull(),
+  currency: text("currency").notNull(),
+  total: integer("total").notNull(),
+  paymentMethod: text("payment_method").notNull(),
+  itemsJson: text("items_json").notNull(),
+  cancelled: integer("cancelled", { mode: "boolean" }).notNull().default(false),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [
+  uniqueIndex("receipt_qr_catalog_owner_receipt_idx").on(table.ownerId, table.receiptId),
+  index("receipt_qr_catalog_owner_idx").on(table.ownerId),
+]);
+
 export const shopShareLinks = sqliteTable("shop_share_links", {
   ownerId: text("owner_id").primaryKey(),
   token: text("token").notNull(),

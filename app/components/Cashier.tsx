@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Product, Cart } from "../types";
 import { money, normalizeSearch } from "../lib/utils";
 import { ProductVisual } from "./ProductVisual";
+import { QrScannerModal } from "./QrScannerModal";
 
 type Props = {
   products: Product[];
@@ -18,6 +19,7 @@ type Props = {
 export function Cashier({ products, cart, total, onAdd, onChange, onCheckout, currency }: Props) {
   const [method, setMethod] = useState("Espèces");
   const [query, setQuery] = useState("");
+  const [scanning, setScanning] = useState(false);
   const normalized = normalizeSearch(query);
   const filtered = products.filter((p) =>
     normalizeSearch(p.name).includes(normalized)
@@ -40,6 +42,7 @@ export function Cashier({ products, cart, total, onAdd, onChange, onCheckout, cu
               {filtered.length} résultat{filtered.length > 1 ? "s" : ""}
             </small>
           </label>
+          <button className="scan-button" type="button" onClick={() => setScanning(true)}>⌗ Scanner un QR</button>
         </div>
         <div className="product-grid">
           {filtered.map((p) => (
@@ -126,6 +129,7 @@ export function Cashier({ products, cart, total, onAdd, onChange, onCheckout, cu
           </button>
         </div>
       </aside>
+      {scanning && <QrScannerModal products={products} onAdd={onAdd} onClose={() => setScanning(false)} />}
     </div>
   );
 }
