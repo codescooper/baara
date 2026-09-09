@@ -15,16 +15,19 @@ BAARA est une application de gestion pour les commerçants africains : caisse, s
 - **Hors ligne** — service worker, localStorage, file d'attente d'événements
 - **Sync cloud** — Cloudflare D1, synchronisation debounced
 - **PWA** — manifest, installable, standalone
+- **Comptes locaux** — inscription, connexion, sessions sécurisées et données séparées par boutique
 
 ## Architecture
 
 ```
 app/
-  page.tsx              # Orchestrateur principal (SPA)
+  page.tsx              # Entrée serveur protégée
+  connexion/            # Connexion et création de compte locale
   types.ts              # Types TypeScript
   globals.css           # Styles (CSS custom properties + Tailwind)
   layout.tsx            # Layout racine (Manrope, metadata)
   components/           # Composants React
+    BaaraApp.tsx        # Orchestrateur principal (SPA)
     Sidebar.tsx         # Navigation latérale
     Topbar.tsx          # Barre supérieure
     MobileNav.tsx       # Navigation mobile
@@ -51,11 +54,12 @@ app/
     utils.ts            # Fonctions utilitaires
     sync.ts             # Sync cloud + queue hors ligne
 api/
+  auth/                 # Inscription, connexion et déconnexion locales
   sync/route.ts         # GET/PUT snapshots
   events/route.ts       # GET/POST événements
   feedback/route.ts     # Feedback pilotes
 db/
-  schema.ts             # Drizzle schema (3 tables)
+  schema.ts             # Drizzle schema (5 tables)
   index.ts              # getDb() helper
 worker/
   index.ts              # Cloudflare Worker entry
@@ -90,6 +94,10 @@ npm run dev
 ## Déploiement
 
 Le déploiement cible est **Cloudflare Workers** avec D1. La configuration est dans `.openai/hosting.json`.
+
+- En développement local, BAARA utilise ses propres comptes protégés par mot de passe.
+- Sur le Site privé hébergé, l’identité ChatGPT fournie par la plateforme reste obligatoire.
+- Les données métier sont isolées avec l’identifiant serveur du compte actif.
 
 ## Licence
 

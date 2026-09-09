@@ -4,6 +4,12 @@ import test from "node:test";
 
 import { parseBackup } from "../app/lib/backup.ts";
 import {
+  hashPassword,
+  hashSessionToken,
+  randomHex,
+  secureEqual,
+} from "../app/lib/auth-crypto.ts";
+import {
   calculateProfit,
   clampCartQuantity,
   decrementStock,
@@ -71,6 +77,19 @@ test("backup validation rejects malformed business data", () => {
   };
   assert.equal(parseBackup(JSON.stringify(valid)).shop?.name, "Boutique");
   assert.throws(() => parseBackup(JSON.stringify({ ...valid, products: [{ id: 1 }] })));
+});
+
+test("passwords and session tokens are stored as one-way hashes", async () => {
+  const salt = randomHex(16);
+  const first = await hashPassword("MotDePasse-2026!", salt);
+  const same = await hashPassword("MotDePasse-2026!", salt);
+  const different = await hashPassword("AutreMotDePasse-2026!", salt);
+
+  assert.equal(salt.length, 32);
+  assert.equal(first.length, 64);
+  assert.ok(secureEqual(first, same));
+  assert.ok(!secureEqual(first, different));
+  assert.notEqual(await hashSessionToken("session-brute"), "session-brute");
 });
 
 test("the service worker never caches authenticated APIs", async () => {
