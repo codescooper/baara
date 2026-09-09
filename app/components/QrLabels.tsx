@@ -6,6 +6,7 @@ import Image from "next/image";
 import type { Product, Shop } from "../types";
 import { money } from "../lib/utils";
 import { readApiJson } from "../lib/http";
+import { ProductVisual } from "./ProductVisual";
 
 type PrintFormat = "a4" | "roll";
 
@@ -59,7 +60,7 @@ export function QrLabels({ products, shop }: { products: Product[]; shop: Shop }
     <section className="panel qr-product-list" aria-label="Produits disponibles">
       {products.map((product) => product.qrId && <label key={product.qrId} className={selected.has(product.qrId) ? "selected" : ""}>
         <input type="checkbox" checked={selected.has(product.qrId)} onChange={() => toggle(product.qrId!)} />
-        <span>{product.emoji}</span><span><b>{product.name}</b><small>{money(product.price, shop.currency)} · {product.stock} {product.unit}</small><small>{scanStats[product.qrId]?.count || 0} scan(s)</small></span>
+        <ProductVisual product={product} className="qr-product-visual" /><span><b>{product.name}</b><small>{money(product.price, shop.currency)} · {product.stock} {product.unit}</small><small>{scanStats[product.qrId]?.count || 0} scan(s)</small></span>
         {images[product.qrId] && <Image unoptimized width={54} height={54} src={images[product.qrId]} alt={`QR du produit ${product.name}`} />}
       </label>)}
       {!products.length && <div className="journal-empty">Ajoutez d&rsquo;abord un produit dans Stock.</div>}

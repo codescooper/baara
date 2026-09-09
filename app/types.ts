@@ -4,6 +4,7 @@ export type Product = {
   id: number;
   name: string;
   emoji: string;
+  imageUrl?: string;
   price: number;
   cost: number;
   stock: number;

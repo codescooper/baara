@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Product, Cart } from "../types";
 import { money, normalizeSearch } from "../lib/utils";
+import { ProductVisual } from "./ProductVisual";
 
 type Props = {
   products: Product[];
@@ -49,7 +50,7 @@ export function Cashier({ products, cart, total, onAdd, onChange, onCheckout, cu
               disabled={!p.stock}
               aria-label={`${p.name}, ${money(p.price, currency)}, ${p.stock} en stock. Ajouter au panier`}
             >
-              <span>{p.emoji}</span>
+              <ProductVisual product={p} className="product-card-visual" />
               <b>{p.name}</b>
               <small>{p.stock} en stock</small>
               <strong>{money(p.price, currency)}</strong>
@@ -79,7 +80,7 @@ export function Cashier({ products, cart, total, onAdd, onChange, onCheckout, cu
             .filter((p) => cart[p.id])
             .map((p) => (
               <article key={p.id}>
-                <span>{p.emoji}</span>
+                <ProductVisual product={p} className="cart-product-visual" />
                 <div>
                   <b>{p.name}</b>
                   <small>{money(p.price, currency)}</small>

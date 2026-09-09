@@ -2,6 +2,7 @@
 
 import { View, Product } from "../types";
 import { money } from "../lib/utils";
+import { ProductVisual } from "./ProductVisual";
 
 type Props = {
   salesTotal: number;
@@ -111,7 +112,7 @@ export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBa
         <div className="alert-list">
           {low.map((p) => (
             <article key={p.id}>
-              <span className="product-emoji">{p.emoji}</span>
+              <ProductVisual product={p} />
               <div>
                 <b>{p.name}</b>
                 <small>

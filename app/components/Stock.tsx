@@ -3,6 +3,9 @@
 import { useState } from "react";
 import type { Product } from "../types";
 import { money } from "../lib/utils";
+import { ProductMediaPicker, type ProductMediaMode } from "./ProductMediaPicker";
+import { ProductVisual } from "./ProductVisual";
+import { deleteProductImage, uploadProductImage } from "../lib/product-images";
 
 type Props = {
   products: Product[];
@@ -30,7 +33,9 @@ export function Stock({ products, setProducts, currency, onOpenQr }: Props) {
 
   const deleteProduct = (id: number) => {
     if (!confirm("Supprimer ce produit ?")) return;
+    const product = products.find((item) => item.id === id);
     setProducts((list) => list.filter((p) => p.id !== id));
+    void deleteProductImage(product?.imageUrl);
   };
 
   return (
@@ -54,7 +59,7 @@ export function Stock({ products, setProducts, currency, onOpenQr }: Props) {
         <div className="stock-table">
           {products.map((p) => (
             <article key={p.id}>
-              <span className="product-emoji">{p.emoji}</span>
+              <ProductVisual product={p} />
               <div className="product-name">
                 <b>{p.name}</b>
                 <small>
@@ -117,6 +122,7 @@ export function Stock({ products, setProducts, currency, onOpenQr }: Props) {
           currency={currency}
           onClose={() => setEditing(null)}
           onSave={(updated) => {
+            if (editing.imageUrl && editing.imageUrl !== updated.imageUrl) void deleteProductImage(editing.imageUrl);
             setProducts((list) =>
               list.map((p) => (p.id === updated.id ? updated : p))
             );
@@ -143,24 +149,29 @@ function ProductModal({
   const [stock, setStock] = useState("");
   const [unit, setUnit] = useState("pièce");
   const [emoji, setEmoji] = useState("📦");
+  const [mediaMode, setMediaMode] = useState<ProductMediaMode>("emoji");
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const [min, setMin] = useState("");
 
   return (
     <div className="modal-backdrop">
       <form
         className="modal" role="dialog" aria-modal="true" aria-labelledby="add-product-title"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          const stockNum = Number(stock);
-          onSave({
-            name,
-            emoji,
-            price: Number(price),
-            cost: Number(cost) || 0,
-            stock: stockNum,
-            min: min ? Number(min) : Math.max(1, Math.ceil(stockNum * 0.2)),
-            unit,
-          });
+          setError("");
+          setSaving(true);
+          try {
+            if (mediaMode === "photo" && !photoFile) throw new Error("Choisissez une photo ou revenez aux smileys.");
+            const imageUrl = mediaMode === "photo" && photoFile ? await uploadProductImage(photoFile) : undefined;
+            const stockNum = Number(stock);
+            onSave({ name, emoji, imageUrl, price: Number(price), cost: Number(cost) || 0, stock: stockNum, min: min ? Number(min) : Math.max(1, Math.ceil(stockNum * 0.2)), unit });
+          } catch (reason) {
+            setError(reason instanceof Error ? reason.message : "Impossible d’enregistrer ce produit.");
+            setSaving(false);
+          }
         }}
       >
         <button type="button" className="close" aria-label="Fermer sans enregistrer" onClick={onClose}>
@@ -169,16 +180,8 @@ function ProductModal({
         <p className="eyebrow">CATALOGUE</p>
         <h2 id="add-product-title">Ajouter un produit</h2>
         <p className="modal-help">Remplissez les champs dans l’ordre. Le prix de vente et la quantité sont obligatoires.</p>
-        <div className="form-row">
-          <label>
-            Icône
-            <input value={emoji} maxLength={3} onChange={(e) => setEmoji(e.target.value)} />
-          </label>
-          <label>
-            Nom
-            <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. Farine" />
-          </label>
-        </div>
+        <label>Nom du produit<input autoFocus required value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. Farine" /></label>
+        <ProductMediaPicker mode={mediaMode} onModeChange={setMediaMode} emoji={emoji} onEmojiChange={setEmoji} file={photoFile} onFileChange={setPhotoFile} />
         <div className="form-row">
           <label>
             Prix de vente ({currency})
@@ -210,8 +213,9 @@ function ProductModal({
             <option>lot</option>
           </select>
         </label>
-        <button className="confirm" type="submit">
-          Créer le produit
+        {error && <p className="media-error" role="alert">{error}</p>}
+        <button className="confirm" type="submit" disabled={saving}>
+          {saving ? "Enregistrement…" : "Créer le produit"}
         </button>
       </form>
     </div>
@@ -235,24 +239,30 @@ function ProductEditModal({
   const [stock, setStock] = useState(String(product.stock));
   const [unit, setUnit] = useState(product.unit);
   const [emoji, setEmoji] = useState(product.emoji);
+  const [mediaMode, setMediaMode] = useState<ProductMediaMode>(product.imageUrl ? "photo" : "emoji");
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [imageRemoved, setImageRemoved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const [min, setMin] = useState(String(product.min));
 
   return (
     <div className="modal-backdrop">
       <form
         className="modal" role="dialog" aria-modal="true" aria-labelledby="edit-product-title"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          onSave({
-            ...product,
-            name,
-            emoji,
-            price: Number(price),
-            cost: Number(cost) || 0,
-            stock: Number(stock),
-            min: Number(min) || 1,
-            unit,
-          });
+          setError("");
+          setSaving(true);
+          try {
+            let imageUrl = mediaMode === "photo" && !imageRemoved ? product.imageUrl : undefined;
+            if (mediaMode === "photo" && photoFile) imageUrl = await uploadProductImage(photoFile);
+            if (mediaMode === "photo" && !imageUrl) throw new Error("Choisissez une photo ou revenez aux smileys.");
+            onSave({ ...product, name, emoji, imageUrl, price: Number(price), cost: Number(cost) || 0, stock: Number(stock), min: Number(min) || 1, unit });
+          } catch (reason) {
+            setError(reason instanceof Error ? reason.message : "Impossible d’enregistrer les modifications.");
+            setSaving(false);
+          }
         }}
       >
         <button type="button" className="close" aria-label="Fermer sans enregistrer" onClick={onClose}>
@@ -260,16 +270,16 @@ function ProductEditModal({
         </button>
         <p className="eyebrow">MODIFIER LE PRODUIT</p>
         <h2 id="edit-product-title">Modifier {product.name}</h2>
-        <div className="form-row">
-          <label>
-            Icône
-            <input value={emoji} maxLength={3} onChange={(e) => setEmoji(e.target.value)} />
-          </label>
-          <label>
-            Nom
-            <input required value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-        </div>
+        <label>Nom du produit<input required value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <ProductMediaPicker
+          mode={mediaMode}
+          onModeChange={(next) => { setMediaMode(next); if (next === "emoji") setImageRemoved(true); }}
+          emoji={emoji}
+          onEmojiChange={setEmoji}
+          currentImageUrl={imageRemoved ? undefined : product.imageUrl}
+          file={photoFile}
+          onFileChange={(next) => { setPhotoFile(next); setImageRemoved(!next); }}
+        />
         <div className="form-row">
           <label>
             Prix de vente ({currency})
@@ -301,8 +311,9 @@ function ProductEditModal({
             <option>lot</option>
           </select>
         </label>
-        <button className="confirm" type="submit">
-          Enregistrer les modifications
+        {error && <p className="media-error" role="alert">{error}</p>}
+        <button className="confirm" type="submit" disabled={saving}>
+          {saving ? "Enregistrement…" : "Enregistrer les modifications"}
         </button>
       </form>
     </div>

@@ -229,3 +229,27 @@ test("testers can read the status and response to their own feedback", async () 
   assert.match(help, /Vos messages et nos réponses/);
   assert.match(help, /Réponse BARAFOR/);
 });
+
+test("product photos are private, durable and keep an emoji fallback", async () => {
+  const upload = await readFile(new URL("../app/api/product-images/route.ts", import.meta.url), "utf8");
+  const image = await readFile(new URL("../app/api/product-images/[id]/route.ts", import.meta.url), "utf8");
+  const picker = await readFile(new URL("../app/components/ProductMediaPicker.tsx", import.meta.url), "utf8");
+  const visual = await readFile(new URL("../app/components/ProductVisual.tsx", import.meta.url), "utf8");
+  const hosting = await readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8");
+  assert.match(upload, /getChatGPTUser/);
+  assert.match(upload, /product-images\/\$\{user\.userId\}/);
+  assert.match(image, /product-images\/\$\{user\.userId\}/);
+  assert.match(image, /Cache-Control.*private/);
+  assert.match(picker, /Chercher : tomate, savon/);
+  assert.match(visual, /product\.imageUrl/);
+  assert.match(visual, /product\.emoji/);
+  assert.match(hosting, /"r2": "BUCKET"/);
+});
+
+test("stock controls remain inside the panel at tablet and phone widths", async () => {
+  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /grid-template-columns:50px minmax\(130px,1fr\).*minmax\(136px,auto\)/);
+  assert.match(css, /@media\(max-width:1120px\)/);
+  assert.match(css, /\.stock-actions\{grid-column:2;justify-self:start/);
+  assert.match(css, /\.table-panel\{overflow:hidden\}/);
+});

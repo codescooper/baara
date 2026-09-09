@@ -20,6 +20,7 @@ const isProduct = (value: unknown): value is Product =>
   isFiniteNumber(value.id) &&
   isString(value.name) &&
   isString(value.emoji) &&
+  (value.imageUrl === undefined || isString(value.imageUrl)) &&
   isNonNegative(value.price) &&
   isNonNegative(value.cost) &&
   isNonNegative(value.stock) &&

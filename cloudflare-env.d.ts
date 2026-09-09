@@ -18,9 +18,22 @@ interface D1Database {
   batch(statements: D1PreparedStatement[]): Promise<D1Result[]>;
 }
 
+interface R2ObjectBody {
+  body: ReadableStream<Uint8Array>;
+  httpEtag: string;
+  httpMetadata?: { contentType?: string };
+}
+
+interface R2Bucket {
+  put(key: string, value: ArrayBuffer | ReadableStream | Blob, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  get(key: string): Promise<R2ObjectBody | null>;
+  delete(key: string): Promise<void>;
+}
+
 declare module "cloudflare:workers" {
   export const env: {
     DB: D1Database;
+    BUCKET: R2Bucket;
     ASSETS: Fetcher;
   };
 }
