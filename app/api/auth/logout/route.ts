@@ -7,9 +7,6 @@ import {
 } from "../../../lib/local-auth";
 
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV !== "development") {
-    return Response.json({ error: "Route indisponible" }, { status: 404 });
-  }
   if (!isSameOrigin(request)) {
     return Response.json({ error: "Requête refusée" }, { status: 403 });
   }
@@ -20,7 +17,7 @@ export async function POST(request: Request) {
   return new Response(null, {
     status: 303,
     headers: {
-      Location: "/connexion?deconnexion=1",
+      Location: "/?deconnexion=1",
       "Set-Cookie": expiredLocalSessionCookie(),
     },
   });

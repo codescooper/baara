@@ -3,7 +3,7 @@
 **Dernière MAJ : 2026-09-09**
 
 ## 🎯 Phase
-Recette et durcissement de la version locale multi-utilisateur avant pilote.
+Préparation de la version publique avec abonnement mensuel et paiement GeniusPay.
 
 ## ✅ Fait
 - [x] Parcours métier MVP présent : boutique, caisse, stock, dépenses, crédits, reçus, journal, clôture et sauvegarde.
@@ -14,17 +14,24 @@ Recette et durcissement de la version locale multi-utilisateur avant pilote.
 - [x] Déconnexion, reconnexion et restauration des données validées dans le navigateur.
 - [x] Documentation d’architecture actualisée et contrôle qualité continu ajouté.
 - [x] Lint, typage, 8 tests et build de production validés le 2026-09-09.
+- [x] Landing page publique responsive et séparation de l’espace privé sous `/boutique`.
+- [x] Comptes BAARA accessibles en production, sessions sécurisées et limitation des tentatives de connexion.
+- [x] Offre BAARA Boutique à 10 000 FCFA/mois avec écran de statut d’abonnement.
+- [x] Adaptateur GeniusPay côté serveur, checkout hébergé et webhook signé/idempotent.
+- [x] Lint, typage, 9 tests, build et parcours HTTP local validés le 2026-09-09.
 
 ## 🚧 En cours / À faire
-- [ ] Décider le modèle d'authentification de la future version publique : comptes BAARA ou connexion ChatGPT de l'hébergement actuel.
+- [ ] Renseigner les trois secrets GeniusPay sandbox dans l’hébergement et tester un paiement complet.
+- [ ] Ajouter la récupération de mot de passe par e-mail avant l’ouverture commerciale large.
 - [ ] Ajouter des tests d’intégration automatisés des routes d’authentification.
 
 ## ⏭️ Prochaine action
-Choisir l’authentification de production avant le prochain déploiement : comptes BAARA publics ou connexion ChatGPT du Site privé.
+Configurer les clés GeniusPay sandbox, enregistrer le webhook `/api/webhooks/geniuspay`, puis effectuer une activation réelle de 10 000 FCFA en sandbox.
 
 ## ⚠️ Risques
 - Les tests des routes d’authentification restent principalement manuels.
-- L'authentification par comptes BAARA est limitée au mode local ; la version hébergée utilise encore la connexion ChatGPT.
+- GeniusPay reste volontairement désactivé tant que les clés sandbox ne sont pas configurées côté serveur.
+- La récupération de mot de passe et la vérification d’e-mail nécessitent encore un fournisseur d’e-mail transactionnel.
 - Le nouveau workflow CI ne sera exécuté qu’après envoi du dépôt vers son hébergement Git.
 
 ## 🧱 Stack & structure

@@ -15,14 +15,18 @@ BAARA est une application de gestion pour les commerçants africains : caisse, s
 - **Hors ligne** — service worker, localStorage, file d'attente d'événements
 - **Sync cloud** — Cloudflare D1, synchronisation debounced
 - **PWA** — manifest, installable, standalone
-- **Comptes locaux** — inscription, connexion, sessions sécurisées et données séparées par boutique
+- **Comptes publics** — inscription, connexion, sessions sécurisées et données séparées par boutique
+- **Abonnement** — activation BAARA Boutique à 10 000 FCFA/mois, prête pour GeniusPay
+- **Landing page** — présentation publique responsive, tarif et appels à l’action
 
 ## Architecture
 
 ```
 app/
-  page.tsx              # Entrée serveur protégée
-  connexion/            # Connexion et création de compte locale
+  page.tsx              # Landing page publique
+  boutique/             # Application de gestion protégée
+  abonnement/           # Activation et statut de l’abonnement
+  connexion/            # Connexion et création de compte BAARA
   types.ts              # Types TypeScript
   globals.css           # Styles (CSS custom properties + Tailwind)
   layout.tsx            # Layout racine (Manrope, metadata)
@@ -54,12 +58,14 @@ app/
     utils.ts            # Fonctions utilitaires
     sync.ts             # Sync cloud + queue hors ligne
 api/
-  auth/                 # Inscription, connexion et déconnexion locales
+  auth/                 # Inscription, connexion et déconnexion publiques
+  billing/              # Création du checkout GeniusPay
+  webhooks/geniuspay/   # Confirmation signée et idempotente des paiements
   sync/route.ts         # GET/PUT snapshots
   events/route.ts       # GET/POST événements
   feedback/route.ts     # Feedback pilotes
 db/
-  schema.ts             # Drizzle schema (5 tables)
+  schema.ts             # Comptes, données métier, abonnements et paiements
   index.ts              # getDb() helper
 worker/
   index.ts              # Cloudflare Worker entry
@@ -95,8 +101,8 @@ npm run dev
 
 Le déploiement cible est **Cloudflare Workers** avec D1. La configuration est dans `.openai/hosting.json`.
 
-- En développement local, BAARA utilise ses propres comptes protégés par mot de passe.
-- Sur le Site privé hébergé, l’identité ChatGPT fournie par la plateforme reste obligatoire.
+- BAARA utilise ses propres comptes protégés par mot de passe en local et en production.
+- Les secrets GeniusPay restent exclusivement dans l’environnement serveur ; voir `.env.example`.
 - Les données métier sont isolées avec l’identifiant serveur du compte actif.
 
 ## Licence

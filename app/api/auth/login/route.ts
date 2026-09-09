@@ -3,16 +3,16 @@ import { env } from "cloudflare:workers";
 import {
   createSessionValues,
   hashPassword,
+  isAuthRateLimited,
   isSameOrigin,
   localSessionCookie,
   normalizeEmail,
+  recordAuthFailure,
   secureEqual,
+  clearAuthFailures,
 } from "../../../lib/local-auth";
 
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV !== "development") {
-    return Response.json({ error: "Route indisponible" }, { status: 404 });
-  }
   if (!isSameOrigin(request)) {
     return Response.json({ error: "Requête refusée" }, { status: 403 });
   }
@@ -26,6 +26,9 @@ export async function POST(request: Request) {
 
   const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
   const password = typeof body.password === "string" ? body.password : "";
+  if (await isAuthRateLimited(request, email)) {
+    return Response.json({ error: "Trop de tentatives. Réessayez dans 15 minutes." }, { status: 429 });
+  }
   const user = await env.DB.prepare(
     "SELECT id, password_hash, password_salt FROM local_users WHERE email = ? LIMIT 1",
   )
@@ -37,8 +40,11 @@ export async function POST(request: Request) {
     user?.password_salt ?? "00000000000000000000000000000000",
   );
   if (!user || password.length > 128 || !secureEqual(candidateHash, user.password_hash)) {
+    await recordAuthFailure(request, email);
     return Response.json({ error: "E-mail ou mot de passe incorrect" }, { status: 401 });
   }
+
+  await clearAuthFailures(request, email);
 
   const session = await createSessionValues();
   await env.DB.prepare(

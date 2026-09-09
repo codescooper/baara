@@ -119,18 +119,28 @@ test("the shop header exposes a real logout action", async () => {
   assert.match(source, /\/signout-with-chatgpt\?return_to=%2F/);
 });
 
-test("the application keeps production authentication mandatory", async () => {
+test("the public landing keeps the boutique and subscription protected", async () => {
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const boutique = await readFile(new URL("../app/boutique/page.tsx", import.meta.url), "utf8");
+  const billing = await readFile(new URL("../app/abonnement/page.tsx", import.meta.url), "utf8");
   const auth = await readFile(
     new URL("../app/chatgpt-auth.ts", import.meta.url),
     "utf8",
   );
 
-  assert.match(page, /requireChatGPTUser\("\/"\)/);
-  assert.match(page, /dynamic = "force-dynamic"/);
-  assert.match(auth, /process\.env\.NODE_ENV !== "development"/);
+  assert.match(page, /Créer ma boutique/);
+  assert.match(boutique, /requireChatGPTUser\("\/boutique"\)/);
+  assert.match(billing, /requireChatGPTUser\("\/abonnement"\)/);
   assert.match(auth, /baara-session/);
   assert.match(auth, /getLocalSessionUser/);
-  assert.match(auth, /redirect\("\/connexion"\)/);
-  assert.match(auth, /redirect\(chatGPTSignInPath\(returnTo\)\)/);
+  assert.match(auth, /redirect\(`\/connexion\?return_to=/);
+});
+
+test("GeniusPay checkout and webhook keep secrets server-side", async () => {
+  const provider = await readFile(new URL("../app/lib/geniuspay.ts", import.meta.url), "utf8");
+  const webhook = await readFile(new URL("../app/api/webhooks/geniuspay/route.ts", import.meta.url), "utf8");
+  assert.match(provider, /X-API-Secret/);
+  assert.match(provider, /crypto\.subtle\.sign/);
+  assert.match(webhook, /INSERT OR IGNORE INTO payment_webhook_events/);
+  assert.match(webhook, /eventType === "payment.success"/);
 });

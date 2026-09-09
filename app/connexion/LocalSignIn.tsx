@@ -1,11 +1,12 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import Link from "next/link";
 
 type Mode = "login" | "register";
 
-export default function LocalSignIn({ signedOut }: { signedOut: boolean }) {
-  const [mode, setMode] = useState<Mode>("login");
+export default function LocalSignIn({ signedOut, initialMode, returnTo }: { signedOut: boolean; initialMode: Mode; returnTo: string }) {
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -30,7 +31,7 @@ export default function LocalSignIn({ signedOut }: { signedOut: boolean }) {
       });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error || "Connexion impossible");
-      window.location.assign("/");
+      window.location.assign(returnTo);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Connexion impossible");
       setPending(false);
@@ -45,6 +46,7 @@ export default function LocalSignIn({ signedOut }: { signedOut: boolean }) {
   return (
     <main className="auth-shell">
       <section className="auth-card" aria-labelledby="auth-title">
+        <Link className="auth-back" href="/">← Retour à l’accueil</Link>
         <div className="auth-brand">
           <span className="brand-mark" aria-hidden="true">B</span>
           <div><strong>BAARA</strong><small>Votre boutique, votre espace.</small></div>

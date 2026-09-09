@@ -29,6 +29,7 @@ export function Topbar({ title, identity, syncState, online, lowStockCount, auth
         <h1>{title}</h1>
       </div>
       <div className="top-actions">
+        <a className="billing-link" href="/abonnement">Abonnement</a>
         <div className="identity-chip">
           <b>{identity || "Baara ID"}</b>
           <small>{syncLabel}</small>

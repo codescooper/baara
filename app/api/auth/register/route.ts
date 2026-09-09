@@ -10,9 +10,6 @@ import {
 } from "../../../lib/local-auth";
 
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV !== "development") {
-    return Response.json({ error: "Route indisponible" }, { status: 404 });
-  }
   if (!isSameOrigin(request)) {
     return Response.json({ error: "Requête refusée" }, { status: 403 });
   }
@@ -61,6 +58,9 @@ export async function POST(request: Request) {
       env.DB.prepare(
         "INSERT INTO local_sessions(token_hash, user_id, expires_at, created_at) VALUES(?, ?, ?, CURRENT_TIMESTAMP)",
       ).bind(session.tokenHash, userId, session.expiresAt),
+      env.DB.prepare(
+        "INSERT INTO subscriptions(owner_id, plan, status, monthly_amount, currency, provider, updated_at) VALUES(?, 'boutique', 'pending', 10000, 'XOF', 'geniuspay', CURRENT_TIMESTAMP)",
+      ).bind(userId),
     ]);
   } catch {
     return Response.json({ error: "Impossible de créer ce compte" }, { status: 409 });

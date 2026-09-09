@@ -21,11 +21,13 @@ export const createSessionValues = async () => {
   };
 };
 
+const secureCookie = () => process.env.NODE_ENV === "production" ? "; Secure" : "";
+
 export const localSessionCookie = (token: string) =>
-  `baara-session=${token}; HttpOnly; Path=/; SameSite=Strict; Max-Age=${SESSION_DURATION_SECONDS}`;
+  `baara-session=${token}; HttpOnly; Path=/; SameSite=Strict; Max-Age=${SESSION_DURATION_SECONDS}${secureCookie()}`;
 
 export const expiredLocalSessionCookie = () =>
-  "baara-session=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0";
+  `baara-session=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0${secureCookie()}`;
 
 export const getLocalSessionUser = async (token: string) => {
   const tokenHash = await hashSessionToken(token);
@@ -43,6 +45,27 @@ export const deleteLocalSession = async (token: string) => {
 };
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+const authRateKey = async (request: Request, email: string) => {
+  const ip = request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  return hashSessionToken(`${normalizeEmail(email)}|${ip}`);
+};
+
+export const isAuthRateLimited = async (request: Request, email: string) => {
+  const key = await authRateKey(request, email);
+  const row = await env.DB.prepare("SELECT failures, window_started_at FROM auth_rate_limits WHERE key_hash = ? LIMIT 1").bind(key).first<{ failures: number; window_started_at: string }>();
+  return Boolean(row && row.failures >= 5 && Date.now() - new Date(row.window_started_at).getTime() < 15 * 60 * 1000);
+};
+
+export const recordAuthFailure = async (request: Request, email: string) => {
+  const key = await authRateKey(request, email);
+  const cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  await env.DB.prepare("INSERT INTO auth_rate_limits(key_hash, failures, window_started_at) VALUES(?, 1, CURRENT_TIMESTAMP) ON CONFLICT(key_hash) DO UPDATE SET failures = CASE WHEN window_started_at < ? THEN 1 ELSE failures + 1 END, window_started_at = CASE WHEN window_started_at < ? THEN CURRENT_TIMESTAMP ELSE window_started_at END").bind(key, cutoff, cutoff).run();
+};
+
+export const clearAuthFailures = async (request: Request, email: string) => {
+  await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash = ?").bind(await authRateKey(request, email)).run();
+};
 
 export const isSameOrigin = (request: Request) => {
   const origin = request.headers.get("origin");

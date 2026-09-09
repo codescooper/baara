@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { chatGPTSignInPath, getChatGPTUser } from "../chatgpt-auth";
+import { getChatGPTUser } from "../chatgpt-auth";
 import LocalSignIn from "./LocalSignIn";
 
 export const dynamic = "force-dynamic";
@@ -8,14 +8,10 @@ export const dynamic = "force-dynamic";
 export default async function ConnexionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ deconnexion?: string }>;
+  searchParams: Promise<{ deconnexion?: string; mode?: string; return_to?: string }>;
 }) {
-  if (process.env.NODE_ENV !== "development") {
-    redirect(chatGPTSignInPath("/"));
-  }
-
-  if (await getChatGPTUser()) redirect("/");
-
   const params = await searchParams;
-  return <LocalSignIn signedOut={params.deconnexion === "1"} />;
+  if (await getChatGPTUser()) redirect("/boutique");
+  const returnTo = params.return_to?.startsWith("/") && !params.return_to.startsWith("//") ? params.return_to : "/boutique";
+  return <LocalSignIn signedOut={params.deconnexion === "1"} initialMode={params.mode === "register" ? "register" : "login"} returnTo={returnTo} />;
 }

@@ -26,8 +26,6 @@ export async function getChatGPTUser(): Promise<ChatGPTUser | null> {
   const userId = requestHeaders.get(USER_ID_HEADER);
   const email = requestHeaders.get(USER_EMAIL_HEADER);
   if (!userId || !email) {
-    if (process.env.NODE_ENV !== "development") return null;
-
     const cookieStore = await cookies();
     const token = cookieStore.get(LOCAL_SESSION_COOKIE)?.value;
     if (!token) return null;
@@ -64,11 +62,7 @@ export async function requireChatGPTUser(
   const user = await getChatGPTUser();
   if (user) return user;
 
-  if (process.env.NODE_ENV === "development") {
-    redirect("/connexion");
-  }
-
-  redirect(chatGPTSignInPath(returnTo));
+  redirect(`/connexion?return_to=${encodeURIComponent(safeRelativeReturnPath(returnTo))}`);
 }
 
 export function chatGPTSignInPath(returnTo: string): string {
