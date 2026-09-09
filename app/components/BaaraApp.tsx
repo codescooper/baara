@@ -149,6 +149,7 @@ export default function BaaraApp() {
           setView={setView}
           shop={state.shop}
           identityKey={state.identityKey}
+          authProvider={state.authProvider}
         />
 
         <section className="workspace">

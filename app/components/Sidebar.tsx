@@ -7,9 +7,10 @@ type Props = {
   setView: (v: View) => void;
   shop: Shop;
   identityKey: string;
+  authProvider: "chatgpt" | "local";
 };
 
-export function Sidebar({ view, setView, shop, identityKey }: Props) {
+export function Sidebar({ view, setView, shop, identityKey, authProvider }: Props) {
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -38,10 +39,10 @@ export function Sidebar({ view, setView, shop, identityKey }: Props) {
           <b>{shop.name}</b>
           <small>{shop.activity} · {shop.currency}</small>
         </div>
-        {identityKey.endsWith("@baara.test") ? (
-          <a className="session-action" href="/connexion?deconnexion=1">
-            Déconnexion
-          </a>
+        {authProvider === "local" ? (
+          <form action="/api/auth/logout" method="post">
+            <button className="session-action" type="submit">Déconnexion</button>
+          </form>
         ) : (
           <a
             className="session-action"

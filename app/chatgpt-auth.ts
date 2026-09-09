@@ -1,11 +1,13 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { getLocalSessionUser } from "./lib/local-auth";
 
 export type ChatGPTUser = {
   userId: string;
   displayName: string;
   email: string;
   fullName: string | null;
+  authProvider: "chatgpt" | "local";
 };
 
 const USER_ID_HEADER = "oai-authenticated-user-id";
@@ -17,14 +19,7 @@ const PERCENT_ENCODED_UTF8 = "percent-encoded-utf-8";
 const SIGN_IN_PATH = "/signin-with-chatgpt";
 const SIGN_OUT_PATH = "/signout-with-chatgpt";
 const CALLBACK_PATH = "/callback";
-const LOCAL_AUTH_COOKIE = "baara-local-auth";
-
-const LOCAL_DEVELOPMENT_USER: ChatGPTUser = {
-  userId: "baara-local-development",
-  displayName: "Session locale",
-  email: "local@baara.test",
-  fullName: "Session locale",
-};
+const LOCAL_SESSION_COOKIE = "baara-session";
 
 export async function getChatGPTUser(): Promise<ChatGPTUser | null> {
   const requestHeaders = await headers();
@@ -34,9 +29,17 @@ export async function getChatGPTUser(): Promise<ChatGPTUser | null> {
     if (process.env.NODE_ENV !== "development") return null;
 
     const cookieStore = await cookies();
-    return cookieStore.get(LOCAL_AUTH_COOKIE)?.value === "active"
-      ? LOCAL_DEVELOPMENT_USER
-      : null;
+    const token = cookieStore.get(LOCAL_SESSION_COOKIE)?.value;
+    if (!token) return null;
+    const localUser = await getLocalSessionUser(token);
+    if (!localUser) return null;
+    return {
+      userId: localUser.id,
+      displayName: localUser.name,
+      email: localUser.email,
+      fullName: localUser.name,
+      authProvider: "local",
+    };
   }
 
   const encodedFullName = requestHeaders.get(USER_FULL_NAME_HEADER);
@@ -51,6 +54,7 @@ export async function getChatGPTUser(): Promise<ChatGPTUser | null> {
     displayName: fullName ?? email,
     email,
     fullName,
+    authProvider: "chatgpt",
   };
 }
 

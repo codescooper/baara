@@ -1,41 +1,94 @@
 "use client";
 
-import { FormEvent, useEffect } from "react";
+import { FormEvent, useState } from "react";
 
-const LOCAL_AUTH_COOKIE = "baara-local-auth";
+type Mode = "login" | "register";
 
 export default function LocalSignIn({ signedOut }: { signedOut: boolean }) {
-  useEffect(() => {
-    const search = new URLSearchParams(window.location.search);
-    if (search.get("deconnexion") !== "1") return;
+  const [mode, setMode] = useState<Mode>("login");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
 
-    document.cookie = `${LOCAL_AUTH_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax`;
-    window.history.replaceState({}, "", "/connexion");
-  }, []);
-
-  const signIn = (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    document.cookie = `${LOCAL_AUTH_COOKIE}=active; Path=/; SameSite=Lax`;
-    window.location.assign("/");
+    setError("");
+    setPending(true);
+
+    const form = new FormData(event.currentTarget);
+    const password = String(form.get("password") ?? "");
+    if (mode === "register" && password !== String(form.get("confirmation") ?? "")) {
+      setError("Les deux mots de passe ne correspondent pas.");
+      setPending(false);
+      return;
+    }
+
+    try {
+      const response = await fetch(`/api/auth/${mode === "login" ? "login" : "register"}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: form.get("name"), email: form.get("email"), password }),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Connexion impossible");
+      window.location.assign("/");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Connexion impossible");
+      setPending(false);
+    }
+  };
+
+  const changeMode = (nextMode: Mode) => {
+    setMode(nextMode);
+    setError("");
   };
 
   return (
     <main className="auth-shell">
       <section className="auth-card" aria-labelledby="auth-title">
-        <span className="brand-mark" aria-hidden="true">B</span>
-        <p className="eyebrow">BAARA · VERSION LOCALE</p>
-        <h1 id="auth-title">Connexion à votre espace</h1>
+        <div className="auth-brand">
+          <span className="brand-mark" aria-hidden="true">B</span>
+          <div><strong>BAARA</strong><small>Votre boutique, votre espace.</small></div>
+        </div>
+        <p className="eyebrow">GESTION SÉCURISÉE</p>
+        <h1 id="auth-title">
+          {mode === "login" ? "Retrouvez votre boutique" : "Créez votre compte"}
+        </h1>
         <p>
-          Cette session locale conserve les données sur cet ordinateur et sert
-          aux essais avant la mise en ligne.
+          {mode === "login"
+            ? "Connectez-vous pour retrouver vos ventes, votre stock et vos crédits."
+            : "Un compte personnel suffit pour créer et gérer votre boutique Baara."}
         </p>
-        {signedOut && (
-          <p className="auth-success" role="status">Vous êtes déconnecté.</p>
-        )}
-        <form onSubmit={signIn}>
-          <button className="confirm" type="submit">Se connecter</button>
+
+        <div className="auth-tabs" role="tablist" aria-label="Type d’accès">
+          <button type="button" role="tab" aria-selected={mode === "login"} className={mode === "login" ? "active" : ""} onClick={() => changeMode("login")}>Connexion</button>
+          <button type="button" role="tab" aria-selected={mode === "register"} className={mode === "register" ? "active" : ""} onClick={() => changeMode("register")}>Créer un compte</button>
+        </div>
+
+        {signedOut && <p className="auth-success" role="status">Vous êtes bien déconnecté.</p>}
+        {error && <p className="auth-error" role="alert">{error}</p>}
+
+        <form className="auth-form" onSubmit={submit}>
+          {mode === "register" && (
+            <label>Nom complet
+              <input name="name" type="text" autoComplete="name" minLength={2} maxLength={80} required />
+            </label>
+          )}
+          <label>Adresse e-mail
+            <input name="email" type="email" autoComplete="email" maxLength={160} required />
+          </label>
+          <label>Mot de passe
+            <input name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={8} maxLength={128} required />
+          </label>
+          {mode === "register" && (
+            <label>Confirmer le mot de passe
+              <input name="confirmation" type="password" autoComplete="new-password" minLength={8} maxLength={128} required />
+            </label>
+          )}
+          <button className="confirm" type="submit" disabled={pending}>
+            {pending ? "Patientez…" : mode === "login" ? "Se connecter" : "Créer mon compte"}
+          </button>
         </form>
-        <small>Profil de test : Session locale</small>
+        <small>Chaque compte possède ses propres données et sa propre boutique.</small>
       </section>
     </main>
   );

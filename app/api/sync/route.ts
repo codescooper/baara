@@ -22,7 +22,7 @@ export async function GET() {
     if (!row.length)
       return Response.json(
         {
-          user: { email: user.email, name: user.displayName },
+          user: { email: user.email, name: user.displayName, provider: user.authProvider },
           snapshot: null,
         },
         { headers: { "Cache-Control": "private, no-store" } }
@@ -30,7 +30,7 @@ export async function GET() {
 
     return Response.json(
       {
-        user: { email: user.email, name: user.displayName },
+        user: { email: user.email, name: user.displayName, provider: user.authProvider },
         snapshot: JSON.parse(row[0].payload),
         updatedAt: row[0].updatedAt,
       },
@@ -45,7 +45,7 @@ export async function GET() {
       .first<{ payload: string; updated_at: string }>();
     return Response.json(
       {
-        user: { email: user.email, name: user.displayName },
+        user: { email: user.email, name: user.displayName, provider: user.authProvider },
         snapshot: row ? JSON.parse(row.payload) : null,
         updatedAt: row?.updated_at ?? null,
       },

@@ -29,7 +29,7 @@ export const saveLocal = (key: string, state: AppState): void => {
 };
 
 export const fetchSnapshot = async (): Promise<{
-  user: { email: string; name: string };
+  user: { email: string; name: string; provider: "chatgpt" | "local" };
   snapshot: AppState | null;
 }> => {
   const response = await fetch("/api/sync");
@@ -39,6 +39,7 @@ export const fetchSnapshot = async (): Promise<{
     user: {
       email: cloud.user?.email || "compte",
       name: cloud.user?.name || cloud.user?.email || "Compte Baara",
+      provider: cloud.user?.provider === "local" ? "local" : "chatgpt",
     },
     snapshot: cloud.snapshot || null,
   };
