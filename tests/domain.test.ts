@@ -130,6 +130,8 @@ test("the public landing keeps the boutique and subscription protected", async (
 
   assert.match(page, /Créer ma boutique/);
   assert.match(boutique, /requireChatGPTUser\("\/boutique"\)/);
+  assert.match(boutique, /BAARA_BILLING_ENFORCED/);
+  assert.match(boutique, /redirect\("\/abonnement"\)/);
   assert.match(billing, /requireChatGPTUser\("\/abonnement"\)/);
   assert.match(auth, /baara-session/);
   assert.match(auth, /getLocalSessionUser/);
