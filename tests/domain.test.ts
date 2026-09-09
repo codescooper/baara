@@ -91,6 +91,15 @@ test("the local preview does not install a stale service worker", async () => {
   assert.match(source, /serviceWorker" in navigator && !isLocalPreview/);
 });
 
+test("the shop header exposes a real logout action", async () => {
+  const source = await readFile(
+    new URL("../app/components/Topbar.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /action="\/api\/auth\/logout" method="post"/);
+  assert.match(source, /\/signout-with-chatgpt\?return_to=%2F/);
+});
+
 test("the application keeps production authentication mandatory", async () => {
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
   const auth = await readFile(

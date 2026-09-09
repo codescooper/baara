@@ -159,6 +159,7 @@ export default function BaaraApp() {
             syncState={state.syncState}
             online={state.online}
             lowStockCount={lowStock.length}
+            authProvider={state.authProvider}
           />
 
           {view === "accueil" && (

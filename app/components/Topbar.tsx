@@ -9,9 +9,10 @@ type Props = {
   syncState: SyncState;
   online: boolean;
   lowStockCount: number;
+  authProvider: "chatgpt" | "local";
 };
 
-export function Topbar({ title, identity, syncState, online, lowStockCount }: Props) {
+export function Topbar({ title, identity, syncState, online, lowStockCount, authProvider }: Props) {
   const syncLabel =
     syncState === "syncing"
       ? "Synchronisation…"
@@ -35,6 +36,22 @@ export function Topbar({ title, identity, syncState, online, lowStockCount }: Pr
         <span className={`network ${online ? "is-online" : ""}`}>
           ● {online ? "En ligne" : "Hors connexion"}
         </span>
+        {authProvider === "local" ? (
+          <form action="/api/auth/logout" method="post" className="topbar-logout-form">
+            <button className="logout-button" type="submit" aria-label="Se déconnecter de la boutique">
+              <span aria-hidden="true">↪</span><b>Déconnexion</b>
+            </button>
+          </form>
+        ) : (
+          <a
+            className="logout-button"
+            href="/signout-with-chatgpt?return_to=%2F"
+            target="_top"
+            aria-label="Se déconnecter de la boutique"
+          >
+            <span aria-hidden="true">↪</span><b>Déconnexion</b>
+          </a>
+        )}
         <button className="icon-button" aria-label="Notifications">
           ♢
           <i>{lowStockCount}</i>
