@@ -1,4 +1,4 @@
-# Exploitation de la bêta BAARA sans conflit avec la migration VPS
+# Exploitation de la bêta BARAFOR sans conflit avec la migration VPS
 
 ## Source unique
 
@@ -38,7 +38,7 @@ Sur une base vide, le propriétaire s'inscrit avec l'e-mail et le code d'amorça
 
 Le contenu persistant du QR est l'identifiant `qrId`, créé une seule fois et conservé dans la sauvegarde de la boutique. L'étiquette encode une URL sous `BAARA_PUBLIC_ORIGIN`.
 
-Ce domaine doit appartenir à BAARA et rester disponible après la migration. Lors du passage au VPS, modifier sa destination DNS ou conserver une redirection HTTP. Ne pas imprimer les QR avec une adresse temporaire de prévisualisation.
+Ce domaine doit appartenir à BARAFOR et rester disponible après la migration. Lors du passage au VPS, modifier sa destination DNS ou conserver une redirection HTTP. Ne pas imprimer les QR avec une adresse temporaire de prévisualisation.
 
 L'application bloque volontairement l'impression publique quand aucun domaine permanent n'est configuré.
 

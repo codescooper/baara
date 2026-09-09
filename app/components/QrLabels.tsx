@@ -45,7 +45,7 @@ export function QrLabels({ products, shop }: { products: Product[]; shop: Shop }
   return <div className="qr-module">
     <section className="panel qr-intro">
       <div><p className="eyebrow">ÉTIQUETTES PRODUITS</p><h2>Créer et imprimer les QR</h2><p>Le QR d&rsquo;un produit ne change pas si vous modifiez son nom ou son prix. Sélectionnez les produits, choisissez le papier, puis imprimez.</p></div>
-      <div className={`qr-origin-note ${permanentOriginReady ? "" : "missing"}`}><b>{permanentOriginReady ? "Adresse permanente" : "Impression bloquée"}</b><span>{configuredOrigin || (permanentOriginReady ? publicOrigin : "Domaine permanent à configurer")}</span><small>{permanentOriginReady ? "Gardez ce domaine après la migration pour que les étiquettes déjà imprimées continuent de fonctionner." : "L’équipe BAARA doit d’abord configurer le domaine qui restera actif après la migration."}</small></div>
+      <div className={`qr-origin-note ${permanentOriginReady ? "" : "missing"}`}><b>{permanentOriginReady ? "Adresse permanente" : "Impression bloquée"}</b><span>{configuredOrigin || (permanentOriginReady ? publicOrigin : "Domaine permanent à configurer")}</span><small>{permanentOriginReady ? "Gardez ce domaine après la migration pour que les étiquettes déjà imprimées continuent de fonctionner." : "L’équipe BARAFOR doit d’abord configurer le domaine qui restera actif après la migration."}</small></div>
     </section>
 
     <section className="panel qr-controls">

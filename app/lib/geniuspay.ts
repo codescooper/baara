@@ -29,7 +29,7 @@ export async function createGeniusPayCheckout(input: CheckoutInput): Promise<Gen
     body: JSON.stringify({
       amount: 10000,
       currency: "XOF",
-      description: "Activation mensuelle BAARA Boutique",
+      description: "Activation mensuelle BARAFOR Boutique",
       customer: { name: input.customerName, email: input.customerEmail },
       success_url: `${input.origin}/abonnement?paiement=succes`,
       error_url: `${input.origin}/abonnement?paiement=echec`,

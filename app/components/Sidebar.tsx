@@ -15,7 +15,7 @@ export function Sidebar({ view, setView, shop, isAdmin }: Props) {
       <div className="brand">
         <span className="brand-mark">B</span>
         <div>
-          <strong>BAARA</strong>
+          <strong>BARAFOR</strong>
           <small>Votre activité, bien gérée.</small>
         </div>
       </div>

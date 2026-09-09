@@ -4,7 +4,7 @@ export const normalizeInviteCode = (value: string) => value.trim().toUpperCase()
 
 export const createInviteCode = () => {
   const raw = randomHex(6).toUpperCase();
-  return `BAARA-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
+  return `BARAFOR-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
 };
 
 export const hashInviteCode = (value: string) =>

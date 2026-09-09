@@ -23,7 +23,7 @@ export function Stock({ products, setProducts, currency, onOpenQr }: Props) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "baara-stock.json";
+    a.download = "barafor-stock.json";
     a.click();
     URL.revokeObjectURL(url);
   };

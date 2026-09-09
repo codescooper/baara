@@ -54,7 +54,7 @@ export function PilotTools({
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `baara-${shop.name
+    link.download = `barafor-${shop.name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")}-${new Date().toISOString().slice(0, 10)}.json`;
     link.click();
@@ -71,7 +71,7 @@ export function PilotTools({
         if (!window.confirm("Restaurer cette sauvegarde remplacera les données actuelles. Continuer ?")) return;
         onRestore(data);
       })
-      .catch(() => setError("Ce fichier n’est pas une sauvegarde Baara valide."));
+      .catch(() => setError("Ce fichier n’est pas une sauvegarde Barafor valide."));
   };
 
   return (

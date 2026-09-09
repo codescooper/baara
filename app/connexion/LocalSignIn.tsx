@@ -5,7 +5,7 @@ import Link from "next/link";
 
 type Mode = "login" | "register";
 
-export default function LocalSignIn({ signedOut, initialMode, returnTo, invitation }: { signedOut: boolean; initialMode: Mode; returnTo: string; invitation: string }) {
+export default function LocalSignIn({ signedOut, initialMode, returnTo, invitation, initialEmail }: { signedOut: boolean; initialMode: Mode; returnTo: string; invitation: string; initialEmail: string }) {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -50,7 +50,7 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo, invitati
         <Link className="auth-back" href="/">← Retour à l’accueil</Link>
         <div className="auth-brand">
           <span className="brand-mark" aria-hidden="true">B</span>
-          <div><strong>BAARA</strong><small>Votre boutique, votre espace.</small></div>
+          <div><strong>BARAFOR</strong><small>Votre boutique, votre espace.</small></div>
         </div>
         <p className="eyebrow">GESTION SÉCURISÉE</p>
         <h1 id="auth-title">
@@ -59,7 +59,7 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo, invitati
         <p>
           {mode === "login"
             ? "Connectez-vous pour retrouver vos ventes, votre stock et vos crédits."
-            : "Un compte personnel suffit pour créer et gérer votre boutique Baara."}
+            : "Un compte personnel suffit pour créer et gérer votre boutique Barafor."}
         </p>
 
         <div className="auth-tabs" role="tablist" aria-label="Type d’accès">
@@ -78,12 +78,12 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo, invitati
           )}
           {mode === "register" && (
             <label>Code d&rsquo;invitation bêta
-              <input name="inviteCode" type="text" defaultValue={invitation} autoComplete="one-time-code" placeholder="BAARA-XXXX-XXXX-XXXX" aria-describedby="invite-help" required />
-              <small id="invite-help" className="field-help">Ce code vous est envoyé par l&rsquo;équipe BAARA. Il protège les données du groupe pilote.</small>
+              <input name="inviteCode" type="text" defaultValue={invitation} autoComplete="one-time-code" placeholder="BARAFOR-XXXX-XXXX-XXXX" aria-describedby="invite-help" required />
+              <small id="invite-help" className="field-help">Ce code vous est envoyé par l&rsquo;équipe BARAFOR. Il protège les données du groupe pilote.</small>
             </label>
           )}
           <label>Adresse e-mail
-            <input name="email" type="email" autoComplete="email" maxLength={160} required />
+            <input name="email" type="email" autoComplete="email" maxLength={160} defaultValue={initialEmail} required />
           </label>
           <label>Mot de passe
             <input name="password" type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={8} maxLength={128} aria-describedby={mode === "register" ? "password-help" : undefined} required />

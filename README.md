@@ -1,8 +1,8 @@
-# BAARA — Plateforme africaine de gestion des commerces
+# BARAFOR — Plateforme africaine de gestion des commerces
 
 > Votre activité, bien gérée.
 
-BAARA est une application de gestion pour les commerçants africains : caisse, stock, dépenses, crédits et reçus — accessible depuis un téléphone, même hors connexion.
+BARAFOR est une application de gestion pour les commerçants africains : caisse, stock, dépenses, crédits et reçus — accessible depuis un téléphone, même hors connexion.
 
 ## Fonctionnalités MVP
 
@@ -16,7 +16,7 @@ BAARA est une application de gestion pour les commerçants africains : caisse, s
 - **Sync cloud** — Cloudflare D1, synchronisation debounced
 - **PWA** — manifest, installable, standalone
 - **Comptes publics** — inscription, connexion, sessions sécurisées et données séparées par boutique
-- **Abonnement** — activation BAARA Boutique à 10 000 FCFA/mois, prête pour GeniusPay
+- **Abonnement** — activation BARAFOR Boutique à 10 000 FCFA/mois, prête pour GeniusPay
 - **Landing page** — présentation publique responsive, tarif et appels à l’action
 
 ## Architecture
@@ -26,7 +26,7 @@ app/
   page.tsx              # Landing page publique
   boutique/             # Application de gestion protégée
   abonnement/           # Activation et statut de l’abonnement
-  connexion/            # Connexion et création de compte BAARA
+  connexion/            # Connexion et création de compte BARAFOR
   types.ts              # Types TypeScript
   globals.css           # Styles (CSS custom properties + Tailwind)
   layout.tsx            # Layout racine (Manrope, metadata)
@@ -101,7 +101,7 @@ npm run dev
 
 Le déploiement cible est **Cloudflare Workers** avec D1. La configuration est dans `.openai/hosting.json`.
 
-- BAARA utilise ses propres comptes protégés par mot de passe en local et en production.
+- BARAFOR utilise ses propres comptes protégés par mot de passe en local et en production.
 - Les secrets GeniusPay restent exclusivement dans l’environnement serveur ; voir `.env.example`.
 - Les données métier sont isolées avec l’identifiant serveur du compte actif.
 

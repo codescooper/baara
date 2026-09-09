@@ -32,7 +32,7 @@ export function Topbar({ title, identity, syncState, online, lowStockCount, auth
       <div className="top-actions">
         <a className="billing-link" href="/abonnement">Abonnement</a>
         <div className="identity-chip">
-          <b>{identity || "Baara ID"}</b>
+          <b>{identity || "Barafor ID"}</b>
           <small>{syncLabel}</small>
         </div>
         <span className={`network ${online ? "is-online" : ""}`}>

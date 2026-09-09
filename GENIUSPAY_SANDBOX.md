@@ -1,8 +1,8 @@
-# Parcours GeniusPay sandbox — BAARA
+# Parcours GeniusPay sandbox — BARAFOR
 
 ## État
 
-Le serveur BAARA sait déjà :
+Le serveur BARAFOR sait déjà :
 
 - créer un paiement mensuel de 10 000 XOF depuis le serveur ;
 - rediriger l'utilisateur vers le checkout hébergé GeniusPay ;
@@ -21,7 +21,7 @@ Le paiement reste désactivé tant que les trois secrets sandbox ne sont pas ins
 
 Ne jamais envoyer ces valeurs dans WhatsApp, un dépôt Git ou le navigateur.
 
-## Paramètres BAARA sandbox
+## Paramètres BARAFOR sandbox
 
 ```text
 GENIUSPAY_BASE_URL=https://geniuspay.ci/api/v1/merchant

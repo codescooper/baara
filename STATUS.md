@@ -1,4 +1,4 @@
-# BAARA
+# BARAFOR
 
 **Dernière MAJ : 2026-09-09 — audit pré-VPS**
 
@@ -15,8 +15,8 @@ Stabilisation du pilote et préparation d'une migration contrôlée vers VPS.
 - [x] Documentation d’architecture actualisée et contrôle qualité continu ajouté.
 - [x] Lint, typage, 8 tests et build de production validés le 2026-09-09.
 - [x] Landing page publique responsive et séparation de l’espace privé sous `/boutique`.
-- [x] Comptes BAARA accessibles en production, sessions sécurisées et limitation des tentatives de connexion.
-- [x] Offre BAARA Boutique à 10 000 FCFA/mois avec écran de statut d’abonnement.
+- [x] Comptes BARAFOR accessibles en production, sessions sécurisées et limitation des tentatives de connexion.
+- [x] Offre BARAFOR Boutique à 10 000 FCFA/mois avec écran de statut d’abonnement.
 - [x] Adaptateur GeniusPay côté serveur, checkout hébergé et webhook signé/idempotent.
 - [x] Lint, typage, 9 tests, build et parcours HTTP local validés le 2026-09-09.
 - [x] Audit pré-VPS détaillé dans `AUDIT_PRE_VPS.md`.
@@ -42,7 +42,7 @@ Stabilisation du pilote et préparation d'une migration contrôlée vers VPS.
 - [ ] Tester physiquement les gabarits A4 et rouleau sur les imprimantes des commerçants.
 
 ## ⏭️ Prochaine action
-Configurer le domaine permanent BAARA, publier la bêta fermée avec invitations, puis inviter les 5 premiers commerçants en suivant `BETA_OPERATIONS.md`.
+Configurer le domaine permanent BARAFOR, publier la bêta fermée avec invitations, puis inviter les 5 premiers commerçants en suivant `BETA_OPERATIONS.md`.
 
 ## ⚠️ Risques
 - Les tests des routes d’authentification restent principalement manuels.

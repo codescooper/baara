@@ -22,7 +22,7 @@ export function ReceiptModal({ receipt, shop, onClose }: Props) {
       ),
       `Total : ${money(receipt.total, shop.currency)}`,
       `Paiement : ${receipt.method}`,
-      "Géré avec BAARA",
+      "Géré avec BARAFOR",
     ].join("\n");
 
     try {

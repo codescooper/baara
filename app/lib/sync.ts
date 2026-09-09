@@ -38,7 +38,7 @@ export const fetchSnapshot = async (): Promise<{
   return {
     user: {
       email: cloud.user?.email || "compte",
-      name: cloud.user?.name || cloud.user?.email || "Compte Baara",
+      name: cloud.user?.name || cloud.user?.email || "Compte Barafor",
       provider: cloud.user?.provider === "local" ? "local" : "chatgpt",
       isAdmin: cloud.user?.isAdmin === true,
     },

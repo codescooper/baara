@@ -42,7 +42,7 @@ export function Onboarding({ onComplete, identity }: Props) {
         <div className="brand">
           <span className="brand-mark">B</span>
           <div>
-            <strong>BAARA</strong>
+            <strong>BARAFOR</strong>
             <small>Votre activité, bien gérée.</small>
           </div>
         </div>
@@ -129,7 +129,7 @@ export function Onboarding({ onComplete, identity }: Props) {
         </div>
         <small className="privacy-note">
           Vos données sont séparées de celles des autres boutiques et liées à
-          votre compte Baara.
+          votre compte Barafor.
         </small>
       </form>
     </main>

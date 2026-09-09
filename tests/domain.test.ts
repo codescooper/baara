@@ -174,10 +174,15 @@ test("the first-use experience gives readable, explicit guidance", async () => {
 test("beta invitations are email-bound and can be required", async () => {
   const register = await readFile(new URL("../app/api/auth/register/route.ts", import.meta.url), "utf8");
   const invites = await readFile(new URL("../app/api/beta-invites/route.ts", import.meta.url), "utf8");
+  const inviteCodes = await readFile(new URL("../app/lib/beta-invites.ts", import.meta.url), "utf8");
+  const pilot = await readFile(new URL("../app/components/PilotDashboard.tsx", import.meta.url), "utf8");
   assert.match(register, /BAARA_BETA_INVITES_REQUIRED|betaInvitesRequired/);
   assert.match(register, /code_hash = \? AND email = \?/);
   assert.match(register, /used_by IS NULL/);
   assert.match(invites, /datetime\('now', '\+14 days'\)/);
+  assert.match(inviteCodes, /BARAFOR-/);
+  assert.match(pilot, /Copier le message complet/);
+  assert.match(pilot, /mode=register&invitation=/);
 });
 
 test("product QR identifiers survive product edits and support both print formats", async () => {
@@ -207,5 +212,5 @@ test("testers can read the status and response to their own feedback", async () 
   assert.match(route, /WHERE owner_id = \?/);
   assert.match(route, /response=\?/);
   assert.match(help, /Vos messages et nos réponses/);
-  assert.match(help, /Réponse BAARA/);
+  assert.match(help, /Réponse BARAFOR/);
 });

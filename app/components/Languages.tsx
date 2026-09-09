@@ -39,7 +39,7 @@ export function Languages() {
   return (
     <div className="translation-page">
       <section className="translation-hero">
-        <p className="eyebrow">PROTOTYPE · BAARA LANGUES</p>
+        <p className="eyebrow">PROTOTYPE · BARAFOR LANGUES</p>
         <h2>
           Nos langues parlent entre elles — et avec le monde.
         </h2>
@@ -119,7 +119,7 @@ export function Languages() {
       <section className="language-note">
         <b>Approche communautaire et ouverte</b>
         <p>
-          Chaque paire de langues sera évaluée avec ses locuteurs. BAARA
+          Chaque paire de langues sera évaluée avec ses locuteurs. BARAFOR
           financera les corpus et outils open source nécessaires, sans déclarer
           une langue prête avant validation.
         </p>

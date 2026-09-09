@@ -77,7 +77,7 @@ export function parseBackup(text: string): BackupData {
     (value.credits !== undefined &&
       (!Array.isArray(value.credits) || !value.credits.every(isCredit)))
   ) {
-    throw new Error("Sauvegarde Baara invalide");
+    throw new Error("Sauvegarde Barafor invalide");
   }
   return value as BackupData;
 }

@@ -67,7 +67,7 @@ export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBa
       </section>
 
       {process.env.NEXT_PUBLIC_BAARA_BETA_MODE !== "false" && <section className="beta-companion">
-        <div><span aria-hidden="true">💬</span><div><p className="eyebrow">VOUS NOUS AIDEZ À ADAPTER BAARA</p><h2>Quelque chose vous bloque ou manque ?</h2><p>Dites-le avec vos propres mots. Même un message très court nous aide.</p></div></div>
+        <div><span aria-hidden="true">💬</span><div><p className="eyebrow">VOUS NOUS AIDEZ À ADAPTER BARAFOR</p><h2>Quelque chose vous bloque ou manque ?</h2><p>Dites-le avec vos propres mots. Même un message très court nous aide.</p></div></div>
         <button type="button" onClick={() => onView("aide")}>Faire un retour →</button>
       </section>}
 

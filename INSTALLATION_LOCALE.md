@@ -1,4 +1,4 @@
-# BAARA — installation locale sous Windows
+# BARAFOR — installation locale sous Windows
 
 ## Prérequis
 

@@ -37,7 +37,7 @@ export function HelpCenter() {
     <div className="help-grid">
       <section className="panel faq-panel">
         <p className="eyebrow">GUIDE RAPIDE</p>
-        <h2>Bien démarrer avec Baara</h2>
+        <h2>Bien démarrer avec Barafor</h2>
 
         <details open>
           <summary>Comment enregistrer ma première vente ?</summary>
@@ -143,7 +143,7 @@ export function HelpCenter() {
               {item.status === "new" ? "Reçu" : item.status === "reviewing" ? "En cours" : "Traité"}
             </span>
             <div><b>{item.category}</b><p>{item.message}</p></div>
-            {item.response && <blockquote><b>Réponse BAARA</b><p>{item.response}</p></blockquote>}
+            {item.response && <blockquote><b>Réponse BARAFOR</b><p>{item.response}</p></blockquote>}
           </article>
         ))}
         {!feedback.length && <div className="journal-empty">Vos demandes apparaîtront ici après leur envoi.</div>}

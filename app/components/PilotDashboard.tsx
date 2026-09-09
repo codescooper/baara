@@ -14,6 +14,7 @@ export function PilotDashboard() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteCode, setInviteCode] = useState("");
   const [inviteState, setInviteState] = useState<"idle" | "sending" | "error">("idle");
+  const [inviteCopied, setInviteCopied] = useState(false);
 
   useEffect(() => {
     fetch("/api/feedback")
@@ -39,12 +40,18 @@ export function PilotDashboard() {
       const result = await response.json() as { code?: string };
       if (!response.ok || !result.code) throw new Error();
       setInviteCode(result.code);
+      setInviteCopied(false);
       setInviteState("idle");
     } catch { setInviteState("error"); }
   };
 
   const openCount =
     data?.feedback.filter((x) => x.status !== "resolved").length ?? "—";
+
+  const registrationUrl = inviteCode && typeof window !== "undefined"
+    ? `${window.location.origin}/connexion?mode=register&invitation=${encodeURIComponent(inviteCode)}&email=${encodeURIComponent(inviteEmail)}`
+    : "";
+  const invitationMessage = `Bonjour 👋\n\nVous êtes invité(e) à tester BARAFOR, l'application simple pour gérer votre boutique.\n\nOuvrez ce lien : ${registrationUrl}\n\nVotre e-mail : ${inviteEmail}\nVotre code personnel : ${inviteCode}\n\nLe code expire dans 14 jours et ne fonctionne qu'avec cette adresse. Ne le partagez pas.`;
 
   return (
     <div className="pilot-dashboard">
@@ -104,12 +111,13 @@ export function PilotDashboard() {
           <p className="eyebrow">ACCÈS À LA BÊTA</p>
           <h2>Inviter un commerçant</h2>
           <p>Le code fonctionne pendant 14 jours et uniquement avec l&rsquo;adresse indiquée.</p>
+          <ol className="invite-steps"><li>Entrez son adresse e-mail.</li><li>Créez son code personnel.</li><li>Copiez le message et envoyez-le par WhatsApp, SMS ou e-mail.</li></ol>
         </div>
         <form onSubmit={createInvite}>
           <label>Adresse e-mail du testeur<input required type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="testeur@exemple.com" /></label>
           <button className="solid-button" type="submit" disabled={inviteState === "sending"}>{inviteState === "sending" ? "Création…" : "Créer l’invitation"}</button>
         </form>
-        {inviteCode && <div className="invite-result" role="status"><span>Code à envoyer</span><strong>{inviteCode}</strong><button type="button" onClick={() => navigator.clipboard?.writeText(inviteCode)}>Copier le code</button></div>}
+        {inviteCode && <div className="invite-result" role="status"><div><span>Code personnel créé</span><strong>{inviteCode}</strong><small>Le lien remplit déjà le code et l&rsquo;e-mail du testeur.</small></div><div className="invite-actions"><button type="button" onClick={() => navigator.clipboard?.writeText(inviteCode)}>Copier seulement le code</button><button type="button" onClick={async () => { await navigator.clipboard?.writeText(invitationMessage); setInviteCopied(true); }}>{inviteCopied ? "Message copié ✓" : "Copier le message complet"}</button></div></div>}
         {inviteState === "error" && <p className="restore-error">Impossible de créer cette invitation.</p>}
       </section>
 

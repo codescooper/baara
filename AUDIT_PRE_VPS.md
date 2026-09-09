@@ -1,9 +1,9 @@
-# Audit de préparation de BAARA avant mise en ligne sur VPS
+# Audit de préparation de BARAFOR avant mise en ligne sur VPS
 
 **Date de l'audit : 9 septembre 2026**  
 **Verdict actuel : NO-GO pour une mise en ligne commerciale sur un VPS classique**
 
-Le produit est suffisamment avancé pour poursuivre un pilote contrôlé, mais pas encore pour basculer sur un VPS sans travail d'architecture et d'exploitation. Le principal blocage est technique : BAARA utilise aujourd'hui Vinext, Cloudflare Workers et la base D1. Un serveur Linux avec Node.js et PostgreSQL ne peut pas exécuter cette version telle quelle.
+Le produit est suffisamment avancé pour poursuivre un pilote contrôlé, mais pas encore pour basculer sur un VPS sans travail d'architecture et d'exploitation. Le principal blocage est technique : BARAFOR utilise aujourd'hui Vinext, Cloudflare Workers et la base D1. Un serveur Linux avec Node.js et PostgreSQL ne peut pas exécuter cette version telle quelle.
 
 ## Résumé décisionnel
 
@@ -21,7 +21,7 @@ Le produit est suffisamment avancé pour poursuivre un pilote contrôlé, mais p
 
 ## Ce qui a été renforcé pendant l'audit
 
-- L'authentification BAARA est maintenant prioritaire. Les en-têtes d'identité de la plateforme d'hébergement ne peuvent plus ouvrir une boutique, sauf activation explicite de `BAARA_ALLOW_PLATFORM_AUTH=true`.
+- L'authentification BARAFOR est maintenant prioritaire. Les en-têtes d'identité de la plateforme d'hébergement ne peuvent plus ouvrir une boutique, sauf activation explicite de `BAARA_ALLOW_PLATFORM_AUTH=true`.
 - Les droits administrateur ne dépendent plus d'une adresse e-mail codée en dur. Ils sont accordés uniquement aux identifiants définis dans `BAARA_ADMIN_USER_IDS`.
 - La création de compte est limitée contre les tentatives automatisées et les sessions expirées sont nettoyées à la connexion.
 - Le webhook GeniusPay traite désormais atomiquement l'événement, la transaction et l'abonnement, et prolonge correctement une période encore active.
@@ -139,4 +139,4 @@ Le GO VPS sera donné uniquement si :
 - les secrets de production sont différents de ceux de test ;
 - le plan de retour arrière a été exécuté au moins une fois.
 
-Tant qu'un de ces points critiques manque, BAARA doit rester en pilote contrôlé et ne pas être présenté comme un service commercial pleinement disponible.
+Tant qu'un de ces points critiques manque, BARAFOR doit rester en pilote contrôlé et ne pas être présenté comme un service commercial pleinement disponible.

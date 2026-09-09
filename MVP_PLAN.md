@@ -1,4 +1,4 @@
-# BAARA — plan détaillé du MVP
+# BARAFOR — plan détaillé du MVP
 
 ## Objectif
 

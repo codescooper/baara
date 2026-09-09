@@ -33,6 +33,6 @@ export default async function SharedShopPage({ params }: { params: Promise<{ tok
     <section className="health-summary"><div><small>Chiffre d&rsquo;affaires du jour</small><strong>{money(revenue, state.shop.currency)}</strong><span>{sales.length} vente(s)</span></div><div><small>Bénéfice estimé</small><strong>{money(profit, state.shop.currency)}</strong><span>Après dépenses et coûts produits</span></div></section>
     <section className="health-kpis"><article><small>Dépenses du jour</small><strong>{money(spent, state.shop.currency)}</strong></article><article><small>Crédits à récupérer</small><strong>{money(credit, state.shop.currency)}</strong></article><article><small>Produits en alerte</small><strong>{lowStock.length}</strong></article><article><small>Produits suivis</small><strong>{state.products?.length || 0}</strong></article></section>
     <section className="health-decisions"><p className="eyebrow">À DÉCIDER</p><h2>Les priorités du moment</h2>{decisions.map((decision, index) => <article key={decision}><span>{index + 1}</span><p>{decision}</p></article>)}</section>
-    <footer>Ce tableau ne permet aucune modification. Les chiffres dépendent des opérations enregistrées dans BAARA.</footer>
+    <footer>Ce tableau ne permet aucune modification. Les chiffres dépendent des opérations enregistrées dans BARAFOR.</footer>
   </main>;
 }

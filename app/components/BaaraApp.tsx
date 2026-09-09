@@ -55,8 +55,8 @@ export default function BaaraApp() {
     outils: "Clôture et sauvegarde",
     aide: "Aide et confiance",
     pilotage: "Pilotage du lancement",
-    ecosysteme: "Tout l'écosystème Baara",
-    langues: "Baara Langues",
+    ecosysteme: "Tout l'écosystème Barafor",
+    langues: "Barafor Langues",
   };
   const title = titles[view];
 
@@ -137,7 +137,7 @@ export default function BaaraApp() {
       <main className="onboarding-shell">
         <div className="onboarding-card">
           <span className="brand-mark">B</span>
-          <h1>Préparation de votre espace Baara…</h1>
+          <h1>Préparation de votre espace Barafor…</h1>
         </div>
       </main>
     );
