@@ -5,6 +5,7 @@ import QRCode from "qrcode";
 import Image from "next/image";
 import type { Product, Shop } from "../types";
 import { money } from "../lib/utils";
+import { readApiJson } from "../lib/http";
 
 type PrintFormat = "a4" | "roll";
 
@@ -33,7 +34,7 @@ export function QrLabels({ products, shop }: { products: Product[]; shop: Shop }
   }, [products, publicOrigin]);
 
   useEffect(() => {
-    fetch("/api/qr").then((response) => response.ok ? response.json() : Promise.reject()).then((data: { stats?: Array<{ qr_id: string; scan_count: number; last_scanned_at: string | null }> }) => {
+    fetch("/api/qr").then((response) => readApiJson<{ stats?: Array<{ qr_id: string; scan_count: number; last_scanned_at: string | null }> }>(response, "Impossible de charger les statistiques QR.")).then((data) => {
       setScanStats(Object.fromEntries((data.stats || []).map((item) => [item.qr_id, { count: item.scan_count, last: item.last_scanned_at }])));
     }).catch(() => undefined);
   }, [products]);

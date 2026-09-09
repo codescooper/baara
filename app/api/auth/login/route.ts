@@ -12,7 +12,7 @@ import {
   clearAuthFailures,
 } from "../../../lib/local-auth";
 
-export async function POST(request: Request) {
+async function login(request: Request) {
   if (!isSameOrigin(request)) {
     return Response.json({ error: "Requête refusée" }, { status: 403 });
   }
@@ -58,4 +58,13 @@ export async function POST(request: Request) {
     { ok: true },
     { headers: { "Set-Cookie": localSessionCookie(session.token) } },
   );
+}
+
+export async function POST(request: Request) {
+  try {
+    return await login(request);
+  } catch (error) {
+    console.error("Login failed", error instanceof Error ? error.message : "unknown error");
+    return Response.json({ error: "La connexion a rencontré un problème. Réessayez dans un instant." }, { status: 500 });
+  }
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { readApiJson } from "../lib/http";
 
 export default function ActivateButton() {
   const [pending, setPending] = useState(false);
@@ -10,8 +11,8 @@ export default function ActivateButton() {
     setPending(true); setError("");
     try {
       const response = await fetch("/api/billing/checkout", { method: "POST" });
-      const result = await response.json() as { checkoutUrl?: string; error?: string };
-      if (!response.ok || !result.checkoutUrl) throw new Error(result.error || "Paiement indisponible");
+      const result = await readApiJson<{ checkoutUrl?: string }>(response, "Paiement indisponible. Réessayez dans un instant.");
+      if (!result.checkoutUrl) throw new Error("Le lien de paiement est indisponible.");
       window.location.assign(result.checkoutUrl);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Paiement indisponible");

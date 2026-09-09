@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { PilotFeedback } from "../types";
+import { readApiJson } from "../lib/http";
 
 export function PilotDashboard() {
   const [data, setData] = useState<{
@@ -18,7 +19,7 @@ export function PilotDashboard() {
 
   useEffect(() => {
     fetch("/api/feedback")
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((r) => readApiJson<{ feedback: PilotFeedback[]; shops: number; events: number; activeUsers: number }>(r, "Impossible de charger le pilotage."))
       .then(setData)
       .catch(() =>
         setData({ feedback: [], shops: 0, events: 0, activeUsers: 0 })
@@ -37,8 +38,8 @@ export function PilotDashboard() {
     setInviteState("sending");
     try {
       const response = await fetch("/api/beta-invites", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: inviteEmail }) });
-      const result = await response.json() as { code?: string };
-      if (!response.ok || !result.code) throw new Error();
+      const result = await readApiJson<{ code?: string }>(response, "Impossible de créer cette invitation. Réessayez.");
+      if (!result.code) throw new Error("Le code n’a pas été créé.");
       setInviteCode(result.code);
       setInviteCopied(false);
       setInviteState("idle");

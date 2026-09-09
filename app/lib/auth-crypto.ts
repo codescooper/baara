@@ -1,4 +1,5 @@
-const PASSWORD_ITERATIONS = 210_000;
+// Cloudflare Workers limits PBKDF2 to 100,000 iterations.
+const PASSWORD_ITERATIONS = 100_000;
 
 const bytesToHex = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");

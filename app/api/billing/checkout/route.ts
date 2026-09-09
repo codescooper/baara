@@ -17,8 +17,8 @@ export async function POST(request: Request) {
     const checkout = await createGeniusPayCheckout({ transactionId, ownerId: user.userId, customerName: user.displayName, customerEmail: user.email, origin: new URL(request.url).origin });
     await env.DB.prepare("UPDATE payment_transactions SET provider_reference = ?, checkout_url = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ?").bind(checkout.reference, checkout.checkoutUrl, checkout.status, transactionId, user.userId).run();
     return Response.json({ checkoutUrl: checkout.checkoutUrl });
-  } catch (error) {
+  } catch {
     await env.DB.prepare("UPDATE payment_transactions SET status = 'failed', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ?").bind(transactionId, user.userId).run();
-    return Response.json({ error: error instanceof Error && error.message !== "GENIUSPAY_CHECKOUT_FAILED" ? error.message : "Impossible de démarrer le paiement." }, { status: 502 });
+    return Response.json({ error: "Impossible de démarrer le paiement. Réessayez dans un instant." }, { status: 502 });
   }
 }

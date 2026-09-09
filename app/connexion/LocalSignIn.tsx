@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import Link from "next/link";
+import { readApiJson } from "../lib/http";
 
 type Mode = "login" | "register";
 
@@ -30,8 +31,7 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo, invitati
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name: form.get("name"), email: form.get("email"), password, inviteCode: form.get("inviteCode") }),
       });
-      const result = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(result.error || "Connexion impossible");
+      await readApiJson<{ ok?: boolean }>(response, mode === "login" ? "Connexion impossible. Vérifiez vos informations." : "Impossible de créer le compte. Réessayez.");
       window.location.assign(returnTo);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Connexion impossible");

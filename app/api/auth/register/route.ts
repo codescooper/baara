@@ -12,7 +12,7 @@ import {
 } from "../../../lib/local-auth";
 import { betaInvitesRequired, getBootstrapAdmin, hashInviteCode } from "../../../lib/beta-invites";
 
-export async function POST(request: Request) {
+async function register(request: Request) {
   if (!isSameOrigin(request)) {
     return Response.json({ error: "Requête refusée" }, { status: 403 });
   }
@@ -104,4 +104,13 @@ export async function POST(request: Request) {
     { ok: true },
     { status: 201, headers: { "Set-Cookie": localSessionCookie(session.token) } },
   );
+}
+
+export async function POST(request: Request) {
+  try {
+    return await register(request);
+  } catch (error) {
+    console.error("Registration failed", error instanceof Error ? error.message : "unknown error");
+    return Response.json({ error: "La création du compte a rencontré un problème. Réessayez dans un instant." }, { status: 500 });
+  }
 }

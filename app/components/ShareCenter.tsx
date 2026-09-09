@@ -1,29 +1,33 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { readApiJson } from "../lib/http";
 
 export function ShareCenter() {
   const [url, setUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
 
-  const load = () => fetch("/api/share").then((response) => response.ok ? response.json() : Promise.reject()).then((data: { url?: string | null }) => setUrl(data.url || null)).catch(() => setNotice("Impossible de charger le lien.")).finally(() => setLoading(false));
+  const load = () => fetch("/api/share").then((response) => readApiJson<{ url?: string | null }>(response, "Impossible de charger le lien.")).then((data) => setUrl(data.url || null)).catch((error) => setNotice(error instanceof Error ? error.message : "Impossible de charger le lien.")).finally(() => setLoading(false));
   useEffect(() => { load(); }, []);
 
   const create = async (regenerate = false) => {
     setLoading(true); setNotice("");
     try {
       const response = await fetch("/api/share", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ regenerate }) });
-      const data = await response.json() as { url?: string };
-      if (!response.ok || !data.url) throw new Error();
+      const data = await readApiJson<{ url?: string }>(response, "Impossible de créer le lien. Réessayez.");
+      if (!data.url) throw new Error("Le lien n’a pas été créé.");
       setUrl(data.url); setNotice(regenerate ? "Nouveau lien créé. L’ancien ne fonctionne plus." : "Tableau partagé activé.");
     } catch { setNotice("L’action a échoué. Réessayez."); } finally { setLoading(false); }
   };
 
   const disable = async () => {
     if (!window.confirm("Désactiver ce lien ? Les personnes qui l’ont reçu ne verront plus le tableau.")) return;
-    const response = await fetch("/api/share", { method: "DELETE" });
-    if (response.ok) { setUrl(null); setNotice("Lien désactivé."); }
+    try {
+      const response = await fetch("/api/share", { method: "DELETE" });
+      await readApiJson<{ ok?: boolean }>(response, "Impossible de désactiver le lien.");
+      setUrl(null); setNotice("Lien désactivé.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Impossible de désactiver le lien."); }
   };
 
   const copy = async () => { if (url) { await navigator.clipboard.writeText(url); setNotice("Lien copié. Vous pouvez l’envoyer par WhatsApp."); } };

@@ -36,7 +36,12 @@ export async function createGeniusPayCheckout(input: CheckoutInput): Promise<Gen
       metadata: { baara_transaction_id: input.transactionId, owner_id: input.ownerId, plan: "boutique_monthly" },
     }),
   });
-  const payload = await response.json() as { data?: { reference?: string; checkout_url?: string; payment_url?: string; status?: string }; message?: string };
+  let payload: { data?: { reference?: string; checkout_url?: string; payment_url?: string; status?: string }; message?: string } = {};
+  try {
+    payload = await response.json() as typeof payload;
+  } catch {
+    throw new Error("GENIUSPAY_INVALID_RESPONSE");
+  }
   if (!response.ok || !payload.data?.reference || !(payload.data.checkout_url || payload.data.payment_url)) {
     throw new Error(payload.message || "GENIUSPAY_CHECKOUT_FAILED");
   }

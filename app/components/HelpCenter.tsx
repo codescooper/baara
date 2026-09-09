@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { PilotFeedback } from "../types";
+import { readApiJson } from "../lib/http";
 
 export function HelpCenter() {
   const [category, setCategory] = useState("Question");
@@ -10,7 +11,7 @@ export function HelpCenter() {
   const [feedback, setFeedback] = useState<PilotFeedback[]>([]);
 
   const loadFeedback = () => fetch("/api/feedback")
-    .then((response) => response.ok ? response.json() : Promise.reject())
+    .then((response) => readApiJson<{ feedback?: PilotFeedback[] }>(response, "Impossible de charger vos demandes."))
     .then((data: { feedback?: PilotFeedback[] }) => setFeedback(data.feedback || []))
     .catch(() => undefined);
 

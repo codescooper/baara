@@ -1,4 +1,5 @@
 import type { Shop, Product, Expense, Receipt, Credit } from "../types";
+import { readApiJson } from "./http";
 
 export type AppState = {
   shop: Shop | null;
@@ -33,8 +34,7 @@ export const fetchSnapshot = async (): Promise<{
   snapshot: AppState | null;
 }> => {
   const response = await fetch("/api/sync");
-  if (!response.ok) throw new Error("sync unavailable");
-  const cloud = await response.json();
+  const cloud = await readApiJson<{ user?: { email?: string; name?: string; provider?: string; isAdmin?: boolean }; snapshot?: AppState | null }>(response, "Impossible de récupérer vos données. Vérifiez votre connexion.");
   return {
     user: {
       email: cloud.user?.email || "compte",
@@ -52,7 +52,7 @@ export const pushSnapshot = async (state: AppState): Promise<void> => {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(state),
   });
-  if (!response.ok) throw new Error("sync failed");
+  await readApiJson<{ ok?: boolean }>(response, "La sauvegarde en ligne a échoué. Vos données restent sur cet appareil.");
 };
 
 export const recordEvent = async (
@@ -68,9 +68,8 @@ export const recordEvent = async (
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ eventType, label, amount, metadata }),
     });
-    if (!response.ok) throw new Error();
-    const data = await response.json();
-    return data.reference;
+    const data = await readApiJson<{ reference?: string }>(response);
+    return data.reference || null;
   } catch {
     // Store in offline queue
     if (ownerKey) queueOfflineEvent(ownerKey, { eventType, label, amount, metadata });

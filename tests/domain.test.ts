@@ -90,6 +90,21 @@ test("passwords and session tokens are stored as one-way hashes", async () => {
   assert.ok(secureEqual(first, same));
   assert.ok(!secureEqual(first, different));
   assert.notEqual(await hashSessionToken("session-brute"), "session-brute");
+
+  const cryptoSource = await readFile(new URL("../app/lib/auth-crypto.ts", import.meta.url), "utf8");
+  assert.match(cryptoSource, /PASSWORD_ITERATIONS = 100_000/);
+});
+
+test("empty or invalid API responses become readable errors", async () => {
+  const helper = await readFile(new URL("../app/lib/http.ts", import.meta.url), "utf8");
+  const signIn = await readFile(new URL("../app/connexion/LocalSignIn.tsx", import.meta.url), "utf8");
+  const register = await readFile(new URL("../app/api/auth/register/route.ts", import.meta.url), "utf8");
+  assert.match(helper, /response\.text\(\)/);
+  assert.match(helper, /Le service ne répond pas correctement/);
+  assert.match(signIn, /readApiJson/);
+  assert.doesNotMatch(signIn, /response\.json\(\)/);
+  assert.match(register, /Registration failed/);
+  assert.match(register, /Response\.json\(\{ error:/);
 });
 
 test("the service worker never caches authenticated APIs", async () => {

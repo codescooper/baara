@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { JournalEvent } from "../types";
 import { money, formatEventDate, EVENT_LABELS } from "../lib/utils";
+import { readApiJson } from "../lib/http";
 
 type Props = { currency: string };
 
@@ -15,7 +16,7 @@ export function Journal({ currency }: Props) {
     const timer = window.setTimeout(() => {
       setLoading(true);
       fetch(`/api/events?q=${encodeURIComponent(query)}`)
-        .then((r) => (r.ok ? r.json() : Promise.reject()))
+        .then((r) => readApiJson<{ events?: JournalEvent[] }>(r, "Impossible de charger le journal."))
         .then((data) => setEvents(data.events || []))
         .catch(() => setEvents([]))
         .finally(() => setLoading(false));
