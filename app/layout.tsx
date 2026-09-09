@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Manrope } from "next/font/google";
 import "./globals.css";
+import LocalPreviewCacheReset from "./components/LocalPreviewCacheReset";
 
 const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin"] });
 
@@ -19,5 +20,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="fr"><body className={manrope.variable}>{children}</body></html>;
+  return <html lang="fr"><body className={manrope.variable}><LocalPreviewCacheReset />{children}</body></html>;
 }

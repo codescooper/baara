@@ -1,4 +1,4 @@
-const CACHE = "baara-v2";
+const CACHE = "baara-v3";
 const PRECACHE = ["/", "/manifest.webmanifest", "/favicon.svg", "/og-baara.png"];
 
 self.addEventListener("install", (e) =>

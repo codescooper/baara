@@ -26,7 +26,10 @@ export function useBaaraState() {
     window.addEventListener("online", updateOnline);
     window.addEventListener("offline", updateOnline);
 
-    if ("serviceWorker" in navigator)
+    const isLocalPreview =
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1";
+    if ("serviceWorker" in navigator && !isLocalPreview)
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
 
     fetchSnapshot()

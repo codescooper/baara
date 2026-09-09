@@ -82,6 +82,15 @@ test("the service worker never caches authenticated APIs", async () => {
   assert.doesNotMatch(apiBranch, /caches\.|respondWith/);
 });
 
+test("the local preview does not install a stale service worker", async () => {
+  const source = await readFile(
+    new URL("../app/hooks/useBaaraState.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /hostname === "localhost"/);
+  assert.match(source, /serviceWorker" in navigator && !isLocalPreview/);
+});
+
 test("the application keeps production authentication mandatory", async () => {
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
   const auth = await readFile(
