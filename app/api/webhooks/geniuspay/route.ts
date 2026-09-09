@@ -9,6 +9,11 @@ export async function POST(request: Request) {
   const timestamp = request.headers.get("x-webhook-timestamp") || "";
   if (!(await verifyGeniusPayWebhook(rawBody, signature, timestamp))) return Response.json({ error: "Signature invalide" }, { status: 401 });
 
+  const expectedEnvironment = process.env.GENIUSPAY_ENVIRONMENT || "sandbox";
+  const webhookEnvironment = request.headers.get("x-webhook-environment") || "";
+  if (webhookEnvironment !== expectedEnvironment)
+    return Response.json({ error: "Environnement GeniusPay incorrect" }, { status: 400 });
+
   let payload: WebhookPayload;
   try { payload = JSON.parse(rawBody) as WebhookPayload; } catch { return Response.json({ error: "JSON invalide" }, { status: 400 }); }
   const deliveryId = request.headers.get("x-webhook-delivery") || payload.id;

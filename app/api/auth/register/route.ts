@@ -10,7 +10,7 @@ import {
   recordAuthFailure,
   randomHex,
 } from "../../../lib/local-auth";
-import { betaInvitesRequired, hashInviteCode } from "../../../lib/beta-invites";
+import { betaInvitesRequired, getBootstrapAdmin, hashInviteCode } from "../../../lib/beta-invites";
 
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) {
@@ -54,16 +54,25 @@ export async function POST(request: Request) {
   }
 
   let inviteHash = "";
+  let bootstrapUserId = "";
   if (betaInvitesRequired()) {
     inviteHash = await hashInviteCode(inviteCode);
     const invite = await env.DB.prepare(
       "SELECT code_hash FROM beta_invites WHERE code_hash = ? AND email = ? AND used_by IS NULL AND expires_at > CURRENT_TIMESTAMP LIMIT 1",
     ).bind(inviteHash, email).first();
-    if (!invite)
-      return Response.json({ error: "Invitation invalide, expirée ou prévue pour une autre adresse." }, { status: 403 });
+    if (!invite) {
+      const bootstrap = await getBootstrapAdmin(email, inviteCode);
+      const users = bootstrap
+        ? await env.DB.prepare("SELECT COUNT(*) AS count FROM local_users").first<{ count: number }>()
+        : null;
+      if (!bootstrap || Number(users?.count || 0) !== 0)
+        return Response.json({ error: "Invitation invalide, expirée ou prévue pour une autre adresse." }, { status: 403 });
+      bootstrapUserId = bootstrap.userId;
+      inviteHash = "";
+    }
   }
 
-  const userId = crypto.randomUUID();
+  const userId = bootstrapUserId || crypto.randomUUID();
   await recordAuthFailure(request, "__registration__");
   const salt = randomHex(16);
   const passwordHash = await hashPassword(password, salt);

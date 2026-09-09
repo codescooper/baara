@@ -146,6 +146,8 @@ test("GeniusPay checkout and webhook keep secrets server-side", async () => {
   assert.match(webhook, /env\.DB\.batch\(operations\)/);
   assert.match(webhook, /eventType === "payment.success"/);
   assert.match(webhook, /current_period_end > CURRENT_TIMESTAMP/);
+  assert.match(webhook, /x-webhook-environment/);
+  assert.match(webhook, /GENIUSPAY_ENVIRONMENT/);
 });
 
 test("public accounts cannot inherit platform or email-based admin privileges", async () => {

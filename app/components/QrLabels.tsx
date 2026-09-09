@@ -13,9 +13,15 @@ export function QrLabels({ products, shop }: { products: Product[]; shop: Shop }
   const [format, setFormat] = useState<PrintFormat>("a4");
   const [images, setImages] = useState<Record<string, string>>({});
   const [scanStats, setScanStats] = useState<Record<string, { count: number; last: string | null }>>({});
+  const [browserOrigin, setBrowserOrigin] = useState("");
   const configuredOrigin = process.env.NEXT_PUBLIC_BAARA_PUBLIC_ORIGIN || "";
-  const publicOrigin = (configuredOrigin || (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/$/, "");
-  const permanentOriginReady = Boolean(configuredOrigin) || (typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname));
+  const publicOrigin = (configuredOrigin || browserOrigin).replace(/\/$/, "");
+  const permanentOriginReady = Boolean(configuredOrigin) || process.env.NODE_ENV !== "production";
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setBrowserOrigin(window.location.origin));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

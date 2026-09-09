@@ -25,11 +25,14 @@ BAARA_BETA_INVITES_REQUIRED=true
 NEXT_PUBLIC_BAARA_BETA_MODE=true
 BAARA_BILLING_ENFORCED=false
 BAARA_ADMIN_USER_IDS=<identifiant du compte propriétaire>
+BAARA_BOOTSTRAP_ADMIN_EMAIL=<email du propriétaire, uniquement avant le premier compte>
+BAARA_BOOTSTRAP_ADMIN_USER_ID=<même identifiant que BAARA_ADMIN_USER_IDS>
+BAARA_BOOTSTRAP_INVITE_CODE=<code initial secret>
 BAARA_PUBLIC_ORIGIN=https://<domaine-permanent-baara>
 NEXT_PUBLIC_BAARA_PUBLIC_ORIGIN=https://<domaine-permanent-baara>
 ```
 
-Le compte propriétaire doit être créé avant d'activer l'obligation d'invitation. Son identifiant est ensuite ajouté à `BAARA_ADMIN_USER_IDS`. Ce compte ouvre **Pilotage**, crée une invitation liée à l'e-mail du testeur et lui envoie le code avec le modèle de `BETA_TEST_MESSAGES.md`.
+Sur une base vide, le propriétaire s'inscrit avec l'e-mail et le code d'amorçage configurés. Son identifiant est fixé à l'avance dans `BAARA_ADMIN_USER_IDS`. Le code d'amorçage cesse automatiquement de fonctionner dès que le premier compte existe. Ce compte ouvre ensuite **Pilotage**, crée une invitation liée à l'e-mail du testeur et lui envoie le code avec le modèle de `BETA_TEST_MESSAGES.md`.
 
 ## Domaine permanent des QR
 
