@@ -11,16 +11,16 @@ Recette et durcissement de la version locale multi-utilisateur avant pilote.
 - [x] Données D1 isolées par utilisateur avec migrations Drizzle, synchronisation et file d'attente hors ligne.
 - [x] Interface de connexion responsive et correction du cache CSS local.
 - [x] Recette navigateur validée jusqu’à la clôture : boutique, produit, vente, dépense, crédit et preuve de clôture.
+- [x] Déconnexion, reconnexion et restauration des données validées dans le navigateur.
 - [x] Documentation d’architecture actualisée et contrôle qualité continu ajouté.
 - [x] Lint, typage, 8 tests et build de production validés le 2026-09-09.
 
 ## 🚧 En cours / À faire
-- [ ] Terminer la recette navigateur par la déconnexion, la reconnexion et la vérification des données persistées.
 - [ ] Décider le modèle d'authentification de la future version publique : comptes BAARA ou connexion ChatGPT de l'hébergement actuel.
 - [ ] Ajouter des tests d’intégration automatisés des routes d’authentification.
 
 ## ⏭️ Prochaine action
-Valider la déconnexion puis la reconnexion du compte de recette et confirmer que toutes ses données réapparaissent.
+Choisir l’authentification de production avant le prochain déploiement : comptes BAARA publics ou connexion ChatGPT du Site privé.
 
 ## ⚠️ Risques
 - Les tests des routes d’authentification restent principalement manuels.
