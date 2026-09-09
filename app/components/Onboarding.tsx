@@ -14,11 +14,20 @@ type Props = {
 };
 
 export function Onboarding({ onComplete, identity }: Props) {
+  const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState("");
   const [country, setCountry] = useState("Côte d’Ivoire");
   const [currency, setCurrency] = useState("FCFA");
   const [language, setLanguage] = useState("Français");
   const [activity, setActivity] = useState("Commerce");
+
+  const speakHelp = () => {
+    if (!("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance(step === 1
+      ? "Première étape. Écrivez le nom de votre boutique, puis choisissez votre activité."
+      : "Deuxième étape. Vérifiez le pays, la monnaie et la langue, puis créez votre boutique."));
+  };
 
   return (
     <main className="onboarding-shell">
@@ -26,6 +35,7 @@ export function Onboarding({ onComplete, identity }: Props) {
         className="onboarding-card"
         onSubmit={(e) => {
           e.preventDefault();
+          if (step === 1) { setStep(2); return; }
           onComplete({ name, country, currency, language, activity });
         }}
       >
@@ -36,14 +46,15 @@ export function Onboarding({ onComplete, identity }: Props) {
             <small>Votre activité, bien gérée.</small>
           </div>
         </div>
-        <p className="eyebrow">BIENVENUE {identity?.toUpperCase()}</p>
-        <h1>Configurons votre boutique</h1>
+        <div className="onboarding-progress" aria-label={`Étape ${step} sur 2`}><span style={{ width: `${step * 50}%` }} /></div>
+        <p className="eyebrow">ÉTAPE {step} SUR 2 · BIENVENUE {identity?.toUpperCase()}</p>
+        <h1>{step === 1 ? "Commençons par votre boutique" : "Vérifiez ces informations"}</h1>
         <p>
-          Quelques informations suffisent. Votre espace sera vide et prêt pour
-          vos vraies données.
+          {step === 1 ? "Donnez seulement son nom et son activité. Vous pourrez modifier ces informations plus tard." : "Ces choix nous aident à afficher les bons montants et les bons mots."}
         </p>
+        <button className="voice-help" type="button" onClick={speakHelp}>🔊 Écouter les instructions</button>
 
-        <label>
+        {step === 1 ? <><label>
           Nom de la boutique
           <input
             autoFocus
@@ -53,6 +64,13 @@ export function Onboarding({ onComplete, identity }: Props) {
             placeholder="Ex. Boutique Aminata"
           />
         </label>
+
+        <label>
+          Que faites-vous dans cette boutique ?
+          <select value={activity} onChange={(e) => setActivity(e.target.value)}>
+            <option>Commerce</option><option>Restauration</option><option>Services</option><option>Artisanat</option><option>Agriculture</option><option>Éducation</option>
+          </select>
+        </label></> : <>
 
         <div className="form-row">
           <label>
@@ -89,21 +107,7 @@ export function Onboarding({ onComplete, identity }: Props) {
 
         <div className="form-row">
           <label>
-            Activité
-            <select
-              value={activity}
-              onChange={(e) => setActivity(e.target.value)}
-            >
-              <option>Commerce</option>
-              <option>Restauration</option>
-              <option>Services</option>
-              <option>Artisanat</option>
-              <option>Agriculture</option>
-              <option>Éducation</option>
-            </select>
-          </label>
-          <label>
-            Langue
+            Langue des boutons
             <select
               value={language}
               onChange={(e) => setLanguage(e.target.value)}
@@ -117,10 +121,12 @@ export function Onboarding({ onComplete, identity }: Props) {
             </select>
           </label>
         </div>
+        </>}
 
-        <button className="confirm" type="submit">
-          Créer mon espace sécurisé →
-        </button>
+        <div className="onboarding-actions">
+          {step === 2 && <button className="outline-button" type="button" onClick={() => setStep(1)}>← Retour</button>}
+          <button className="confirm" type="submit">{step === 1 ? "Continuer →" : "Créer ma boutique →"}</button>
+        </div>
         <small className="privacy-note">
           Vos données sont séparées de celles des autres boutiques et liées à
           votre compte Baara.

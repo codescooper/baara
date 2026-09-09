@@ -17,6 +17,7 @@ export function useBaaraState() {
   const [identity, setIdentity] = useState("");
   const [identityKey, setIdentityKey] = useState("");
   const [authProvider, setAuthProvider] = useState<"chatgpt" | "local">("chatgpt");
+  const [isAdmin, setIsAdmin] = useState(false);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Load data on mount
@@ -37,6 +38,7 @@ export function useBaaraState() {
         setIdentity(user.name);
         setIdentityKey(user.email);
         setAuthProvider(user.provider);
+        setIsAdmin(user.isAdmin);
         if (snapshot) {
           setShop(snapshot.shop || null);
           setProducts(snapshot.products || []);
@@ -125,6 +127,7 @@ export function useBaaraState() {
     identity,
     identityKey,
     authProvider,
+    isAdmin,
     updateShop,
     updateProducts,
     updateExpenses,

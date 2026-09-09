@@ -143,6 +143,28 @@ test("GeniusPay checkout and webhook keep secrets server-side", async () => {
   const webhook = await readFile(new URL("../app/api/webhooks/geniuspay/route.ts", import.meta.url), "utf8");
   assert.match(provider, /X-API-Secret/);
   assert.match(provider, /crypto\.subtle\.sign/);
-  assert.match(webhook, /INSERT OR IGNORE INTO payment_webhook_events/);
+  assert.match(webhook, /env\.DB\.batch\(operations\)/);
   assert.match(webhook, /eventType === "payment.success"/);
+  assert.match(webhook, /current_period_end > CURRENT_TIMESTAMP/);
+});
+
+test("public accounts cannot inherit platform or email-based admin privileges", async () => {
+  const auth = await readFile(new URL("../app/chatgpt-auth.ts", import.meta.url), "utf8");
+  const admin = await readFile(new URL("../app/lib/admin.ts", import.meta.url), "utf8");
+  const feedback = await readFile(new URL("../app/api/feedback/route.ts", import.meta.url), "utf8");
+  assert.match(auth, /BAARA_ALLOW_PLATFORM_AUTH !== "true"/);
+  assert.match(admin, /BAARA_ADMIN_USER_IDS/);
+  assert.doesNotMatch(feedback, /codescooper@gmail\.com/);
+  assert.match(feedback, /isAdminUserId\(user\.userId\)/);
+});
+
+test("the first-use experience gives readable, explicit guidance", async () => {
+  const dashboard = await readFile(new URL("../app/components/Dashboard.tsx", import.meta.url), "utf8");
+  const onboarding = await readFile(new URL("../app/components/Onboarding.tsx", import.meta.url), "utf8");
+  const cashier = await readFile(new URL("../app/components/Cashier.tsx", import.meta.url), "utf8");
+  assert.match(dashboard, /ON AVANCE ENSEMBLE/);
+  assert.match(onboarding, /ÉTAPE \{step\} SUR 2/);
+  assert.match(onboarding, /Écouter les instructions/);
+  assert.match(cashier, /1\. Touchez un produit/);
+  assert.match(cashier, /aria-pressed/);
 });

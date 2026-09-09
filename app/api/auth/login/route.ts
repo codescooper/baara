@@ -45,6 +45,7 @@ export async function POST(request: Request) {
   }
 
   await clearAuthFailures(request, email);
+  await env.DB.prepare("DELETE FROM local_sessions WHERE user_id = ? AND expires_at <= ?").bind(user.id, new Date().toISOString()).run();
 
   const session = await createSessionValues();
   await env.DB.prepare(

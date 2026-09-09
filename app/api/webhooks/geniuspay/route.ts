@@ -17,15 +17,28 @@ export async function POST(request: Request) {
   const ownerId = payload.data?.metadata?.owner_id;
   if (!deliveryId) return Response.json({ error: "Livraison sans identifiant" }, { status: 400 });
 
-  const inserted = await env.DB.prepare("INSERT OR IGNORE INTO payment_webhook_events(delivery_id, event_type, provider_reference, received_at) VALUES(?, ?, ?, CURRENT_TIMESTAMP)").bind(deliveryId, eventType, payload.data?.reference || null).run() as { meta?: { changes?: number } };
-  if (!inserted.meta?.changes) return Response.json({ ok: true, duplicate: true });
+  const existing = await env.DB.prepare("SELECT delivery_id FROM payment_webhook_events WHERE delivery_id = ? LIMIT 1").bind(deliveryId).first();
+  if (existing) return Response.json({ ok: true, duplicate: true });
   if (transactionId && ownerId) {
+    const transaction = await env.DB.prepare("SELECT id FROM payment_transactions WHERE id = ? AND owner_id = ? AND amount = 10000 AND currency = 'XOF' LIMIT 1").bind(transactionId, ownerId).first<{ id: string }>();
+    if (!transaction) return Response.json({ error: "Transaction inconnue" }, { status: 400 });
     const status = eventType === "payment.success" ? "completed" : eventType.replace("payment.", "");
-    await env.DB.prepare("UPDATE payment_transactions SET status = ?, provider_reference = COALESCE(provider_reference, ?), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ?").bind(status, payload.data?.reference || null, transactionId, ownerId).run();
+    const operations = [
+      env.DB.prepare("INSERT INTO payment_webhook_events(delivery_id, event_type, provider_reference, received_at) VALUES(?, ?, ?, CURRENT_TIMESTAMP)").bind(deliveryId, eventType, payload.data?.reference || null),
+    ];
     if (eventType === "payment.success") {
-      const end = new Date(); end.setUTCMonth(end.getUTCMonth() + 1);
-      await env.DB.prepare("UPDATE subscriptions SET status = 'active', current_period_end = ?, updated_at = CURRENT_TIMESTAMP WHERE owner_id = ?").bind(end.toISOString(), ownerId).run();
+      operations.push(env.DB.prepare("UPDATE subscriptions SET status = 'active', current_period_end = datetime(CASE WHEN current_period_end > CURRENT_TIMESTAMP THEN current_period_end ELSE CURRENT_TIMESTAMP END, '+1 month'), updated_at = CURRENT_TIMESTAMP WHERE owner_id = ? AND EXISTS (SELECT 1 FROM payment_transactions WHERE id = ? AND owner_id = ? AND status <> 'completed')").bind(ownerId, transactionId, ownerId));
     }
+    operations.push(env.DB.prepare("UPDATE payment_transactions SET status = ?, provider_reference = COALESCE(provider_reference, ?), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ?").bind(status, payload.data?.reference || null, transactionId, ownerId));
+    try {
+      await env.DB.batch(operations);
+    } catch {
+      const duplicate = await env.DB.prepare("SELECT delivery_id FROM payment_webhook_events WHERE delivery_id = ? LIMIT 1").bind(deliveryId).first();
+      if (duplicate) return Response.json({ ok: true, duplicate: true });
+      return Response.json({ error: "Traitement temporairement indisponible" }, { status: 500 });
+    }
+  } else {
+    await env.DB.prepare("INSERT INTO payment_webhook_events(delivery_id, event_type, provider_reference, received_at) VALUES(?, ?, ?, CURRENT_TIMESTAMP)").bind(deliveryId, eventType, payload.data?.reference || null).run();
   }
   return Response.json({ ok: true });
 }

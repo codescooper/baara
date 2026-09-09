@@ -3,6 +3,7 @@ import { getDb } from "../../../db";
 import { userSnapshots } from "../../../db/schema";
 import { eq } from "drizzle-orm";
 import { getChatGPTUser } from "../../chatgpt-auth";
+import { isAdminUserId } from "../../lib/admin";
 
 const MAX_PAYLOAD = 750_000;
 
@@ -22,7 +23,7 @@ export async function GET() {
     if (!row.length)
       return Response.json(
         {
-          user: { email: user.email, name: user.displayName, provider: user.authProvider },
+          user: { email: user.email, name: user.displayName, provider: user.authProvider, isAdmin: isAdminUserId(user.userId) },
           snapshot: null,
         },
         { headers: { "Cache-Control": "private, no-store" } }
@@ -30,7 +31,7 @@ export async function GET() {
 
     return Response.json(
       {
-        user: { email: user.email, name: user.displayName, provider: user.authProvider },
+        user: { email: user.email, name: user.displayName, provider: user.authProvider, isAdmin: isAdminUserId(user.userId) },
         snapshot: JSON.parse(row[0].payload),
         updatedAt: row[0].updatedAt,
       },

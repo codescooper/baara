@@ -1,19 +1,14 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "../../chatgpt-auth";
-
-const OWNER_EMAIL = "codescooper@gmail.com";
+import { isAdminUserId } from "../../lib/admin";
 
 const VALID_STATUSES = new Set(["new", "reviewing", "resolved"]);
-
-function isOwner(email: string): boolean {
-  return email.toLowerCase() === OWNER_EMAIL;
-}
 
 export async function GET() {
   const user = await getChatGPTUser();
   if (!user)
     return Response.json({ error: "Authentification requise" }, { status: 401 });
-  if (!isOwner(user.email))
+  if (!isAdminUserId(user.userId))
     return Response.json({ error: "Accès réservé" }, { status: 403 });
 
   const [feedback, shops, events] = await env.DB.batch([
@@ -75,7 +70,7 @@ export async function PATCH(request: Request) {
   const user = await getChatGPTUser();
   if (!user)
     return Response.json({ error: "Authentification requise" }, { status: 401 });
-  if (!isOwner(user.email))
+  if (!isAdminUserId(user.userId))
     return Response.json({ error: "Accès réservé" }, { status: 403 });
 
   let body: { id?: unknown; status?: unknown };

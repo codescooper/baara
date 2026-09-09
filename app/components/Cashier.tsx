@@ -25,6 +25,7 @@ export function Cashier({ products, cart, total, onAdd, onChange, onCheckout, cu
   return (
     <div className="cashier-layout">
       <section>
+        <div className="page-instructions" role="note"><b>Comment faire une vente ?</b><span>1. Touchez un produit</span><span>2. Choisissez le paiement</span><span>3. Confirmez la vente</span></div>
         <div className="search-row">
           <label>
             <span>⌕</span>
@@ -46,6 +47,7 @@ export function Cashier({ products, cart, total, onAdd, onChange, onCheckout, cu
               className="product-card"
               onClick={() => onAdd(p.id)}
               disabled={!p.stock}
+              aria-label={`${p.name}, ${money(p.price, currency)}, ${p.stock} en stock. Ajouter au panier`}
             >
               <span>{p.emoji}</span>
               <b>{p.name}</b>
@@ -83,9 +85,9 @@ export function Cashier({ products, cart, total, onAdd, onChange, onCheckout, cu
                   <small>{money(p.price, currency)}</small>
                 </div>
                 <div className="stepper">
-                  <button onClick={() => onChange(p.id, cart[p.id] - 1)}>−</button>
+                  <button aria-label={`Retirer une unité de ${p.name}`} onClick={() => onChange(p.id, cart[p.id] - 1)}>−</button>
                   <b>{cart[p.id]}</b>
-                  <button onClick={() => onChange(p.id, cart[p.id] + 1)}>＋</button>
+                  <button aria-label={`Ajouter une unité de ${p.name}`} onClick={() => onChange(p.id, cart[p.id] + 1)}>＋</button>
                 </div>
               </article>
             ))}
@@ -108,6 +110,7 @@ export function Cashier({ products, cart, total, onAdd, onChange, onCheckout, cu
                 key={m}
                 className={method === m ? "active" : ""}
                 onClick={() => setMethod(m)}
+                aria-pressed={method === m}
               >
                 {m === "Espèces" ? "💵" : "📱"} {m === "Espèces" ? "Espèces" : "Mobile"}
               </button>
@@ -118,7 +121,7 @@ export function Cashier({ products, cart, total, onAdd, onChange, onCheckout, cu
             disabled={!total}
             onClick={() => onCheckout(method)}
           >
-            Confirmer la vente <span>→</span>
+            {total ? `Confirmer · ${money(total, currency)}` : "Choisissez un produit"} <span>→</span>
           </button>
         </div>
       </aside>

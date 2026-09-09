@@ -22,22 +22,28 @@ const CALLBACK_PATH = "/callback";
 const LOCAL_SESSION_COOKIE = "baara-session";
 
 export async function getChatGPTUser(): Promise<ChatGPTUser | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(LOCAL_SESSION_COOKIE)?.value;
+  if (token) {
+    const localUser = await getLocalSessionUser(token);
+    if (localUser) {
+      return {
+        userId: localUser.id,
+        displayName: localUser.name,
+        email: localUser.email,
+        fullName: localUser.name,
+        authProvider: "local",
+      };
+    }
+  }
+
+  if (process.env.BAARA_ALLOW_PLATFORM_AUTH !== "true") return null;
+
   const requestHeaders = await headers();
   const userId = requestHeaders.get(USER_ID_HEADER);
   const email = requestHeaders.get(USER_EMAIL_HEADER);
   if (!userId || !email) {
-    const cookieStore = await cookies();
-    const token = cookieStore.get(LOCAL_SESSION_COOKIE)?.value;
-    if (!token) return null;
-    const localUser = await getLocalSessionUser(token);
-    if (!localUser) return null;
-    return {
-      userId: localUser.id,
-      displayName: localUser.name,
-      email: localUser.email,
-      fullName: localUser.name,
-      authProvider: "local",
-    };
+    return null;
   }
 
   const encodedFullName = requestHeaders.get(USER_FULL_NAME_HEADER);

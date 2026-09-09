@@ -51,10 +51,10 @@ const authRateKey = async (request: Request, email: string) => {
   return hashSessionToken(`${normalizeEmail(email)}|${ip}`);
 };
 
-export const isAuthRateLimited = async (request: Request, email: string) => {
+export const isAuthRateLimited = async (request: Request, email: string, limit = 5) => {
   const key = await authRateKey(request, email);
   const row = await env.DB.prepare("SELECT failures, window_started_at FROM auth_rate_limits WHERE key_hash = ? LIMIT 1").bind(key).first<{ failures: number; window_started_at: string }>();
-  return Boolean(row && row.failures >= 5 && Date.now() - new Date(row.window_started_at).getTime() < 15 * 60 * 1000);
+  return Boolean(row && row.failures >= limit && Date.now() - new Date(row.window_started_at).getTime() < 15 * 60 * 1000);
 };
 
 export const recordAuthFailure = async (request: Request, email: string) => {

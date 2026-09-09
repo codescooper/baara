@@ -10,9 +10,10 @@ type Props = {
   online: boolean;
   lowStockCount: number;
   authProvider: "chatgpt" | "local";
+  onOpenStock: () => void;
 };
 
-export function Topbar({ title, identity, syncState, online, lowStockCount, authProvider }: Props) {
+export function Topbar({ title, identity, syncState, online, lowStockCount, authProvider, onOpenStock }: Props) {
   const syncLabel =
     syncState === "syncing"
       ? "Synchronisation…"
@@ -53,8 +54,14 @@ export function Topbar({ title, identity, syncState, online, lowStockCount, auth
             <span aria-hidden="true">↪</span><b>Déconnexion</b>
           </a>
         )}
-        <button className="icon-button" aria-label="Notifications">
-          ♢
+        <button
+          className="icon-button"
+          type="button"
+          onClick={onOpenStock}
+          aria-label={lowStockCount > 0 ? `${lowStockCount} produit(s) bientôt épuisé(s). Voir le stock.` : "Voir le stock"}
+          title={lowStockCount > 0 ? "Produits bientôt épuisés" : "Voir le stock"}
+        >
+          <span aria-hidden="true">▤</span>
           <i>{lowStockCount}</i>
         </button>
       </div>

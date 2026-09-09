@@ -94,6 +94,7 @@ export function Stock({ products, setProducts, currency }: Props) {
               </div>
             </article>
           ))}
+          {!products.length && <div className="journal-empty guided-empty"><span>📦</span><b>Votre stock est vide</b><p>Commencez par ajouter le produit que vous vendez le plus souvent.</p><button className="solid-button" onClick={() => setAdding(true)}>Ajouter mon premier produit</button></div>}
         </div>
       </section>
 
@@ -143,10 +144,9 @@ function ProductModal({
   const [min, setMin] = useState("");
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop">
       <form
-        className="modal"
-        onMouseDown={(e) => e.stopPropagation()}
+        className="modal" role="dialog" aria-modal="true" aria-labelledby="add-product-title"
         onSubmit={(e) => {
           e.preventDefault();
           const stockNum = Number(stock);
@@ -161,11 +161,12 @@ function ProductModal({
           });
         }}
       >
-        <button type="button" className="close" onClick={onClose}>
+        <button type="button" className="close" aria-label="Fermer sans enregistrer" onClick={onClose}>
           ×
         </button>
         <p className="eyebrow">CATALOGUE</p>
-        <h2>Ajouter un produit</h2>
+        <h2 id="add-product-title">Ajouter un produit</h2>
+        <p className="modal-help">Remplissez les champs dans l’ordre. Le prix de vente et la quantité sont obligatoires.</p>
         <div className="form-row">
           <label>
             Icône
@@ -235,10 +236,9 @@ function ProductEditModal({
   const [min, setMin] = useState(String(product.min));
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop">
       <form
-        className="modal"
-        onMouseDown={(e) => e.stopPropagation()}
+        className="modal" role="dialog" aria-modal="true" aria-labelledby="edit-product-title"
         onSubmit={(e) => {
           e.preventDefault();
           onSave({
@@ -253,11 +253,11 @@ function ProductEditModal({
           });
         }}
       >
-        <button type="button" className="close" onClick={onClose}>
+        <button type="button" className="close" aria-label="Fermer sans enregistrer" onClick={onClose}>
           ×
         </button>
         <p className="eyebrow">MODIFIER LE PRODUIT</p>
-        <h2>{product.name}</h2>
+        <h2 id="edit-product-title">Modifier {product.name}</h2>
         <div className="form-row">
           <label>
             Icône

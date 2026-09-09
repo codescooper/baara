@@ -13,11 +13,17 @@ type Props = {
   onView: (v: View) => void;
   onSpeak: () => void;
   currency: string;
+  productCount: number;
 };
 
-export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBasket, low, onView, onSpeak, currency }: Props) {
+export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBasket, low, onView, onSpeak, currency, productCount }: Props) {
+  const nextStep = productCount === 0 ? "stock" : salesCount === 0 ? "caisse" : null;
   return (
     <div className="page-grid">
+      {nextStep && <section className="getting-started" aria-labelledby="getting-started-title">
+        <div><span className="guide-icon">👋</span><div><p className="eyebrow">ON AVANCE ENSEMBLE</p><h2 id="getting-started-title">{nextStep === "stock" ? "1. Ajoutez votre premier produit" : "2. Enregistrez votre première vente"}</h2><p>{nextStep === "stock" ? "Indiquez son nom, son prix et la quantité disponible." : "Touchez les produits vendus, puis confirmez le paiement."}</p></div></div>
+        <button onClick={() => onView(nextStep)}>{nextStep === "stock" ? "Ajouter un produit" : "Faire une vente"} →</button>
+      </section>}
       <section className="hero-card">
         <div>
           <span className="pill">AUJOURD&rsquo;HUI</span>

@@ -6,11 +6,10 @@ type Props = {
   view: View;
   setView: (v: View) => void;
   shop: Shop;
-  identityKey: string;
-  authProvider: "chatgpt" | "local";
+  isAdmin: boolean;
 };
 
-export function Sidebar({ view, setView, shop, identityKey, authProvider }: Props) {
+export function Sidebar({ view, setView, shop, isAdmin }: Props) {
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -25,11 +24,11 @@ export function Sidebar({ view, setView, shop, identityKey, authProvider }: Prop
         <NavButton active={view === "caisse"} icon="▣" label="Caisse" onClick={() => setView("caisse")} />
         <NavButton active={view === "stock"} icon="▤" label="Stock" onClick={() => setView("stock")} />
         <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => setView("depenses")} />
-        <NavButton active={view === "credit"} icon="↺" label="Crédit pilote" onClick={() => setView("credit")} />
+        <NavButton active={view === "credit"} icon="↺" label="Crédits clients" onClick={() => setView("credit")} />
         <NavButton active={view === "journal"} icon="≡" label="Journal" onClick={() => setView("journal")} />
         <NavButton active={view === "outils"} icon="◇" label="Outils" onClick={() => setView("outils")} />
         <NavButton active={view === "aide"} icon="?" label="Aide" onClick={() => setView("aide")} />
-        {identityKey.toLowerCase() === "codescooper@gmail.com" && (
+        {isAdmin && (
           <NavButton active={view === "pilotage"} icon="◎" label="Pilotage" onClick={() => setView("pilotage")} />
         )}
       </nav>
@@ -39,19 +38,6 @@ export function Sidebar({ view, setView, shop, identityKey, authProvider }: Prop
           <b>{shop.name}</b>
           <small>{shop.activity} · {shop.currency}</small>
         </div>
-        {authProvider === "local" ? (
-          <form action="/api/auth/logout" method="post">
-            <button className="session-action" type="submit">Déconnexion</button>
-          </form>
-        ) : (
-          <a
-            className="session-action"
-            href="/signout-with-chatgpt?return_to=%2F"
-            target="_top"
-          >
-            Déconnexion
-          </a>
-        )}
       </div>
     </aside>
   );

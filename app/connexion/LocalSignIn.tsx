@@ -9,6 +9,7 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo }: { sign
   const [mode, setMode] = useState<Mode>(initialMode);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -79,11 +80,13 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo }: { sign
             <input name="email" type="email" autoComplete="email" maxLength={160} required />
           </label>
           <label>Mot de passe
-            <input name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={8} maxLength={128} required />
+            <input name="password" type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={8} maxLength={128} aria-describedby={mode === "register" ? "password-help" : undefined} required />
           </label>
+          <button className="show-password" type="button" onClick={() => setShowPassword(value => !value)}>{showPassword ? "🙈 Cacher le mot de passe" : "👁 Afficher le mot de passe"}</button>
+          {mode === "register" && <small id="password-help" className="field-help">Choisissez au moins 8 caractères. Évitez votre nom et votre numéro de téléphone.</small>}
           {mode === "register" && (
             <label>Confirmer le mot de passe
-              <input name="confirmation" type="password" autoComplete="new-password" minLength={8} maxLength={128} required />
+              <input name="confirmation" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} maxLength={128} required />
             </label>
           )}
           <button className="confirm" type="submit" disabled={pending}>

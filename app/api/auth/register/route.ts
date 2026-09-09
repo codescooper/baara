@@ -3,9 +3,11 @@ import { env } from "cloudflare:workers";
 import {
   createSessionValues,
   hashPassword,
+  isAuthRateLimited,
   isSameOrigin,
   localSessionCookie,
   normalizeEmail,
+  recordAuthFailure,
   randomHex,
 } from "../../../lib/local-auth";
 
@@ -24,6 +26,10 @@ export async function POST(request: Request) {
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
   const password = typeof body.password === "string" ? body.password : "";
+
+  if (await isAuthRateLimited(request, "__registration__", 10)) {
+    return Response.json({ error: "Trop de créations de compte. Réessayez dans 15 minutes." }, { status: 429 });
+  }
 
   if (name.length < 2 || name.length > 80) {
     return Response.json({ error: "Indiquez un nom valide" }, { status: 400 });
@@ -46,6 +52,7 @@ export async function POST(request: Request) {
   }
 
   const userId = crypto.randomUUID();
+  await recordAuthFailure(request, "__registration__");
   const salt = randomHex(16);
   const passwordHash = await hashPassword(password, salt);
   const session = await createSessionValues();

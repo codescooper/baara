@@ -116,20 +116,20 @@ function ExpenseModal({
   const [category, setCategory] = useState("Transport");
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop">
       <form
-        className="modal"
-        onMouseDown={(e) => e.stopPropagation()}
+        className="modal" role="dialog" aria-modal="true" aria-labelledby="add-expense-title"
         onSubmit={(e) => {
           e.preventDefault();
           onSave({ amount: Number(amount), label: label || category, category });
         }}
       >
-        <button type="button" className="close" onClick={onClose}>
+        <button type="button" className="close" aria-label="Fermer sans enregistrer" onClick={onClose}>
           ×
         </button>
         <p className="eyebrow">DÉPENSE</p>
-        <h2>Qu&rsquo;avez-vous payé ?</h2>
+        <h2 id="add-expense-title">Qu&rsquo;avez-vous payé ?</h2>
+        <p className="modal-help">Indiquez le montant dépensé. Le motif vous aidera à vous en souvenir.</p>
         <label>
           Montant ({currency})
           <input
@@ -182,20 +182,19 @@ function ExpenseEditModal({
   const [category, setCategory] = useState(expense.category);
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop">
       <form
-        className="modal"
-        onMouseDown={(e) => e.stopPropagation()}
+        className="modal" role="dialog" aria-modal="true" aria-labelledby="edit-expense-title"
         onSubmit={(e) => {
           e.preventDefault();
           onSave({ ...expense, amount: Number(amount), label, category });
         }}
       >
-        <button type="button" className="close" onClick={onClose}>
+        <button type="button" className="close" aria-label="Fermer sans enregistrer" onClick={onClose}>
           ×
         </button>
         <p className="eyebrow">MODIFIER LA DÉPENSE</p>
-        <h2>{expense.label}</h2>
+        <h2 id="edit-expense-title">Modifier {expense.label}</h2>
         <label>
           Montant ({currency})
           <input

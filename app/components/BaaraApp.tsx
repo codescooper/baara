@@ -148,8 +148,7 @@ export default function BaaraApp() {
           view={view}
           setView={setView}
           shop={state.shop}
-          identityKey={state.identityKey}
-          authProvider={state.authProvider}
+          isAdmin={state.isAdmin}
         />
 
         <section className="workspace">
@@ -160,6 +159,7 @@ export default function BaaraApp() {
             online={state.online}
             lowStockCount={lowStock.length}
             authProvider={state.authProvider}
+            onOpenStock={() => setView("stock")}
           />
 
           {view === "accueil" && (
@@ -173,6 +173,7 @@ export default function BaaraApp() {
               onView={setView}
               onSpeak={handleSpeak}
               currency={state.shop.currency}
+              productCount={state.products.length}
             />
           )}
           {view === "caisse" && (

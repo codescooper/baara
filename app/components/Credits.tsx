@@ -149,20 +149,20 @@ function CreditModal({
   const [reason, setReason] = useState("");
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop">
       <form
-        className="modal"
-        onMouseDown={(e) => e.stopPropagation()}
+        className="modal" role="dialog" aria-modal="true" aria-labelledby="add-credit-title"
         onSubmit={(e) => {
           e.preventDefault();
           onSave({ customer, phone, amount: Number(amount), due, reason });
         }}
       >
-        <button type="button" className="close" onClick={onClose}>
+        <button type="button" className="close" aria-label="Fermer sans enregistrer" onClick={onClose}>
           ×
         </button>
         <p className="eyebrow">NOUVEAU CRÉDIT</p>
-        <h2>Qui vous doit de l&rsquo;argent ?</h2>
+        <h2 id="add-credit-title">Qui vous doit de l&rsquo;argent ?</h2>
+        <p className="modal-help">Notez le client, le montant et la date prévue pour le paiement.</p>
         <label>
           Nom du client
           <input
@@ -196,9 +196,9 @@ function CreditModal({
             Échéance
             <input
               required
+              type="date"
               value={due}
               onChange={(e) => setDue(e.target.value)}
-              placeholder="15 août"
             />
           </label>
         </div>
@@ -237,20 +237,19 @@ function PaymentModal({
   const balance = credit.amount - credit.paid;
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop">
       <form
-        className="modal payment-modal"
-        onMouseDown={(e) => e.stopPropagation()}
+        className="modal payment-modal" role="dialog" aria-modal="true" aria-labelledby="credit-payment-title"
         onSubmit={(e) => {
           e.preventDefault();
           onSave(Number(amount));
         }}
       >
-        <button type="button" className="close" onClick={onClose}>
+        <button type="button" className="close" aria-label="Fermer sans enregistrer" onClick={onClose}>
           ×
         </button>
         <p className="eyebrow">VERSEMENT CLIENT</p>
-        <h2>{credit.customer}</h2>
+        <h2 id="credit-payment-title">Paiement de {credit.customer}</h2>
         <p>
           Solde actuel : <b>{money(balance, currency)}</b>
         </p>
