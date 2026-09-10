@@ -283,3 +283,13 @@ test("completed sales receive a durable public QR receipt", async () => {
   assert.match(receiptModal, /\/recu\/\$\{receipt\.qrToken\}/);
   assert.match(migration, /CREATE TABLE `receipt_qr_catalog`/);
 });
+
+test("admin pilotage remains visible when sync falls back and on mobile", async () => {
+  const sync = await readFile(new URL("../app/api/sync/route.ts", import.meta.url), "utf8");
+  const topbar = await readFile(new URL("../app/components/Topbar.tsx", import.meta.url), "utf8");
+  const app = await readFile(new URL("../app/components/BaaraApp.tsx", import.meta.url), "utf8");
+  const fallback = sync.slice(sync.indexOf("Fallback to raw SQL"), sync.indexOf("export async function PUT"));
+  assert.match(fallback, /isAdmin: isAdminUserId\(user\.userId\)/);
+  assert.match(topbar, /Ouvrir le pilotage et inviter des testeurs/);
+  assert.match(app, /onOpenPilotage=\{\(\) => setView\("pilotage"\)\}/);
+});

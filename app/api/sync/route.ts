@@ -84,7 +84,7 @@ export async function GET() {
       .first<{ payload: string; updated_at: string }>();
     return Response.json(
       {
-        user: { email: user.email, name: user.displayName, provider: user.authProvider },
+        user: { email: user.email, name: user.displayName, provider: user.authProvider, isAdmin: isAdminUserId(user.userId) },
         snapshot: row ? JSON.parse(row.payload) : null,
         updatedAt: row?.updated_at ?? null,
       },

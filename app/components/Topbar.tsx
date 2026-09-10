@@ -11,9 +11,11 @@ type Props = {
   lowStockCount: number;
   authProvider: "chatgpt" | "local";
   onOpenStock: () => void;
+  isAdmin: boolean;
+  onOpenPilotage: () => void;
 };
 
-export function Topbar({ title, identity, syncState, online, lowStockCount, authProvider, onOpenStock }: Props) {
+export function Topbar({ title, identity, syncState, online, lowStockCount, authProvider, onOpenStock, isAdmin, onOpenPilotage }: Props) {
   const syncLabel =
     syncState === "syncing"
       ? "Synchronisation…"
@@ -30,6 +32,7 @@ export function Topbar({ title, identity, syncState, online, lowStockCount, auth
         <h1>{title}</h1>
       </div>
       <div className="top-actions">
+        {isAdmin && <button className="pilotage-shortcut" type="button" onClick={onOpenPilotage} aria-label="Ouvrir le pilotage et inviter des testeurs"><span>◎</span><b>Pilotage</b></button>}
         <a className="billing-link" href="/abonnement">Abonnement</a>
         <div className="identity-chip">
           <b>{identity || "Barafor ID"}</b>

@@ -165,6 +165,8 @@ export default function BaaraApp() {
             lowStockCount={lowStock.length}
             authProvider={state.authProvider}
             onOpenStock={() => setView("stock")}
+            isAdmin={state.isAdmin}
+            onOpenPilotage={() => setView("pilotage")}
           />
 
           {view === "accueil" && (
