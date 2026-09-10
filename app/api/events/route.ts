@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "../../chatgpt-auth";
+import { getShopAccess } from "../../lib/shop-access";
 
 const ALLOWED_EVENTS = new Set([
   "sale",
@@ -29,6 +30,7 @@ export async function GET(request: Request) {
   const user = await getChatGPTUser();
   if (!user)
     return Response.json({ error: "Authentification requise" }, { status: 401 });
+  const access = await getShopAccess(user);
 
   const q = new URL(request.url)
     .searchParams.get("q")
@@ -40,11 +42,11 @@ export async function GET(request: Request) {
     ? env.DB.prepare(
         "SELECT id, event_type, label, amount, reference, metadata, created_at FROM transaction_events WHERE owner_id=? AND (label LIKE ? OR reference LIKE ?) ORDER BY id DESC LIMIT 100"
       )
-        .bind(user.userId, like, like)
+        .bind(access.ownerId, like, like)
     : env.DB.prepare(
         "SELECT id, event_type, label, amount, reference, metadata, created_at FROM transaction_events WHERE owner_id=? ORDER BY id DESC LIMIT 100"
       )
-        .bind(user.userId);
+        .bind(access.ownerId);
 
   const result = await statement.all();
   return Response.json(
@@ -57,6 +59,7 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user)
     return Response.json({ error: "Authentification requise" }, { status: 401 });
+  const access = await getShopAccess(user);
 
   let body: {
     eventType?: unknown;
@@ -81,7 +84,6 @@ export async function POST(request: Request) {
     return Response.json({ error: "Montant invalide" }, { status: 400 });
 
   const reference = `BR-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
-  const metadata = JSON.stringify(body.metadata ?? {});
   const label = String(body.label).trim().slice(0, 160);
   const amount = Math.round(body.amount);
 
@@ -89,13 +91,13 @@ export async function POST(request: Request) {
     "INSERT INTO transaction_events(owner_id, owner_email, event_type, label, amount, reference, metadata, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
   )
     .bind(
-      user.userId,
+      access.ownerId,
       user.email,
       body.eventType,
       label,
       amount,
       reference,
-      metadata.slice(0, 20000)
+      JSON.stringify({ ...(body.metadata && typeof body.metadata === "object" ? body.metadata : {}), performedBy: user.email, role: access.role }).slice(0, 20000)
     )
     .run();
 

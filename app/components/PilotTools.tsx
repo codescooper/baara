@@ -17,6 +17,8 @@ type Props = {
   onCancel: (sale: Receipt) => void;
   onCloseDay: () => void;
   currency: string;
+  canBackupRestore: boolean;
+  canCancelSales: boolean;
 };
 
 export function PilotTools({
@@ -31,6 +33,8 @@ export function PilotTools({
   onCancel,
   onCloseDay,
   currency,
+  canBackupRestore,
+  canCancelSales,
 }: Props) {
   const [error, setError] = useState("");
   const activeSales = dailySales.filter((sale) => !sale.cancelled);
@@ -101,7 +105,7 @@ export function PilotTools({
         </small>
       </section>
 
-      <section className="panel backup-card">
+      {canBackupRestore && <section className="panel backup-card">
         <p className="eyebrow">PROTECTION DES DONNÉES</p>
         <h2>Sauvegarde complète</h2>
         <p>
@@ -120,7 +124,7 @@ export function PilotTools({
           />
         </label>
         {error && <p className="restore-error">{error}</p>}
-      </section>
+      </section>}
 
       <section className="panel sales-history">
         <div className="section-title">
@@ -143,9 +147,9 @@ export function PilotTools({
             <strong>{money(sale.total, currency)}</strong>
             {sale.cancelled ? (
               <span>Annulée</span>
-            ) : (
+            ) : canCancelSales ? (
               <button onClick={() => onCancel(sale)}>Annuler</button>
-            )}
+            ) : <span>Validée</span>}
           </article>
         ))}
         {!sales.length && (

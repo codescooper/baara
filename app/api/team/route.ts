@@ -1,0 +1,71 @@
+import { env } from "cloudflare:workers";
+import { getChatGPTUser } from "../../chatgpt-auth";
+import { hashPassword, isSameOrigin, normalizeEmail, randomHex } from "../../lib/local-auth";
+import { getShopAccess } from "../../lib/shop-access";
+import type { ShopRole } from "../../types";
+
+const STAFF_ROLES = new Set<ShopRole>(["manager", "cashier", "stock"]);
+
+async function requireOwner() {
+  const user = await getChatGPTUser();
+  if (!user) return { error: Response.json({ error: "Authentification requise" }, { status: 401 }) };
+  const access = await getShopAccess(user);
+  if (!access.permissions.manageTeam) return { error: Response.json({ error: "Seul le propriétaire peut gérer l’équipe." }, { status: 403 }) };
+  return { user, access };
+}
+
+export async function GET() {
+  const context = await requireOwner();
+  if ("error" in context) return context.error;
+  const result = await env.DB.prepare(
+    "SELECT m.id, m.role, m.status, m.created_at, u.name, u.email FROM shop_members m JOIN local_users u ON u.id = m.user_id WHERE m.shop_owner_id = ? ORDER BY m.created_at DESC",
+  ).bind(context.access.ownerId).all();
+  return Response.json({ members: result.results }, { headers: { "Cache-Control": "private, no-store" } });
+}
+
+export async function POST(request: Request) {
+  const context = await requireOwner();
+  if ("error" in context) return context.error;
+  if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée" }, { status: 403 });
+
+  let body: { name?: unknown; email?: unknown; password?: unknown; role?: unknown };
+  try { body = await request.json(); } catch { return Response.json({ error: "Données invalides" }, { status: 400 }); }
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
+  const password = typeof body.password === "string" ? body.password : "";
+  const role = typeof body.role === "string" ? body.role as ShopRole : "cashier";
+  if (name.length < 2 || name.length > 80) return Response.json({ error: "Indiquez le nom de la personne." }, { status: 400 });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160) return Response.json({ error: "Adresse e-mail invalide." }, { status: 400 });
+  if (password.length < 8 || password.length > 128) return Response.json({ error: "Le mot de passe temporaire doit contenir au moins 8 caractères." }, { status: 400 });
+  if (!STAFF_ROLES.has(role)) return Response.json({ error: "Profil invalide." }, { status: 400 });
+
+  const existing = await env.DB.prepare("SELECT id FROM local_users WHERE email = ? LIMIT 1").bind(email).first();
+  if (existing) return Response.json({ error: "Cet e-mail possède déjà un compte BARAFOR." }, { status: 409 });
+
+  const userId = crypto.randomUUID();
+  const memberId = crypto.randomUUID();
+  const salt = randomHex(16);
+  const passwordHash = await hashPassword(password, salt);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO local_users(id, name, email, password_hash, password_salt, created_at) VALUES(?, ?, ?, ?, ?, CURRENT_TIMESTAMP)").bind(userId, name, email, passwordHash, salt),
+    env.DB.prepare("INSERT INTO shop_members(id, shop_owner_id, user_id, role, status, created_by, created_at, updated_at) VALUES(?, ?, ?, ?, 'active', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(memberId, context.access.ownerId, userId, role, context.user.userId),
+  ]);
+  return Response.json({ ok: true, member: { id: memberId, name, email, role, status: "active" } }, { status: 201 });
+}
+
+export async function PATCH(request: Request) {
+  const context = await requireOwner();
+  if ("error" in context) return context.error;
+  if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée" }, { status: 403 });
+  let body: { id?: unknown; role?: unknown; status?: unknown };
+  try { body = await request.json(); } catch { return Response.json({ error: "Données invalides" }, { status: 400 }); }
+  const id = typeof body.id === "string" ? body.id : "";
+  const role = typeof body.role === "string" ? body.role as ShopRole : null;
+  const status = body.status === "active" || body.status === "suspended" ? body.status : null;
+  if (!id || (role && !STAFF_ROLES.has(role)) || (!role && !status)) return Response.json({ error: "Modification invalide." }, { status: 400 });
+  const row = await env.DB.prepare("SELECT user_id FROM shop_members WHERE id = ? AND shop_owner_id = ? LIMIT 1").bind(id, context.access.ownerId).first<{ user_id: string }>();
+  if (!row) return Response.json({ error: "Membre introuvable." }, { status: 404 });
+  await env.DB.prepare("UPDATE shop_members SET role = COALESCE(?, role), status = COALESCE(?, status), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND shop_owner_id = ?").bind(role, status, id, context.access.ownerId).run();
+  if (status === "suspended") await env.DB.prepare("DELETE FROM local_sessions WHERE user_id = ?").bind(row.user_id).run();
+  return Response.json({ ok: true });
+}

@@ -2,23 +2,26 @@ import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "../../../chatgpt-auth";
 import { createGeniusPayCheckout, geniusPayConfigured } from "../../../lib/geniuspay";
 import { isSameOrigin } from "../../../lib/local-auth";
+import { getShopAccess } from "../../../lib/shop-access";
 
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
+  const access = await getShopAccess(user);
+  if (!access.permissions.manageSubscription) return Response.json({ error: "Seul le propriétaire peut gérer l’abonnement." }, { status: 403 });
   if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée" }, { status: 403 });
   if (!geniusPayConfigured()) return Response.json({ error: "GeniusPay n’est pas encore configuré.", code: "not_configured" }, { status: 503 });
 
   const transactionId = crypto.randomUUID();
-  await env.DB.prepare("INSERT OR IGNORE INTO subscriptions(owner_id, plan, status, monthly_amount, currency, provider, updated_at) VALUES(?, 'boutique', 'pending', 10000, 'XOF', 'geniuspay', CURRENT_TIMESTAMP)").bind(user.userId).run();
-  await env.DB.prepare("INSERT INTO payment_transactions(id, owner_id, provider, purpose, amount, currency, status, created_at, updated_at) VALUES(?, ?, 'geniuspay', 'subscription', 10000, 'XOF', 'pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(transactionId, user.userId).run();
+  await env.DB.prepare("INSERT OR IGNORE INTO subscriptions(owner_id, plan, status, monthly_amount, currency, provider, updated_at) VALUES(?, 'boutique', 'pending', 10000, 'XOF', 'geniuspay', CURRENT_TIMESTAMP)").bind(access.ownerId).run();
+  await env.DB.prepare("INSERT INTO payment_transactions(id, owner_id, provider, purpose, amount, currency, status, created_at, updated_at) VALUES(?, ?, 'geniuspay', 'subscription', 10000, 'XOF', 'pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(transactionId, access.ownerId).run();
 
   try {
-    const checkout = await createGeniusPayCheckout({ transactionId, ownerId: user.userId, customerName: user.displayName, customerEmail: user.email, origin: new URL(request.url).origin });
-    await env.DB.prepare("UPDATE payment_transactions SET provider_reference = ?, checkout_url = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ?").bind(checkout.reference, checkout.checkoutUrl, checkout.status, transactionId, user.userId).run();
+    const checkout = await createGeniusPayCheckout({ transactionId, ownerId: access.ownerId, customerName: user.displayName, customerEmail: access.ownerEmail, origin: new URL(request.url).origin });
+    await env.DB.prepare("UPDATE payment_transactions SET provider_reference = ?, checkout_url = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ?").bind(checkout.reference, checkout.checkoutUrl, checkout.status, transactionId, access.ownerId).run();
     return Response.json({ checkoutUrl: checkout.checkoutUrl });
   } catch {
-    await env.DB.prepare("UPDATE payment_transactions SET status = 'failed', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ?").bind(transactionId, user.userId).run();
+    await env.DB.prepare("UPDATE payment_transactions SET status = 'failed', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ?").bind(transactionId, access.ownerId).run();
     return Response.json({ error: "Impossible de démarrer le paiement. Réessayez dans un instant." }, { status: 502 });
   }
 }

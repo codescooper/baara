@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { isSameOrigin } from "../../lib/local-auth";
+import { getShopAccess } from "../../lib/shop-access";
 
 const MAX_IMAGE_BYTES = 2_500_000;
 const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -8,6 +9,8 @@ const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Connectez-vous pour ajouter une photo." }, { status: 401 });
+  const access = await getShopAccess(user);
+  if (!access.permissions.manageStock) return Response.json({ error: "Ce profil ne peut pas modifier le stock." }, { status: 403 });
   if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée." }, { status: 403 });
 
   let form: FormData;
@@ -25,7 +28,7 @@ export async function POST(request: Request) {
   }
 
   const id = crypto.randomUUID();
-  const key = `product-images/${user.userId}/${id}`;
+  const key = `product-images/${access.ownerId}/${id}`;
   await env.BUCKET.put(key, photo.stream(), { httpMetadata: { contentType: photo.type } });
   return Response.json({ imageUrl: `/api/product-images/${id}` }, { status: 201 });
 }

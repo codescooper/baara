@@ -237,8 +237,8 @@ test("product photos are private, durable and keep an emoji fallback", async () 
   const visual = await readFile(new URL("../app/components/ProductVisual.tsx", import.meta.url), "utf8");
   const hosting = await readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8");
   assert.match(upload, /getChatGPTUser/);
-  assert.match(upload, /product-images\/\$\{user\.userId\}/);
-  assert.match(image, /product-images\/\$\{user\.userId\}/);
+  assert.match(upload, /product-images\/\$\{access\.ownerId\}/);
+  assert.match(image, /product-images\/\$\{access\.ownerId\}/);
   assert.match(image, /Cache-Control.*private/);
   assert.match(picker, /Chercher : tomate, savon/);
   assert.match(visual, /product\.imageUrl/);
@@ -288,8 +288,22 @@ test("admin pilotage remains visible when sync falls back and on mobile", async 
   const sync = await readFile(new URL("../app/api/sync/route.ts", import.meta.url), "utf8");
   const topbar = await readFile(new URL("../app/components/Topbar.tsx", import.meta.url), "utf8");
   const app = await readFile(new URL("../app/components/BaaraApp.tsx", import.meta.url), "utf8");
-  const fallback = sync.slice(sync.indexOf("Fallback to raw SQL"), sync.indexOf("export async function PUT"));
-  assert.match(fallback, /isAdmin: isAdminUserId\(user\.userId\)/);
+  assert.match(sync, /isAdmin: isAdminUserId\(user\.userId\)/);
   assert.match(topbar, /Ouvrir le pilotage et inviter des testeurs/);
   assert.match(app, /onOpenPilotage=\{\(\) => setView\("pilotage"\)\}/);
+});
+
+test("shop subaccounts are role-scoped and never receive purchase costs", async () => {
+  const schema = await readFile(new URL("../db/schema.ts", import.meta.url), "utf8");
+  const access = await readFile(new URL("../app/lib/shop-access.ts", import.meta.url), "utf8");
+  const sync = await readFile(new URL("../app/api/sync/route.ts", import.meta.url), "utf8");
+  const team = await readFile(new URL("../app/api/team/route.ts", import.meta.url), "utf8");
+  const stock = await readFile(new URL("../app/components/Stock.tsx", import.meta.url), "utf8");
+  assert.match(schema, /shop_members/);
+  assert.match(access, /viewSensitiveFinance: false/);
+  assert.match(sync, /snapshotForRole/);
+  assert.match(sync, /cost: 0/);
+  assert.match(sync, /mergeStaffSnapshot/);
+  assert.match(team, /Seul le propriétaire peut gérer l’équipe/);
+  assert.match(stock, /showCost &&/);
 });

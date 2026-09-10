@@ -1,4 +1,21 @@
-export type View = "accueil" | "caisse" | "stock" | "qr" | "partage" | "depenses" | "credit" | "journal" | "outils" | "aide" | "pilotage" | "ecosysteme" | "langues";
+export type View = "accueil" | "caisse" | "stock" | "qr" | "partage" | "depenses" | "credit" | "journal" | "outils" | "equipe" | "aide" | "pilotage" | "ecosysteme" | "langues";
+
+export type ShopRole = "owner" | "manager" | "cashier" | "stock";
+
+export type ShopPermissions = {
+  viewSensitiveFinance: boolean;
+  viewDailyBalance: boolean;
+  manageTeam: boolean;
+  sell: boolean;
+  manageStock: boolean;
+  manageExpenses: boolean;
+  manageCredits: boolean;
+  closeDay: boolean;
+  cancelSales: boolean;
+  manageShare: boolean;
+  manageSubscription: boolean;
+  backupRestore: boolean;
+};
 
 export type Product = {
   id: number;

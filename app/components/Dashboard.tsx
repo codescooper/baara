@@ -1,6 +1,6 @@
 "use client";
 
-import { View, Product } from "../types";
+import { View, Product, ShopPermissions } from "../types";
 import { money } from "../lib/utils";
 import { ProductVisual } from "./ProductVisual";
 
@@ -15,17 +15,19 @@ type Props = {
   onSpeak: () => void;
   currency: string;
   productCount: number;
+  showSensitiveFinance: boolean;
+  permissions: ShopPermissions;
 };
 
-export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBasket, low, onView, onSpeak, currency, productCount }: Props) {
-  const nextStep = productCount === 0 ? "stock" : salesCount === 0 ? "caisse" : null;
+export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBasket, low, onView, onSpeak, currency, productCount, showSensitiveFinance, permissions }: Props) {
+  const nextStep = productCount === 0 && permissions.manageStock ? "stock" : salesCount === 0 && permissions.sell ? "caisse" : null;
   return (
     <div className="page-grid">
       {nextStep && <section className="getting-started" aria-labelledby="getting-started-title">
         <div><span className="guide-icon">👋</span><div><p className="eyebrow">ON AVANCE ENSEMBLE</p><h2 id="getting-started-title">{nextStep === "stock" ? "1. Ajoutez votre premier produit" : "2. Enregistrez votre première vente"}</h2><p>{nextStep === "stock" ? "Indiquez son nom, son prix et la quantité disponible." : "Touchez les produits vendus, puis confirmez le paiement."}</p></div></div>
         <button onClick={() => onView(nextStep)}>{nextStep === "stock" ? "Ajouter un produit" : "Faire une vente"} →</button>
       </section>}
-      <section className="hero-card">
+      {permissions.viewDailyBalance ? <section className="hero-card">
         <div>
           <span className="pill">AUJOURD&rsquo;HUI</span>
           <p>Chiffre d&rsquo;affaires</p>
@@ -35,36 +37,36 @@ export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBa
           <span>◖))</span>
           <div>
             <b>Écouter mon résumé</b>
-            <small>Ventes, dépenses et bénéfice</small>
+            <small>{showSensitiveFinance ? "Ventes, dépenses et bénéfice" : "Ventes et mouvements de caisse"}</small>
           </div>
         </button>
-      </section>
+      </section> : <section className="hero-card stock-role-hero"><div><span className="pill">VOTRE MISSION</span><p>Produits suivis dans la boutique</p><strong>{productCount}</strong></div><button className="listen" onClick={() => onView("stock")}><span>▤</span><div><b>Ouvrir le stock</b><small>Vérifier les quantités et les alertes</small></div></button></section>}
 
       <section className="quick-actions">
-        <button className="primary-action" onClick={() => onView("caisse")}>
+        {permissions.sell && <button className="primary-action" onClick={() => onView("caisse")}>
           <span>⌗</span>
           <div>
             <b>Faire une vente</b>
             <small>Rechercher ou choisir un produit</small>
           </div>
           <em>→</em>
-        </button>
-        <button onClick={() => onView("stock")}>
+        </button>}
+        {permissions.manageStock && <button onClick={() => onView("stock")}>
           <span>＋</span>
           <div>
             <b>Ajouter un produit</b>
             <small>Nom, prix et quantité</small>
           </div>
           <em>→</em>
-        </button>
-        <button onClick={() => onView("depenses")}>
+        </button>}
+        {permissions.manageExpenses && <button onClick={() => onView("depenses")}>
           <span>↗</span>
           <div>
             <b>Noter une dépense</b>
             <small>Montant et catégorie</small>
           </div>
           <em>→</em>
-        </button>
+        </button>}
       </section>
 
       {process.env.NEXT_PUBLIC_BAARA_BETA_MODE !== "false" && <section className="beta-companion">
@@ -72,14 +74,14 @@ export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBa
         <button type="button" onClick={() => onView("aide")}>Faire un retour →</button>
       </section>}
 
-      <section className="stats-row">
-        <article>
+      {permissions.viewDailyBalance && <section className="stats-row">
+        {showSensitiveFinance && <article>
           <span className="stat-icon mint">↗</span>
           <div>
             <small>Bénéfice estimé</small>
             <strong>{money(profit, currency)}</strong>
           </div>
-        </article>
+        </article>}
         <article>
           <span className="stat-icon cream">↙</span>
           <div>
@@ -97,7 +99,7 @@ export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBa
             </p>
           </div>
         </article>
-      </section>
+      </section>}
 
       <section className="panel stock-alerts">
         <div className="section-title">

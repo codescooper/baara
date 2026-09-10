@@ -1,4 +1,4 @@
-import type { Shop, Product, Expense, Receipt, Credit } from "../types";
+import type { Shop, Product, Expense, Receipt, Credit, ShopPermissions, ShopRole } from "../types";
 import { readApiJson } from "./http";
 
 export type AppState = {
@@ -30,29 +30,35 @@ export const saveLocal = (key: string, state: AppState): void => {
 };
 
 export const fetchSnapshot = async (): Promise<{
-  user: { email: string; name: string; provider: "chatgpt" | "local"; isAdmin: boolean };
+  user: { email: string; name: string; provider: "chatgpt" | "local"; isAdmin: boolean; role: ShopRole; permissions: ShopPermissions };
   snapshot: AppState | null;
+  updatedAt: string | null;
 }> => {
   const response = await fetch("/api/sync");
-  const cloud = await readApiJson<{ user?: { email?: string; name?: string; provider?: string; isAdmin?: boolean }; snapshot?: AppState | null }>(response, "Impossible de récupérer vos données. Vérifiez votre connexion.");
+  const cloud = await readApiJson<{ user?: { email?: string; name?: string; provider?: string; isAdmin?: boolean; role?: ShopRole; permissions?: ShopPermissions }; snapshot?: AppState | null }>(response, "Impossible de récupérer vos données. Vérifiez votre connexion.");
+  const ownerPermissions: ShopPermissions = { viewSensitiveFinance: true, viewDailyBalance: true, manageTeam: true, sell: true, manageStock: true, manageExpenses: true, manageCredits: true, closeDay: true, cancelSales: true, manageShare: true, manageSubscription: true, backupRestore: true };
   return {
     user: {
       email: cloud.user?.email || "compte",
       name: cloud.user?.name || cloud.user?.email || "Compte Barafor",
       provider: cloud.user?.provider === "local" ? "local" : "chatgpt",
       isAdmin: cloud.user?.isAdmin === true,
+      role: cloud.user?.role || "owner",
+      permissions: cloud.user?.permissions || ownerPermissions,
     },
     snapshot: cloud.snapshot || null,
+    updatedAt: typeof (cloud as { updatedAt?: unknown }).updatedAt === "string" ? (cloud as { updatedAt: string }).updatedAt : null,
   };
 };
 
-export const pushSnapshot = async (state: AppState): Promise<void> => {
+export const pushSnapshot = async (state: AppState, expectedVersion: string | null): Promise<string> => {
   const response = await fetch("/api/sync", {
     method: "PUT",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(expectedVersion ? { "x-barafor-version": expectedVersion } : {}) },
     body: JSON.stringify(state),
   });
-  await readApiJson<{ ok?: boolean }>(response, "La sauvegarde en ligne a échoué. Vos données restent sur cet appareil.");
+  const data = await readApiJson<{ ok?: boolean; updatedAt?: string }>(response, "La sauvegarde en ligne a échoué. Vos données restent sur cet appareil.");
+  return data.updatedAt || expectedVersion || "";
 };
 
 export const publishReceipt = async (receipt: Receipt, shop: Shop): Promise<void> => {

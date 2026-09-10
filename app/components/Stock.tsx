@@ -12,9 +12,10 @@ type Props = {
   setProducts: React.Dispatch<React.SetStateAction<Product[]>>;
   currency: string;
   onOpenQr: () => void;
+  showCost: boolean;
 };
 
-export function Stock({ products, setProducts, currency, onOpenQr }: Props) {
+export function Stock({ products, setProducts, currency, onOpenQr, showCost }: Props) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
 
@@ -64,7 +65,7 @@ export function Stock({ products, setProducts, currency, onOpenQr }: Props) {
                 <b>{p.name}</b>
                 <small>
                   {money(p.price, currency)} / {p.unit}
-                  {p.cost > 0 && ` · Coût: ${money(p.cost, currency)}`}
+                  {showCost && p.cost > 0 && ` · Coût: ${money(p.cost, currency)}`}
                 </small>
               </div>
               <span className={p.stock <= p.min ? "warning badge" : "success badge"}>
@@ -109,6 +110,7 @@ export function Stock({ products, setProducts, currency, onOpenQr }: Props) {
         <ProductModal
           onClose={() => setAdding(false)}
           currency={currency}
+          showCost={showCost}
           onSave={(p) => {
             setProducts((list) => [...list, { ...p, id: Date.now(), qrId: crypto.randomUUID() }]);
             setAdding(false);
@@ -120,6 +122,7 @@ export function Stock({ products, setProducts, currency, onOpenQr }: Props) {
         <ProductEditModal
           product={editing}
           currency={currency}
+          showCost={showCost}
           onClose={() => setEditing(null)}
           onSave={(updated) => {
             if (editing.imageUrl && editing.imageUrl !== updated.imageUrl) void deleteProductImage(editing.imageUrl);
@@ -138,10 +141,12 @@ function ProductModal({
   onClose,
   onSave,
   currency,
+  showCost,
 }: {
   onClose: () => void;
   onSave: (p: Omit<Product, "id">) => void;
   currency: string;
+  showCost: boolean;
 }) {
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
@@ -187,10 +192,10 @@ function ProductModal({
             Prix de vente ({currency})
             <input required type="number" min="1" value={price} onChange={(e) => setPrice(e.target.value)} />
           </label>
-          <label>
+          {showCost && <label>
             Prix d&rsquo;achat ({currency})
             <input type="number" min="0" value={cost} onChange={(e) => setCost(e.target.value)} />
-          </label>
+          </label>}
         </div>
         <div className="form-row">
           <label>
@@ -227,11 +232,13 @@ function ProductEditModal({
   onClose,
   onSave,
   currency,
+  showCost,
 }: {
   product: Product;
   onClose: () => void;
   onSave: (p: Product) => void;
   currency: string;
+  showCost: boolean;
 }) {
   const [name, setName] = useState(product.name);
   const [price, setPrice] = useState(String(product.price));
@@ -285,10 +292,10 @@ function ProductEditModal({
             Prix de vente ({currency})
             <input required type="number" min="1" value={price} onChange={(e) => setPrice(e.target.value)} />
           </label>
-          <label>
+          {showCost && <label>
             Prix d&rsquo;achat ({currency})
             <input type="number" min="0" value={cost} onChange={(e) => setCost(e.target.value)} />
-          </label>
+          </label>}
         </div>
         <div className="form-row">
           <label>

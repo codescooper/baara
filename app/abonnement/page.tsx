@@ -3,6 +3,7 @@ import Link from "next/link";
 import { requireChatGPTUser } from "../chatgpt-auth";
 import { geniusPayConfigured } from "../lib/geniuspay";
 import ActivateButton from "./ActivateButton";
+import { getShopAccess } from "../lib/shop-access";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +11,9 @@ type Subscription = { status: string; current_period_end: string | null; monthly
 
 export default async function AbonnementPage({ searchParams }: { searchParams: Promise<{ paiement?: string }> }) {
   const user = await requireChatGPTUser("/abonnement");
-  const subscription = await env.DB.prepare("SELECT status, current_period_end, monthly_amount, currency FROM subscriptions WHERE owner_id = ? LIMIT 1").bind(user.userId).first<Subscription>();
+  const access = await getShopAccess(user);
+  if (!access.permissions.manageSubscription) return <main className="billing-shell"><section className="billing-layout"><div className="billing-copy"><p className="landing-kicker">ACCÈS RÉSERVÉ</p><h1>L’abonnement est géré par le propriétaire.</h1><p>Vous pouvez continuer à travailler dans la boutique avec votre profil actuel.</p><Link className="landing-primary" href="/boutique">Retour à la boutique</Link></div></section></main>;
+  const subscription = await env.DB.prepare("SELECT status, current_period_end, monthly_amount, currency FROM subscriptions WHERE owner_id = ? LIMIT 1").bind(access.ownerId).first<Subscription>();
   const params = await searchParams;
   const active = subscription?.status === "active" && (!subscription.current_period_end || new Date(subscription.current_period_end) > new Date());
   const expires = subscription?.current_period_end ? new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(new Date(subscription.current_period_end)) : null;

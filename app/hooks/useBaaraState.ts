@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Shop, Product, Expense, Receipt, Credit, SyncState } from "../types";
+import type { Shop, Product, Expense, Receipt, Credit, SyncState, ShopPermissions, ShopRole } from "../types";
 import { loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue } from "../lib/sync";
 import type { AppState } from "../lib/sync";
 
@@ -24,7 +24,10 @@ export function useBaaraState() {
   const [identityKey, setIdentityKey] = useState("");
   const [authProvider, setAuthProvider] = useState<"chatgpt" | "local">("chatgpt");
   const [isAdmin, setIsAdmin] = useState(false);
+  const [role, setRole] = useState<ShopRole>("owner");
+  const [permissions, setPermissions] = useState<ShopPermissions>({ viewSensitiveFinance: true, viewDailyBalance: true, manageTeam: true, sell: true, manageStock: true, manageExpenses: true, manageCredits: true, closeDay: true, cancelSales: true, manageShare: true, manageSubscription: true, backupRestore: true });
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cloudVersionRef = useRef<string | null>(null);
 
   // Load data on mount
   useEffect(() => {
@@ -40,11 +43,14 @@ export function useBaaraState() {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
 
     fetchSnapshot()
-      .then(({ user, snapshot }) => {
+      .then(({ user, snapshot, updatedAt }) => {
+        cloudVersionRef.current = updatedAt;
         setIdentity(user.name);
         setIdentityKey(user.email);
         setAuthProvider(user.provider);
         setIsAdmin(user.isAdmin);
+        setRole(user.role);
+        setPermissions(user.permissions);
         if (snapshot) {
           setShop(snapshot.shop || null);
           setProducts(withPersistentQrIds(snapshot.products || []));
@@ -91,8 +97,8 @@ export function useBaaraState() {
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(() => {
       setSyncState("syncing");
-      pushSnapshot({ shop, products, expenses, sales, credits })
-        .then(() => setSyncState("synced"))
+      pushSnapshot({ shop, products, expenses, sales, credits }, cloudVersionRef.current)
+        .then((updatedAt) => { cloudVersionRef.current = updatedAt || cloudVersionRef.current; setSyncState("synced"); })
         .catch(() => setSyncState("error"));
     }, 700);
 
@@ -136,6 +142,8 @@ export function useBaaraState() {
     identityKey,
     authProvider,
     isAdmin,
+    role,
+    permissions,
     updateShop,
     updateProducts,
     updateExpenses,

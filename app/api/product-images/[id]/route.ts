@@ -1,15 +1,17 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "../../../chatgpt-auth";
 import { isSameOrigin } from "../../../lib/local-auth";
+import { getShopAccess } from "../../../lib/shop-access";
 
 const validId = (id: string) => /^[0-9a-f-]{36}$/i.test(id);
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getChatGPTUser();
   if (!user) return new Response(null, { status: 401 });
+  const access = await getShopAccess(user);
   const { id } = await params;
   if (!validId(id)) return new Response(null, { status: 404 });
-  const object = await env.BUCKET.get(`product-images/${user.userId}/${id}`);
+  const object = await env.BUCKET.get(`product-images/${access.ownerId}/${id}`);
   if (!object) return new Response(null, { status: 404 });
   return new Response(object.body, {
     headers: {
@@ -24,9 +26,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
+  const access = await getShopAccess(user);
+  if (!access.permissions.manageStock) return Response.json({ error: "Accès refusé" }, { status: 403 });
   if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée." }, { status: 403 });
   const { id } = await params;
   if (!validId(id)) return Response.json({ error: "Photo introuvable" }, { status: 404 });
-  await env.BUCKET.delete(`product-images/${user.userId}/${id}`);
+  await env.BUCKET.delete(`product-images/${access.ownerId}/${id}`);
   return Response.json({ ok: true });
 }

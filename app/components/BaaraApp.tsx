@@ -28,6 +28,7 @@ import { Toast } from "./Toast";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { QrLabels } from "./QrLabels";
 import { ShareCenter } from "./ShareCenter";
+import { TeamManagement } from "./TeamManagement";
 
 export default function BaaraApp() {
   const [view, setView] = useState<View>("accueil");
@@ -53,6 +54,7 @@ export default function BaaraApp() {
     credit: "Crédits clients",
     journal: "Journal des preuves",
     outils: "Clôture et sauvegarde",
+    equipe: "Mon équipe",
     aide: "Aide et confiance",
     pilotage: "Pilotage du lancement",
     ecosysteme: "Tout l'écosystème Barafor",
@@ -120,7 +122,7 @@ export default function BaaraApp() {
   };
 
   const handleSpeak = () => {
-    speakSummaryFn(salesTotal, expensesTotal, profit, state.shop?.currency);
+    speakSummaryFn(salesTotal, expensesTotal, state.permissions.viewSensitiveFinance ? profit : salesTotal - expensesTotal, state.shop?.currency);
     showToast("Résumé vocal lancé");
   };
 
@@ -154,6 +156,7 @@ export default function BaaraApp() {
           setView={setView}
           shop={state.shop}
           isAdmin={state.isAdmin}
+          permissions={state.permissions}
         />
 
         <section className="workspace">
@@ -167,6 +170,8 @@ export default function BaaraApp() {
             onOpenStock={() => setView("stock")}
             isAdmin={state.isAdmin}
             onOpenPilotage={() => setView("pilotage")}
+            role={state.role}
+            canManageSubscription={state.permissions.manageSubscription}
           />
 
           {view === "accueil" && (
@@ -181,9 +186,11 @@ export default function BaaraApp() {
               onSpeak={handleSpeak}
               currency={state.shop.currency}
               productCount={state.products.length}
+              showSensitiveFinance={state.permissions.viewSensitiveFinance}
+              permissions={state.permissions}
             />
           )}
-          {view === "caisse" && (
+          {view === "caisse" && state.permissions.sell && (
             <Cashier
               products={state.products}
               cart={cart.cart}
@@ -198,12 +205,12 @@ export default function BaaraApp() {
               currency={state.shop.currency}
             />
           )}
-          {view === "stock" && (
-            <Stock products={state.products} setProducts={state.updateProducts} currency={state.shop.currency} onOpenQr={() => setView("qr")} />
+          {view === "stock" && state.permissions.manageStock && (
+            <Stock products={state.products} setProducts={state.updateProducts} currency={state.shop.currency} onOpenQr={() => setView("qr")} showCost={state.permissions.viewSensitiveFinance} />
           )}
           {view === "qr" && <QrLabels products={state.products} shop={state.shop} />}
-          {view === "partage" && <ShareCenter />}
-          {view === "depenses" && (
+          {view === "partage" && state.permissions.manageShare && <ShareCenter />}
+          {view === "depenses" && state.permissions.manageExpenses && (
             <Expenses
               items={todayExpenses}
               setItems={state.updateExpenses}
@@ -212,7 +219,7 @@ export default function BaaraApp() {
               currency={state.shop.currency}
             />
           )}
-          {view === "credit" && (
+          {view === "credit" && state.permissions.manageCredits && (
             <Credits
               items={state.credits}
               setItems={state.updateCredits}
@@ -220,8 +227,8 @@ export default function BaaraApp() {
               currency={state.shop.currency}
             />
           )}
-          {view === "journal" && <Journal currency={state.shop.currency} />}
-          {view === "outils" && (
+          {view === "journal" && state.permissions.viewDailyBalance && <Journal currency={state.shop.currency} />}
+          {view === "outils" && state.permissions.closeDay && (
             <PilotTools
               shop={state.shop}
               products={state.products}
@@ -234,15 +241,18 @@ export default function BaaraApp() {
               onCancel={cancelSale}
               onCloseDay={closeDay}
               currency={state.shop.currency}
+              canBackupRestore={state.permissions.backupRestore}
+              canCancelSales={state.permissions.cancelSales}
             />
           )}
           {view === "aide" && <HelpCenter />}
+          {view === "equipe" && state.permissions.manageTeam && <TeamManagement />}
           {view === "pilotage" && <PilotDashboard />}
           {view === "ecosysteme" && <Ecosystem onOpen={setView} />}
           {view === "langues" && <Languages />}
         </section>
 
-        <MobileNav view={view} setView={setView} />
+        <MobileNav view={view} setView={setView} permissions={state.permissions} />
 
         {receipt && (
           <ReceiptModal

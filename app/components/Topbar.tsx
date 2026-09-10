@@ -1,6 +1,6 @@
 "use client";
 
-import type { SyncState } from "../types";
+import type { ShopRole, SyncState } from "../types";
 import { formatFullDate } from "../lib/utils";
 
 type Props = {
@@ -13,9 +13,11 @@ type Props = {
   onOpenStock: () => void;
   isAdmin: boolean;
   onOpenPilotage: () => void;
+  role: ShopRole;
+  canManageSubscription: boolean;
 };
 
-export function Topbar({ title, identity, syncState, online, lowStockCount, authProvider, onOpenStock, isAdmin, onOpenPilotage }: Props) {
+export function Topbar({ title, identity, syncState, online, lowStockCount, authProvider, onOpenStock, isAdmin, onOpenPilotage, role, canManageSubscription }: Props) {
   const syncLabel =
     syncState === "syncing"
       ? "Synchronisation…"
@@ -33,10 +35,11 @@ export function Topbar({ title, identity, syncState, online, lowStockCount, auth
       </div>
       <div className="top-actions">
         {isAdmin && <button className="pilotage-shortcut" type="button" onClick={onOpenPilotage} aria-label="Ouvrir le pilotage et inviter des testeurs"><span>◎</span><b>Pilotage</b></button>}
-        <a className="billing-link" href="/abonnement">Abonnement</a>
+        {canManageSubscription && <a className="billing-link" href="/abonnement">Abonnement</a>}
         <div className="identity-chip">
           <b>{identity || "Barafor ID"}</b>
           <small>{syncLabel}</small>
+          <em className="role-label">{role === "owner" ? "Propriétaire" : role === "manager" ? "Responsable" : role === "cashier" ? "Caisse" : "Stock"}</em>
         </div>
         <span className={`network ${online ? "is-online" : ""}`}>
           ● {online ? "En ligne" : "Hors connexion"}

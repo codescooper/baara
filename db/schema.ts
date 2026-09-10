@@ -23,6 +23,20 @@ export const authRateLimits = sqliteTable("auth_rate_limits", {
   windowStartedAt: text("window_started_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+export const shopMembers = sqliteTable("shop_members", {
+  id: text("id").primaryKey(),
+  shopOwnerId: text("shop_owner_id").notNull(),
+  userId: text("user_id").notNull(),
+  role: text("role").notNull(),
+  status: text("status").notNull().default("active"),
+  createdBy: text("created_by").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [
+  uniqueIndex("shop_members_user_idx").on(table.userId),
+  index("shop_members_owner_status_idx").on(table.shopOwnerId, table.status),
+]);
+
 export const userSnapshots = sqliteTable("user_snapshots", {
   ownerId: text("owner_id").primaryKey(),
   ownerEmail: text("owner_email").notNull(),
