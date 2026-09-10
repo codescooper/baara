@@ -172,6 +172,8 @@ export default function BaaraApp() {
             onOpenPilotage={() => setView("pilotage")}
             role={state.role}
             canManageSubscription={state.permissions.manageSubscription}
+            canManageTeam={state.permissions.manageTeam}
+            onOpenTeam={() => setView("equipe")}
           />
 
           {view === "accueil" && (

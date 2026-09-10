@@ -24,13 +24,13 @@ export function Sidebar({ view, setView, shop, isAdmin, permissions }: Props) {
         <NavButton active={view === "accueil"} icon="⌂" label="Accueil" onClick={() => setView("accueil")} />
         {permissions.sell && <NavButton active={view === "caisse"} icon="▣" label="Caisse" onClick={() => setView("caisse")} />}
         {permissions.manageStock && <NavButton active={view === "stock"} icon="▤" label="Stock" onClick={() => setView("stock")} />}
+        {permissions.manageTeam && <NavButton active={view === "equipe"} icon="♙" label="Mon équipe" onClick={() => setView("equipe")} />}
         {permissions.manageStock && <NavButton active={view === "qr"} icon="▦" label="QR produits" onClick={() => setView("qr")} />}
         {permissions.manageExpenses && <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => setView("depenses")} />}
         {permissions.manageCredits && <NavButton active={view === "credit"} icon="↺" label="Crédits clients" onClick={() => setView("credit")} />}
         {permissions.viewDailyBalance && <NavButton active={view === "journal"} icon="≡" label="Journal" onClick={() => setView("journal")} />}
         {permissions.closeDay && <NavButton active={view === "outils"} icon="◇" label="Outils" onClick={() => setView("outils")} />}
         {permissions.manageShare && <NavButton active={view === "partage"} icon="◉" label="Tableau partagé" onClick={() => setView("partage")} />}
-        {permissions.manageTeam && <NavButton active={view === "equipe"} icon="♙" label="Mon équipe" onClick={() => setView("equipe")} />}
         <NavButton active={view === "aide"} icon="?" label="Aide" onClick={() => setView("aide")} />
         {isAdmin && (
           <NavButton active={view === "pilotage"} icon="◎" label="Pilotage" onClick={() => setView("pilotage")} />

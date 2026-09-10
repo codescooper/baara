@@ -15,9 +15,11 @@ type Props = {
   onOpenPilotage: () => void;
   role: ShopRole;
   canManageSubscription: boolean;
+  canManageTeam: boolean;
+  onOpenTeam: () => void;
 };
 
-export function Topbar({ title, identity, syncState, online, lowStockCount, authProvider, onOpenStock, isAdmin, onOpenPilotage, role, canManageSubscription }: Props) {
+export function Topbar({ title, identity, syncState, online, lowStockCount, authProvider, onOpenStock, isAdmin, onOpenPilotage, role, canManageSubscription, canManageTeam, onOpenTeam }: Props) {
   const syncLabel =
     syncState === "syncing"
       ? "Synchronisation…"
@@ -35,6 +37,7 @@ export function Topbar({ title, identity, syncState, online, lowStockCount, auth
       </div>
       <div className="top-actions">
         {isAdmin && <button className="pilotage-shortcut" type="button" onClick={onOpenPilotage} aria-label="Ouvrir le pilotage et inviter des testeurs"><span>◎</span><b>Pilotage</b></button>}
+        {canManageTeam && <button className="team-shortcut" type="button" onClick={onOpenTeam} aria-label="Ouvrir la gestion de mon équipe"><span>♙</span><b>Équipe</b></button>}
         {canManageSubscription && <a className="billing-link" href="/abonnement">Abonnement</a>}
         <div className="identity-chip">
           <b>{identity || "Barafor ID"}</b>
