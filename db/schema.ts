@@ -47,6 +47,46 @@ export const shopMembers = sqliteTable("shop_members", {
   index("shop_members_owner_status_idx").on(table.shopOwnerId, table.status),
 ]);
 
+export const accessGrants = sqliteTable("access_grants", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  memberId: text("member_id").notNull(),
+  permissionKey: text("permission_key").notNull(),
+  effect: text("effect").notNull(),
+  startsAt: text("starts_at").notNull(),
+  endsAt: text("ends_at").notNull(),
+  reason: text("reason").notNull(),
+  createdBy: text("created_by").notNull(),
+  revokedBy: text("revoked_by"),
+  revokedAt: text("revoked_at"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [
+  index("access_grants_member_window_idx").on(table.memberId, table.startsAt, table.endsAt),
+  index("access_grants_owner_created_idx").on(table.ownerId, table.createdAt),
+]);
+
+export const accessAuditEvents = sqliteTable("access_audit_events", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  memberId: text("member_id"),
+  subjectUserId: text("subject_user_id"),
+  actorUserId: text("actor_user_id").notNull(),
+  actorEmail: text("actor_email").notNull(),
+  action: text("action").notNull(),
+  permissionKey: text("permission_key"),
+  grantId: text("grant_id"),
+  beforeJson: text("before_json").notNull().default("{}"),
+  afterJson: text("after_json").notNull().default("{}"),
+  reason: text("reason").notNull().default(""),
+  metadata: text("metadata").notNull().default("{}"),
+  previousHash: text("previous_hash").notNull().default(""),
+  eventHash: text("event_hash").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [
+  index("access_audit_owner_created_idx").on(table.ownerId, table.createdAt),
+  index("access_audit_member_created_idx").on(table.memberId, table.createdAt),
+]);
+
 export const userSnapshots = sqliteTable("user_snapshots", {
   ownerId: text("owner_id").primaryKey(),
   ownerEmail: text("owner_email").notNull(),

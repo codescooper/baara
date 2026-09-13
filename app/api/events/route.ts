@@ -1,6 +1,8 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { getShopAccess } from "../../lib/shop-access";
+import { appendAccessAudit } from "../../lib/access-audit";
+import type { ShopPermissions } from "../../types";
 
 const ALLOWED_EVENTS = new Set([
   "sale",
@@ -79,6 +81,12 @@ export async function POST(request: Request) {
   if (!validateEventType(body.eventType))
     return Response.json({ error: "Type d'événement invalide" }, { status: 400 });
 
+  const requiredPermission: keyof ShopPermissions = body.eventType === "sale" ? "sell"
+    : body.eventType.startsWith("expense") ? "manageExpenses"
+      : body.eventType === "credit" || body.eventType === "payment" ? "manageCredits"
+        : body.eventType === "cancellation" ? "cancelSales"
+          : body.eventType === "closure" ? "closeDay"
+            : "backupRestore";
   const allowed = body.eventType === "sale" ? access.permissions.sell
     : body.eventType.startsWith("expense") ? access.permissions.manageExpenses
       : body.eventType === "credit" || body.eventType === "payment" ? access.permissions.manageCredits
@@ -111,6 +119,12 @@ export async function POST(request: Request) {
       JSON.stringify({ ...(body.metadata && typeof body.metadata === "object" ? body.metadata : {}), performedBy: user.email, role: access.role }).slice(0, 20000)
     )
     .run();
+
+  if (access.memberId) {
+    for (const grantId of access.activeGrantIds[requiredPermission] || []) {
+      await appendAccessAudit({ ownerId: access.ownerId, memberId: access.memberId, subjectUserId: user.userId, actorUserId: user.userId, actorEmail: user.email, action: "temporary_privilege_used", permissionKey: requiredPermission, grantId, after: { eventType: body.eventType, reference }, reason: label });
+    }
+  }
 
   return Response.json({ ok: true, reference }, { status: 201 });
 }

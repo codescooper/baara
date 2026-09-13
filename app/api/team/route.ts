@@ -3,6 +3,7 @@ import { getChatGPTUser } from "../../chatgpt-auth";
 import { hashPassword, isSameOrigin, normalizeEmail, randomHex } from "../../lib/local-auth";
 import { getShopAccess } from "../../lib/shop-access";
 import { isStaffRole, permissionsForRole, sanitizePermissionOverrides } from "../../lib/permissions";
+import { appendAccessAudit } from "../../lib/access-audit";
 
 async function requireOwner() {
   const user = await getChatGPTUser();
@@ -55,6 +56,7 @@ export async function POST(request: Request) {
     env.DB.prepare("INSERT INTO local_users(id, name, email, password_hash, password_salt, created_at) VALUES(?, ?, ?, ?, ?, CURRENT_TIMESTAMP)").bind(userId, name, email, passwordHash, salt),
     env.DB.prepare("INSERT INTO shop_members(id, shop_owner_id, user_id, role, status, created_by, created_at, updated_at) VALUES(?, ?, ?, ?, 'active', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(memberId, context.access.ownerId, userId, role, context.user.userId),
   ]);
+  await appendAccessAudit({ ownerId: context.access.ownerId, memberId, subjectUserId: userId, actorUserId: context.user.userId, actorEmail: context.user.email, action: "member_created", after: { name, email, role, status: "active" }, reason: "Ajout à l’équipe" });
   return Response.json({ ok: true, member: { id: memberId, name, email, role, status: "active" } }, { status: 201 });
 }
 
@@ -76,5 +78,8 @@ export async function PATCH(request: Request) {
   const nextPermissions = hasPermissions ? JSON.stringify(sanitizePermissionOverrides(body.permissions)) : role ? null : row.permissions_json;
   await env.DB.prepare("UPDATE shop_members SET role = ?, status = ?, permissions_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND shop_owner_id = ?").bind(nextRole, nextStatus, nextPermissions, id, context.access.ownerId).run();
   if (status === "suspended") await env.DB.prepare("DELETE FROM local_sessions WHERE user_id = ?").bind(row.user_id).run();
+  let previousPermissions: unknown = {};
+  try { previousPermissions = row.permissions_json ? JSON.parse(row.permissions_json) : {}; } catch { previousPermissions = {}; }
+  await appendAccessAudit({ ownerId: context.access.ownerId, memberId: id, subjectUserId: row.user_id, actorUserId: context.user.userId, actorEmail: context.user.email, action: status ? (status === "suspended" ? "member_suspended" : "member_reactivated") : role ? "role_changed" : "permanent_permissions_changed", before: { role: row.role, status: row.status, permissions: previousPermissions }, after: { role: nextRole, status: nextStatus, permissions: nextPermissions ? JSON.parse(nextPermissions) : {} }, reason: status ? "Changement d’accès" : role ? "Changement de profil" : "Réglage permanent des droits" });
   return Response.json({ ok: true });
 }

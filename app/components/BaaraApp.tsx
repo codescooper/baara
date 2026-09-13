@@ -30,8 +30,8 @@ import { QrLabels } from "./QrLabels";
 import { ShareCenter } from "./ShareCenter";
 import { TeamManagement } from "./TeamManagement";
 
-export default function BaaraApp() {
-  const [view, setView] = useState<View>("accueil");
+export default function BaaraApp({ initialView = "accueil", helpCategory }: { initialView?: View; helpCategory?: string }) {
+  const [view, setView] = useState<View>(initialView);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
 
   const state = useBaaraState();
@@ -248,7 +248,7 @@ export default function BaaraApp() {
               canCancelSales={state.permissions.cancelSales}
             />
           )}
-          {view === "aide" && <HelpCenter />}
+          {view === "aide" && <HelpCenter initialCategory={helpCategory} />}
           {view === "equipe" && state.permissions.manageTeam && <TeamManagement />}
           {view === "pilotage" && <PilotDashboard />}
           {view === "ecosysteme" && <Ecosystem onOpen={setView} />}

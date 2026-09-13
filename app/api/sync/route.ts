@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { isAdminUserId } from "../../lib/admin";
 import { getShopAccess } from "../../lib/shop-access";
+import { appendAccessAudit } from "../../lib/access-audit";
 import type { ShopPermissions, ShopRole } from "../../types";
 
 const MAX_PAYLOAD = 750_000;
@@ -141,5 +142,12 @@ export async function PUT(request: Request) {
   ).bind(access.ownerId, access.ownerEmail, payload, savedAt).run();
   await syncQrCatalog(access.ownerId, next);
   await syncReceiptCatalog(access.ownerId, next);
+  if (access.memberId && JSON.stringify(current.products || []) !== JSON.stringify(next.products || [])) {
+    for (const permissionKey of ["adjustStock", "manageCatalog", "manageQr"] as const) {
+      for (const grantId of access.activeGrantIds[permissionKey] || []) {
+        await appendAccessAudit({ ownerId: access.ownerId, memberId: access.memberId, subjectUserId: user.userId, actorUserId: user.userId, actorEmail: user.email, action: "temporary_privilege_used", permissionKey, grantId, after: { area: "products", savedAt }, reason: "Modification synchronisée du stock ou du catalogue" });
+      }
+    }
+  }
   return Response.json({ ok: true, updatedAt: savedAt });
 }

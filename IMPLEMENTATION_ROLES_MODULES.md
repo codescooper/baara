@@ -14,17 +14,25 @@ Les prix d’achat, marges, bénéfices, abonnement, sauvegarde complète et ges
    - Séparation consultation du stock, ajustement des quantités, catalogue et QR.
    - Contrôles serveur sur synchronisation, journal, images et QR.
 
-2. **Module Réparation / SAV — prochain lot**
+2. **BARRA+FORT — accès renforcés implémentés pour la bêta**
+   - Offre sur devis, adaptée aux modules et interventions demandés par chaque boutique.
+   - Ajout ou retrait temporaire d’un droit, avec début, expiration automatique et motif obligatoire.
+   - Les droits sensibles (prix d’achat, bénéfices, équipe, abonnement et restauration) restent réservés au propriétaire.
+   - Rapport chronologique des changements et utilisations, export CSV et impression PDF.
+   - Chaque ligne d’audit est reliée à la précédente par une empreinte afin de rendre les altérations détectables.
+   - Le journal débute au déploiement de cette version ; les actions antérieures ne peuvent pas être reconstituées.
+
+3. **Module Réparation / SAV — prochain lot**
    - Réception d’un appareil, fiche client, photos et accessoires déposés.
    - Diagnostic, devis, accord client, pièces utilisées et technicien assigné.
    - Rendez-vous, retrait/livraison, preuve et historique immuable.
    - QR persistant de suivi, page client en lecture seule et notifications.
 
-3. **Catalogue de modules**
+4. **Catalogue de modules**
    - Activation par boutique, dépendances déclarées et migrations versionnées.
    - Modules candidats : Réparation/SAV, livraison, achats/fournisseurs, fidélité et comptabilité.
 
-4. **Préparation VPS et paiement**
+5. **Préparation VPS et paiement**
    - Tests de migration et restauration, observabilité, sauvegardes et limites.
    - Contrat GeniusPay sandbox, webhooks idempotents, activation à 10 000 FCFA/mois et journal de paiement.
 

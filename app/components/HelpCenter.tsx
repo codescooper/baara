@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import type { PilotFeedback } from "../types";
 import { readApiJson } from "../lib/http";
 
-export function HelpCenter() {
-  const [category, setCategory] = useState("Question");
+export function HelpCenter({ initialCategory }: { initialCategory?: string }) {
+  const [category, setCategory] = useState(initialCategory || "Question");
   const [message, setMessage] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [feedback, setFeedback] = useState<PilotFeedback[]>([]);
@@ -100,6 +100,7 @@ export function HelpCenter() {
             <option>Données ou synchronisation</option>
             <option>Suggestion</option>
             <option>Adapter à mon activité</option>
+            <option>Demande BARRA+FORT</option>
             <option>Je n&rsquo;ai pas compris</option>
           </select>
         </label>

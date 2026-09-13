@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { ShopPermissions } from "../types";
 import { readApiJson } from "../lib/http";
 import { customizablePermissions, permissionLabels, roleDescriptions, roleLabels, type StaffRole } from "../lib/permissions";
+import { AccessHistory } from "./AccessHistory";
 
 type Member = { id: string; name: string; email: string; role: StaffRole; status: "active" | "suspended"; customPermissions: Partial<ShopPermissions>; effectivePermissions: ShopPermissions; created_at?: string };
 const roleOptions: StaffRole[] = ["cashier", "seller", "manager", "stock", "reception", "technician"];
@@ -45,6 +46,7 @@ export function TeamManagement() {
       </article>)}
       {!members.length && <div className="journal-empty guided-empty"><span>👥</span><b>Vous gérez encore la boutique seul</b><p>Ajoutez la première personne et choisissez exactement ce qu’elle peut faire.</p></div>}
     </section>
+    <AccessHistory members={members.map(({ id, name, email }) => ({ id, name, email }))} />
     {adding && <AddMemberModal onClose={() => setAdding(false)} onCreated={async () => { setAdding(false); setNotice("Compte créé. Donnez l’e-mail et le mot de passe temporaire à cette personne."); await load(); }} />}
     {customizing && <PermissionsModal member={customizing} onClose={() => setCustomizing(null)} onSave={async (permissions) => { await update(customizing, { permissions }); setCustomizing(null); }} />}
   </div>;
