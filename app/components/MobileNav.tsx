@@ -20,7 +20,7 @@ export function MobileNav({ view, setView, permissions }: Props) {
     <>
     <nav className="mobile-nav" aria-label="Navigation mobile">
       <NavButton active={view === "accueil"} icon="⌂" label="Accueil" onClick={() => openView("accueil")} />
-      {permissions.manageStock && <NavButton active={view === "stock"} icon="▤" label="Stock" onClick={() => openView("stock")} />}
+      {permissions.viewStock && <NavButton active={view === "stock"} icon="▤" label="Stock" onClick={() => openView("stock")} />}
       {permissions.sell && <button
         className="scan-fab"
         aria-label="Ouvrir la caisse"
@@ -40,8 +40,8 @@ export function MobileNav({ view, setView, permissions }: Props) {
         <div className="mobile-menu-grid">
           <MenuItem icon="⌂" label="Accueil" onClick={() => openView("accueil")} />
           {permissions.sell && <MenuItem icon="▣" label="Caisse" onClick={() => openView("caisse")} />}
-          {permissions.manageStock && <MenuItem icon="▤" label="Stock" onClick={() => openView("stock")} />}
-          {permissions.manageStock && <MenuItem icon="▦" label="QR produits" onClick={() => openView("qr")} />}
+          {permissions.viewStock && <MenuItem icon="▤" label="Stock" onClick={() => openView("stock")} />}
+          {permissions.manageQr && <MenuItem icon="▦" label="QR produits" onClick={() => openView("qr")} />}
           {permissions.manageExpenses && <MenuItem icon="↗" label="Dépenses" onClick={() => openView("depenses")} />}
           {permissions.manageCredits && <MenuItem icon="↺" label="Crédits clients" onClick={() => openView("credit")} />}
           {permissions.viewDailyBalance && <MenuItem icon="≡" label="Journal" onClick={() => openView("journal")} />}

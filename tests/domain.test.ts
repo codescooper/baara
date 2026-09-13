@@ -296,12 +296,14 @@ test("admin pilotage remains visible when sync falls back and on mobile", async 
 test("shop subaccounts are role-scoped and never receive purchase costs", async () => {
   const schema = await readFile(new URL("../db/schema.ts", import.meta.url), "utf8");
   const access = await readFile(new URL("../app/lib/shop-access.ts", import.meta.url), "utf8");
+  const permissions = await readFile(new URL("../app/lib/permissions.ts", import.meta.url), "utf8");
   const sync = await readFile(new URL("../app/api/sync/route.ts", import.meta.url), "utf8");
   const team = await readFile(new URL("../app/api/team/route.ts", import.meta.url), "utf8");
   const stock = await readFile(new URL("../app/components/Stock.tsx", import.meta.url), "utf8");
   assert.match(schema, /shop_members/);
-  assert.match(access, /viewSensitiveFinance: false/);
-  assert.match(sync, /snapshotForRole/);
+  assert.match(access, /permissionsForRole\(role, overrides\)/);
+  assert.match(permissions, /viewSensitiveFinance: false/);
+  assert.match(sync, /snapshotForPermissions/);
   assert.match(sync, /cost: 0/);
   assert.match(sync, /mergeStaffSnapshot/);
   assert.match(team, /Seul le propriétaire peut gérer l’équipe/);

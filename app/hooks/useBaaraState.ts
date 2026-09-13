@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Shop, Product, Expense, Receipt, Credit, SyncState, ShopPermissions, ShopRole } from "../types";
 import { loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue } from "../lib/sync";
 import type { AppState } from "../lib/sync";
+import { permissionsForRole } from "../lib/permissions";
 
 const withPersistentQrIds = (products: Product[]) =>
   products.map((product) => product.qrId ? product : { ...product, qrId: crypto.randomUUID() });
@@ -25,7 +26,7 @@ export function useBaaraState() {
   const [authProvider, setAuthProvider] = useState<"chatgpt" | "local">("chatgpt");
   const [isAdmin, setIsAdmin] = useState(false);
   const [role, setRole] = useState<ShopRole>("owner");
-  const [permissions, setPermissions] = useState<ShopPermissions>({ viewSensitiveFinance: true, viewDailyBalance: true, manageTeam: true, sell: true, manageStock: true, manageExpenses: true, manageCredits: true, closeDay: true, cancelSales: true, manageShare: true, manageSubscription: true, backupRestore: true });
+  const [permissions, setPermissions] = useState<ShopPermissions>(() => permissionsForRole("owner"));
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cloudVersionRef = useRef<string | null>(null);
 

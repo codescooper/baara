@@ -174,6 +174,7 @@ export default function BaaraApp() {
             canManageSubscription={state.permissions.manageSubscription}
             canManageTeam={state.permissions.manageTeam}
             onOpenTeam={() => setView("equipe")}
+            canViewStock={state.permissions.viewStock}
           />
 
           {view === "accueil" && (
@@ -207,10 +208,10 @@ export default function BaaraApp() {
               currency={state.shop.currency}
             />
           )}
-          {view === "stock" && state.permissions.manageStock && (
-            <Stock products={state.products} setProducts={state.updateProducts} currency={state.shop.currency} onOpenQr={() => setView("qr")} showCost={state.permissions.viewSensitiveFinance} />
+          {view === "stock" && state.permissions.viewStock && (
+            <Stock products={state.products} setProducts={state.updateProducts} currency={state.shop.currency} onOpenQr={() => setView("qr")} showCost={state.permissions.viewSensitiveFinance} canAdjustStock={state.permissions.adjustStock} canManageCatalog={state.permissions.manageCatalog} canManageQr={state.permissions.manageQr} />
           )}
-          {view === "qr" && <QrLabels products={state.products} shop={state.shop} />}
+          {view === "qr" && state.permissions.manageQr && <QrLabels products={state.products} shop={state.shop} />}
           {view === "partage" && state.permissions.manageShare && <ShareCenter />}
           {view === "depenses" && state.permissions.manageExpenses && (
             <Expenses

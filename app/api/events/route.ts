@@ -31,6 +31,8 @@ export async function GET(request: Request) {
   if (!user)
     return Response.json({ error: "Authentification requise" }, { status: 401 });
   const access = await getShopAccess(user);
+  if (!access.permissions.viewDailyBalance)
+    return Response.json({ error: "Ce profil ne peut pas consulter le journal." }, { status: 403 });
 
   const q = new URL(request.url)
     .searchParams.get("q")
@@ -76,6 +78,15 @@ export async function POST(request: Request) {
 
   if (!validateEventType(body.eventType))
     return Response.json({ error: "Type d'événement invalide" }, { status: 400 });
+
+  const allowed = body.eventType === "sale" ? access.permissions.sell
+    : body.eventType.startsWith("expense") ? access.permissions.manageExpenses
+      : body.eventType === "credit" || body.eventType === "payment" ? access.permissions.manageCredits
+        : body.eventType === "cancellation" ? access.permissions.cancelSales
+          : body.eventType === "closure" ? access.permissions.closeDay
+            : body.eventType === "restore" ? access.permissions.backupRestore
+              : false;
+  if (!allowed) return Response.json({ error: "Ce profil n’est pas autorisé à enregistrer cette opération." }, { status: 403 });
 
   if (!validateLabel(body.label))
     return Response.json({ error: "Libellé invalide" }, { status: 400 });

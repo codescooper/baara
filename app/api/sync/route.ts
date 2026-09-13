@@ -7,7 +7,7 @@ import type { ShopPermissions, ShopRole } from "../../types";
 const MAX_PAYLOAD = 750_000;
 type Snapshot = {
   shop?: { name: string; currency: string };
-  products?: Array<{ id: number; name: string; price: number; cost?: number; unit: string; qrId?: string }>;
+  products?: Array<{ id: number; name: string; emoji?: string; imageUrl?: string; price: number; cost?: number; stock?: number; min?: number; unit: string; qrId?: string }>;
   sales?: Array<{ id: string; qrToken?: string; total: number; method: string; createdAt?: string; cancelled?: boolean; items: Array<{ productId?: number; name: string; qty: number; price: number; cost?: number }> }>;
   expenses?: unknown[];
   credits?: unknown[];
@@ -23,32 +23,58 @@ const publicUser = (user: Awaited<ReturnType<typeof getChatGPTUser>> & {}, acces
   permissions: access.permissions,
 });
 
-function snapshotForRole(snapshot: Snapshot, role: ShopRole): Snapshot {
+function snapshotForPermissions(snapshot: Snapshot, permissions: ShopPermissions): Snapshot {
   const safe = {
     ...snapshot,
     products: snapshot.products?.map((product) => ({ ...product, cost: 0 })),
     sales: snapshot.sales?.map((sale) => ({ ...sale, items: sale.items.map((item) => ({ ...item, cost: undefined })) })),
   };
-  if (role === "stock") return { shop: safe.shop, products: safe.products, sales: [], expenses: [], credits: [] };
-  if (role === "cashier") return { ...safe, credits: [] };
-  return safe;
+  return {
+    ...safe,
+    sales: permissions.viewDailyBalance || permissions.cancelSales ? safe.sales : [],
+    expenses: permissions.manageExpenses || permissions.viewDailyBalance ? safe.expenses : [],
+    credits: permissions.manageCredits ? safe.credits : [],
+  };
 }
 
-function mergeStaffSnapshot(incoming: Snapshot, current: Snapshot, role: ShopRole): Snapshot {
+function mergeStaffSnapshot(incoming: Snapshot, current: Snapshot, permissions: ShopPermissions): Snapshot {
   const currentProducts = new Map((current.products || []).map((product) => [product.id, product]));
   const currentSales = new Map((current.sales || []).map((sale) => [sale.id, sale]));
-  const products = (incoming.products || []).map((product) => ({ ...product, cost: currentProducts.get(product.id)?.cost || 0 }));
-  const sales = (incoming.sales || []).map((sale) => {
-    const existingItems = new Map((currentSales.get(sale.id)?.items || []).map((item) => [item.productId, item]));
-    return { ...sale, items: sale.items.map((item) => ({ ...item, cost: existingItems.get(item.productId)?.cost || 0 })) };
+  const incomingProducts = new Map((incoming.products || []).map((product) => [product.id, product]));
+  const productIds = permissions.manageCatalog ? [...incomingProducts.keys()] : [...currentProducts.keys()];
+  const products = productIds.flatMap((id) => {
+    const existing = currentProducts.get(id);
+    const candidate = incomingProducts.get(id);
+    if (!candidate) return existing ? [existing] : [];
+    if (!existing && !permissions.manageCatalog) return [];
+    const base = existing || candidate;
+    return [{
+      ...base,
+      ...(permissions.manageCatalog ? { name: candidate.name, emoji: candidate.emoji, imageUrl: candidate.imageUrl, price: candidate.price, min: candidate.min, unit: candidate.unit } : {}),
+      ...(permissions.manageQr ? { qrId: candidate.qrId } : {}),
+      ...((permissions.adjustStock || permissions.sell) ? { stock: candidate.stock } : {}),
+      cost: existing?.cost || 0,
+    }];
   });
-  if (role === "stock") return { ...current, products };
+  const productCosts = new Map(products.map((product) => [product.id, product.cost || 0]));
+  const newSales = permissions.sell ? (incoming.sales || []).filter((sale) => !currentSales.has(sale.id)).map((sale) => ({
+    ...sale,
+    cancelled: false,
+    items: sale.items.map((item) => ({ ...item, cost: item.productId ? productCosts.get(item.productId) || 0 : 0 })),
+  })) : [];
+  const sales = [
+    ...newSales,
+    ...(current.sales || []).map((sale) => {
+      const candidate = (incoming.sales || []).find((item) => item.id === sale.id);
+      return permissions.cancelSales && candidate ? { ...sale, cancelled: candidate.cancelled === true } : sale;
+    }),
+  ];
   return {
     ...current,
     products,
     sales,
-    expenses: incoming.expenses || current.expenses,
-    credits: role === "manager" ? incoming.credits || current.credits : current.credits,
+    expenses: permissions.manageExpenses ? incoming.expenses || current.expenses : current.expenses,
+    credits: permissions.manageCredits ? incoming.credits || current.credits : current.credits,
   };
 }
 
@@ -87,7 +113,7 @@ export async function GET() {
   const snapshot = row ? JSON.parse(row.payload) as Snapshot : null;
   return Response.json({
     user: publicUser(user, access),
-    snapshot: snapshot && !access.permissions.viewSensitiveFinance ? snapshotForRole(snapshot, access.role) : snapshot,
+    snapshot: snapshot && !access.permissions.viewSensitiveFinance ? snapshotForPermissions(snapshot, access.permissions) : snapshot,
     updatedAt: row?.updated_at || null,
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
@@ -106,7 +132,7 @@ export async function PUT(request: Request) {
     return Response.json({ error: "La boutique a été modifiée sur un autre appareil. Rechargez la page avant de reprendre." }, { status: 409 });
   }
   const current = existing ? JSON.parse(existing.payload) as Snapshot : {};
-  const next = access.role === "owner" ? incoming : mergeStaffSnapshot(incoming, current, access.role);
+  const next = access.role === "owner" ? incoming : mergeStaffSnapshot(incoming, current, access.permissions);
   const payload = JSON.stringify(next);
   if (payload.length > MAX_PAYLOAD) return Response.json({ error: "Données trop volumineuses" }, { status: 413 });
   const savedAt = new Date().toISOString();

@@ -1,5 +1,6 @@
 import type { Shop, Product, Expense, Receipt, Credit, ShopPermissions, ShopRole } from "../types";
 import { readApiJson } from "./http";
+import { permissionsForRole } from "./permissions";
 
 export type AppState = {
   shop: Shop | null;
@@ -36,7 +37,7 @@ export const fetchSnapshot = async (): Promise<{
 }> => {
   const response = await fetch("/api/sync");
   const cloud = await readApiJson<{ user?: { email?: string; name?: string; provider?: string; isAdmin?: boolean; role?: ShopRole; permissions?: ShopPermissions }; snapshot?: AppState | null }>(response, "Impossible de récupérer vos données. Vérifiez votre connexion.");
-  const ownerPermissions: ShopPermissions = { viewSensitiveFinance: true, viewDailyBalance: true, manageTeam: true, sell: true, manageStock: true, manageExpenses: true, manageCredits: true, closeDay: true, cancelSales: true, manageShare: true, manageSubscription: true, backupRestore: true };
+  const ownerPermissions = permissionsForRole("owner");
   return {
     user: {
       email: cloud.user?.email || "compte",

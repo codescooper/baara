@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Connectez-vous pour ajouter une photo." }, { status: 401 });
   const access = await getShopAccess(user);
-  if (!access.permissions.manageStock) return Response.json({ error: "Ce profil ne peut pas modifier le stock." }, { status: 403 });
+  if (!access.permissions.manageCatalog) return Response.json({ error: "Ce profil ne peut pas modifier le catalogue." }, { status: 403 });
   if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée." }, { status: 403 });
 
   let form: FormData;

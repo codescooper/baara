@@ -27,7 +27,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
   const access = await getShopAccess(user);
-  if (!access.permissions.manageStock) return Response.json({ error: "Accès refusé" }, { status: 403 });
+  if (!access.permissions.manageCatalog) return Response.json({ error: "Accès refusé" }, { status: 403 });
   if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée." }, { status: 403 });
   const { id } = await params;
   if (!validId(id)) return Response.json({ error: "Photo introuvable" }, { status: 404 });

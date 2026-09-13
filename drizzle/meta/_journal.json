@@ -64,6 +64,13 @@
       "when": 1789048918746,
       "tag": "0008_green_mister_fear",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1789290348433,
+      "tag": "0009_cynical_chronomancer",
+      "breakpoints": true
     }
   ]
 }

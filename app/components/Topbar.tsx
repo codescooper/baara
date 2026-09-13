@@ -2,6 +2,7 @@
 
 import type { ShopRole, SyncState } from "../types";
 import { formatFullDate } from "../lib/utils";
+import { roleLabels } from "../lib/permissions";
 
 type Props = {
   title: string;
@@ -17,9 +18,10 @@ type Props = {
   canManageSubscription: boolean;
   canManageTeam: boolean;
   onOpenTeam: () => void;
+  canViewStock: boolean;
 };
 
-export function Topbar({ title, identity, syncState, online, lowStockCount, authProvider, onOpenStock, isAdmin, onOpenPilotage, role, canManageSubscription, canManageTeam, onOpenTeam }: Props) {
+export function Topbar({ title, identity, syncState, online, lowStockCount, authProvider, onOpenStock, isAdmin, onOpenPilotage, role, canManageSubscription, canManageTeam, onOpenTeam, canViewStock }: Props) {
   const syncLabel =
     syncState === "syncing"
       ? "Synchronisation…"
@@ -42,7 +44,7 @@ export function Topbar({ title, identity, syncState, online, lowStockCount, auth
         <div className="identity-chip">
           <b>{identity || "Barafor ID"}</b>
           <small>{syncLabel}</small>
-          <em className="role-label">{role === "owner" ? "Propriétaire" : role === "manager" ? "Responsable" : role === "cashier" ? "Caisse" : "Stock"}</em>
+          <em className="role-label">{roleLabels[role]}</em>
         </div>
         <span className={`network ${online ? "is-online" : ""}`}>
           ● {online ? "En ligne" : "Hors connexion"}
@@ -63,7 +65,7 @@ export function Topbar({ title, identity, syncState, online, lowStockCount, auth
             <span aria-hidden="true">↪</span><b>Déconnexion</b>
           </a>
         )}
-        <button
+        {canViewStock && <button
           className="icon-button"
           type="button"
           onClick={onOpenStock}
@@ -72,7 +74,7 @@ export function Topbar({ title, identity, syncState, online, lowStockCount, auth
         >
           <span aria-hidden="true">▤</span>
           <i>{lowStockCount}</i>
-        </button>
+        </button>}
       </div>
     </header>
   );

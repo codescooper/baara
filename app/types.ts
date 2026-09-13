@@ -1,13 +1,17 @@
 export type View = "accueil" | "caisse" | "stock" | "qr" | "partage" | "depenses" | "credit" | "journal" | "outils" | "equipe" | "aide" | "pilotage" | "ecosysteme" | "langues";
 
-export type ShopRole = "owner" | "manager" | "cashier" | "stock";
+export type ShopRole = "owner" | "manager" | "cashier" | "stock" | "seller" | "reception" | "technician";
 
 export type ShopPermissions = {
   viewSensitiveFinance: boolean;
   viewDailyBalance: boolean;
   manageTeam: boolean;
   sell: boolean;
-  manageStock: boolean;
+  viewStock: boolean;
+  adjustStock: boolean;
+  manageCatalog: boolean;
+  manageQr: boolean;
+  manageRepairs: boolean;
   manageExpenses: boolean;
   manageCredits: boolean;
   closeDay: boolean;

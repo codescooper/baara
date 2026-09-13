@@ -20,7 +20,7 @@ type Props = {
 };
 
 export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBasket, low, onView, onSpeak, currency, productCount, showSensitiveFinance, permissions }: Props) {
-  const nextStep = productCount === 0 && permissions.manageStock ? "stock" : salesCount === 0 && permissions.sell ? "caisse" : null;
+  const nextStep = productCount === 0 && permissions.manageCatalog ? "stock" : salesCount === 0 && permissions.sell ? "caisse" : null;
   return (
     <div className="page-grid">
       {nextStep && <section className="getting-started" aria-labelledby="getting-started-title">
@@ -51,7 +51,7 @@ export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBa
           </div>
           <em>→</em>
         </button>}
-        {permissions.manageStock && <button onClick={() => onView("stock")}>
+        {permissions.viewStock && <button onClick={() => onView("stock")}>
           <span>＋</span>
           <div>
             <b>Ajouter un produit</b>

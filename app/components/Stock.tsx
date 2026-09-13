@@ -13,9 +13,12 @@ type Props = {
   currency: string;
   onOpenQr: () => void;
   showCost: boolean;
+  canAdjustStock: boolean;
+  canManageCatalog: boolean;
+  canManageQr: boolean;
 };
 
-export function Stock({ products, setProducts, currency, onOpenQr, showCost }: Props) {
+export function Stock({ products, setProducts, currency, onOpenQr, showCost, canAdjustStock, canManageCatalog, canManageQr }: Props) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
 
@@ -48,13 +51,13 @@ export function Stock({ products, setProducts, currency, onOpenQr, showCost }: P
             <h2>Inventaire de la boutique</h2>
           </div>
           <div className="header-buttons">
-            <button className="outline-button" onClick={onOpenQr}>▦ Imprimer les QR</button>
+            {canManageQr && <button className="outline-button" onClick={onOpenQr}>▦ Imprimer les QR</button>}
             <button className="outline-button" onClick={exportData}>
               ↓ Sauvegarder
             </button>
-            <button className="solid-button" onClick={() => setAdding(true)}>
+            {canManageCatalog && <button className="solid-button" onClick={() => setAdding(true)}>
               ＋ Ajouter un produit
-            </button>
+            </button>}
           </div>
         </div>
         <div className="stock-table">
@@ -75,7 +78,7 @@ export function Stock({ products, setProducts, currency, onOpenQr, showCost }: P
                 {p.stock} {p.unit}
               </strong>
               <div className="stock-actions">
-                <button
+                {canAdjustStock && <button
                   aria-label={`Ajouter du stock pour ${p.name}`}
                   onClick={() =>
                     setProducts((list) =>
@@ -84,25 +87,25 @@ export function Stock({ products, setProducts, currency, onOpenQr, showCost }: P
                   }
                 >
                   ＋5
-                </button>
-                <button
+                </button>}
+                {canManageCatalog && <button
                   aria-label={`Modifier ${p.name}`}
                   className="edit-btn"
                   onClick={() => setEditing(p)}
                 >
                   ✎
-                </button>
-                <button
+                </button>}
+                {canManageCatalog && <button
                   aria-label={`Supprimer ${p.name}`}
                   className="delete-btn"
                   onClick={() => deleteProduct(p.id)}
                 >
                   ×
-                </button>
+                </button>}
               </div>
             </article>
           ))}
-          {!products.length && <div className="journal-empty guided-empty"><span>📦</span><b>Votre stock est vide</b><p>Commencez par ajouter le produit que vous vendez le plus souvent.</p><button className="solid-button" onClick={() => setAdding(true)}>Ajouter mon premier produit</button></div>}
+          {!products.length && <div className="journal-empty guided-empty"><span>📦</span><b>Votre stock est vide</b><p>{canManageCatalog ? "Commencez par ajouter le produit que vous vendez le plus souvent." : "Demandez au propriétaire ou au responsable d’ajouter les produits."}</p>{canManageCatalog && <button className="solid-button" onClick={() => setAdding(true)}>Ajouter mon premier produit</button>}</div>}
         </div>
       </section>
 

@@ -29,6 +29,7 @@ export const shopMembers = sqliteTable("shop_members", {
   userId: text("user_id").notNull(),
   role: text("role").notNull(),
   status: text("status").notNull().default("active"),
+  permissionsJson: text("permissions_json"),
   createdBy: text("created_by").notNull(),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
