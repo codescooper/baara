@@ -13,5 +13,6 @@ export default async function ConnexionPage({
   const params = await searchParams;
   if (await getChatGPTUser()) redirect("/boutique");
   const returnTo = params.return_to?.startsWith("/") && !params.return_to.startsWith("//") ? params.return_to : "/boutique";
-  return <LocalSignIn signedOut={params.deconnexion === "1"} initialMode={params.mode === "register" ? "register" : "login"} returnTo={returnTo} invitation={params.invitation || ""} initialEmail={params.email || ""} />;
+  const initialMode = params.mode === "register" ? "register" : params.mode === "reset" ? "reset" : "login";
+  return <LocalSignIn signedOut={params.deconnexion === "1"} initialMode={initialMode} returnTo={returnTo} invitation={params.invitation || ""} initialEmail={params.email || ""} />;
 }

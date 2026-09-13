@@ -23,6 +23,15 @@ export const authRateLimits = sqliteTable("auth_rate_limits", {
   windowStartedAt: text("window_started_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+export const passwordResetCodes = sqliteTable("password_reset_codes", {
+  codeHash: text("code_hash").primaryKey(),
+  email: text("email").notNull(),
+  createdBy: text("created_by").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  usedAt: text("used_at"),
+}, table => [index("password_reset_codes_email_idx").on(table.email, table.expiresAt)]);
+
 export const shopMembers = sqliteTable("shop_members", {
   id: text("id").primaryKey(),
   shopOwnerId: text("shop_owner_id").notNull(),

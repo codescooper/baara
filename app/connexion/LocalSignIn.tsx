@@ -4,7 +4,7 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { readApiJson } from "../lib/http";
 
-type Mode = "login" | "register";
+type Mode = "login" | "register" | "reset";
 
 export default function LocalSignIn({ signedOut, initialMode, returnTo, invitation, initialEmail }: { signedOut: boolean; initialMode: Mode; returnTo: string; invitation: string; initialEmail: string }) {
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -19,19 +19,20 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo, invitati
 
     const form = new FormData(event.currentTarget);
     const password = String(form.get("password") ?? "");
-    if (mode === "register" && password !== String(form.get("confirmation") ?? "")) {
+    if (mode !== "login" && password !== String(form.get("confirmation") ?? "")) {
       setError("Les deux mots de passe ne correspondent pas.");
       setPending(false);
       return;
     }
 
     try {
-      const response = await fetch(`/api/auth/${mode === "login" ? "login" : "register"}`, {
+      const endpoint = mode === "login" ? "login" : mode === "register" ? "register" : "reset-password";
+      const response = await fetch(`/api/auth/${endpoint}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: form.get("name"), email: form.get("email"), password, inviteCode: form.get("inviteCode") }),
+        body: JSON.stringify({ name: form.get("name"), email: form.get("email"), password, inviteCode: form.get("inviteCode"), code: form.get("resetCode") }),
       });
-      await readApiJson<{ ok?: boolean }>(response, mode === "login" ? "Connexion impossible. Vérifiez vos informations." : "Impossible de créer le compte. Réessayez.");
+      await readApiJson<{ ok?: boolean }>(response, mode === "login" ? "Connexion impossible. Vérifiez vos informations." : mode === "register" ? "Impossible de créer le compte. Réessayez." : "Impossible de changer le mot de passe.");
       window.location.assign(returnTo);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Connexion impossible");
@@ -54,18 +55,18 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo, invitati
         </div>
         <p className="eyebrow">GESTION SÉCURISÉE</p>
         <h1 id="auth-title">
-          {mode === "login" ? "Retrouvez votre boutique" : "Créez votre compte"}
+          {mode === "login" ? "Retrouvez votre boutique" : mode === "register" ? "Créez votre compte" : "Choisissez un nouveau mot de passe"}
         </h1>
         <p>
           {mode === "login"
             ? "Connectez-vous pour retrouver vos ventes, votre stock et vos crédits."
-            : "Un compte personnel suffit pour créer et gérer votre boutique Barafor."}
+            : mode === "register" ? "Un compte personnel suffit pour créer et gérer votre boutique Barafor." : "Entrez le code de récupération transmis par l’équipe BARAFOR."}
         </p>
 
-        <div className="auth-tabs" role="tablist" aria-label="Type d’accès">
+        {mode !== "reset" ? <div className="auth-tabs" role="tablist" aria-label="Type d’accès">
           <button type="button" role="tab" aria-selected={mode === "login"} className={mode === "login" ? "active" : ""} onClick={() => changeMode("login")}>Connexion</button>
           <button type="button" role="tab" aria-selected={mode === "register"} className={mode === "register" ? "active" : ""} onClick={() => changeMode("register")}>Créer un compte</button>
-        </div>
+        </div> : <button className="auth-back reset-back" type="button" onClick={() => changeMode("login")}>← Revenir à la connexion</button>}
 
         {signedOut && <p className="auth-success" role="status">Vous êtes bien déconnecté.</p>}
         {error && <p className="auth-error" role="alert">{error}</p>}
@@ -74,6 +75,12 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo, invitati
           {mode === "register" && (
             <label>Nom complet
               <input name="name" type="text" autoComplete="name" minLength={2} maxLength={80} required />
+            </label>
+          )}
+          {mode === "reset" && (
+            <label>Code de récupération
+              <input name="resetCode" type="text" autoComplete="one-time-code" placeholder="RESET-XXXX-XXXX-XXXX-XXXX" required />
+              <small className="field-help">Ce code ne fonctionne qu’une fois et pendant une durée limitée.</small>
             </label>
           )}
           {mode === "register" && (
@@ -86,20 +93,21 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo, invitati
             <input name="email" type="email" autoComplete="email" maxLength={160} defaultValue={initialEmail} required />
           </label>
           <label>Mot de passe
-            <input name="password" type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={8} maxLength={128} aria-describedby={mode === "register" ? "password-help" : undefined} required />
+            <input name="password" type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={8} maxLength={128} aria-describedby={mode !== "login" ? "password-help" : undefined} required />
           </label>
           <button className="show-password" type="button" onClick={() => setShowPassword(value => !value)}>{showPassword ? "🙈 Cacher le mot de passe" : "👁 Afficher le mot de passe"}</button>
-          {mode === "register" && <small id="password-help" className="field-help">Choisissez au moins 8 caractères. Évitez votre nom et votre numéro de téléphone.</small>}
-          {mode === "register" && (
+          {mode !== "login" && <small id="password-help" className="field-help">Choisissez au moins 8 caractères. Évitez votre nom et votre numéro de téléphone.</small>}
+          {mode !== "login" && (
             <label>Confirmer le mot de passe
               <input name="confirmation" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} maxLength={128} required />
             </label>
           )}
           <button className="confirm" type="submit" disabled={pending}>
-            {pending ? "Patientez…" : mode === "login" ? "Se connecter" : "Créer mon compte"}
+            {pending ? "Patientez…" : mode === "login" ? "Se connecter" : mode === "register" ? "Créer mon compte" : "Changer mon mot de passe"}
           </button>
         </form>
-        <small>Chaque compte possède ses propres données et sa propre boutique.</small>
+        {mode === "login" && <button className="forgot-password" type="button" onClick={() => changeMode("reset")}>J’ai oublié mon mot de passe</button>}
+        <small>{mode === "reset" ? "Vous serez reconnecté automatiquement après le changement." : "Chaque compte possède ses propres données et sa propre boutique."}</small>
       </section>
     </main>
   );

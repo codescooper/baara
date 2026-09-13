@@ -16,6 +16,9 @@ export function PilotDashboard() {
   const [inviteCode, setInviteCode] = useState("");
   const [inviteState, setInviteState] = useState<"idle" | "sending" | "error">("idle");
   const [inviteCopied, setInviteCopied] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetCode, setResetCode] = useState("");
+  const [resetState, setResetState] = useState<"idle" | "sending" | "error">("idle");
 
   useEffect(() => {
     fetch("/api/feedback")
@@ -44,6 +47,16 @@ export function PilotDashboard() {
       setInviteCopied(false);
       setInviteState("idle");
     } catch { setInviteState("error"); }
+  };
+
+  const createPasswordReset = async (event: React.FormEvent) => {
+    event.preventDefault(); setResetState("sending"); setResetCode("");
+    try {
+      const response = await fetch("/api/password-resets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: resetEmail }) });
+      const result = await readApiJson<{ code?: string }>(response, "Impossible de créer ce code.");
+      if (!result.code) throw new Error("Code absent");
+      setResetCode(result.code); setResetState("idle");
+    } catch { setResetState("error"); }
   };
 
   const openCount =
@@ -120,6 +133,13 @@ export function PilotDashboard() {
         </form>
         {inviteCode && <div className="invite-result" role="status"><div><span>Code personnel créé</span><strong>{inviteCode}</strong><small>Le lien remplit déjà le code et l&rsquo;e-mail du testeur.</small></div><div className="invite-actions"><button type="button" onClick={() => navigator.clipboard?.writeText(inviteCode)}>Copier seulement le code</button><button type="button" onClick={async () => { await navigator.clipboard?.writeText(invitationMessage); setInviteCopied(true); }}>{inviteCopied ? "Message copié ✓" : "Copier le message complet"}</button></div></div>}
         {inviteState === "error" && <p className="restore-error">Impossible de créer cette invitation.</p>}
+      </section>
+
+      <section className="panel beta-invite-card recovery-card">
+        <div><p className="eyebrow">AIDE À LA CONNEXION</p><h2>Créer un code de récupération</h2><p>À utiliser uniquement après avoir vérifié l’identité du testeur. Le code expire après 30 minutes et ne fonctionne qu’une fois.</p></div>
+        <form onSubmit={createPasswordReset}><label>Adresse e-mail du compte<input required type="email" value={resetEmail} onChange={(event) => setResetEmail(event.target.value)} placeholder="testeur@exemple.com" /></label><button className="solid-button" type="submit" disabled={resetState === "sending"}>{resetState === "sending" ? "Création…" : "Créer le code"}</button></form>
+        {resetCode && <div className="invite-result" role="status"><div><span>Code de récupération</span><strong>{resetCode}</strong><small>À saisir dans « J’ai oublié mon mot de passe ».</small></div><div className="invite-actions"><button type="button" onClick={() => navigator.clipboard?.writeText(`Bonjour, voici votre code BARAFOR : ${resetCode}\n\nOuvrez ${window.location.origin}/connexion?mode=reset&email=${encodeURIComponent(resetEmail)} puis choisissez un nouveau mot de passe. Ce code expire dans 30 minutes et ne fonctionne qu’une fois.`)}>Copier le message</button></div></div>}
+        {resetState === "error" && <p className="restore-error">Compte introuvable ou code impossible à créer.</p>}
       </section>
 
       <section className="panel feedback-inbox">
