@@ -71,7 +71,7 @@ export function useCart(products: Product[], ownerKey: string) {
         "sale",
         `Vente ${receipt.id}`,
         receipt.total,
-        { method, items: receipt.items },
+        { saleId: receipt.id, method, items: receipt.items },
         ownerKey
       );
 

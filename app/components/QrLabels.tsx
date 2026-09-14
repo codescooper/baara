@@ -10,7 +10,7 @@ import { ProductVisual } from "./ProductVisual";
 
 type PrintFormat = "a4" | "roll";
 
-export function QrLabels({ products, shop }: { products: Product[]; shop: Shop }) {
+export function QrLabels({ products, shop, onPrint }: { products: Product[]; shop: Shop; onPrint?: (format: PrintFormat, count: number) => void }) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set(products.flatMap((product) => product.qrId ? [product.qrId] : [])));
   const [format, setFormat] = useState<PrintFormat>("a4");
   const [images, setImages] = useState<Record<string, string>>({});
@@ -66,7 +66,7 @@ export function QrLabels({ products, shop }: { products: Product[]; shop: Shop }
     <section className="panel qr-controls">
       <div className="qr-control-row"><button className="outline-button" type="button" onClick={selectAll}>Tout sélectionner</button><button className="outline-button" type="button" onClick={() => setSelected(new Set())}>Tout enlever</button><strong>{chosen.length} sélectionné(s)</strong></div>
       <fieldset><legend>Format d&rsquo;impression</legend><label><input type="radio" name="format" checked={format === "a4"} onChange={() => setFormat("a4")} /> Feuille A4 à découper</label><label><input type="radio" name="format" checked={format === "roll"} onChange={() => setFormat("roll")} /> Petite imprimante 40 × 30 mm</label></fieldset>
-      <button className="confirm" type="button" disabled={!chosen.length || !publicOrigin} onClick={() => window.print()}>🖨 Imprimer {chosen.length || "les"} étiquette(s)</button>
+      <button className="confirm" type="button" disabled={!chosen.length || !publicOrigin} onClick={() => { onPrint?.(format, chosen.length); window.print(); }}>🖨 Imprimer {chosen.length || "les"} étiquette(s)</button>
       <button className="outline-button qr-download" type="button" disabled={!chosen.length || chosen.some((product) => !product.qrId || !images[product.qrId])} onClick={downloadSheet}>↓ Télécharger la planche</button>
       <small>Dans la fenêtre d&rsquo;impression, vous pouvez aussi choisir « Enregistrer en PDF ».</small>
     </section>

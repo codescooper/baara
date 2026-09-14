@@ -82,7 +82,7 @@ export type Shop = {
 };
 
 export type JournalEvent = {
-  id: number;
+  id: number | string;
   event_type:
     | "sale"
     | "expense"
@@ -92,11 +92,27 @@ export type JournalEvent = {
     | "payment"
     | "cancellation"
     | "closure"
-    | "restore";
+    | "restore"
+    | "stock"
+    | "catalog"
+    | "qr"
+    | "qr_print"
+    | "team"
+    | "access";
   label: string;
   amount: number;
   reference: string;
   created_at: string;
+  metadata?: {
+    actorEmail?: string;
+    actorName?: string;
+    actorRole?: string;
+    method?: string;
+    purchaseCost?: number | null;
+    saleAmount?: number;
+    grossProfit?: number | null;
+    detail?: string;
+  };
 };
 
 export type PilotFeedback = {

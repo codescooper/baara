@@ -106,6 +106,51 @@ async function syncReceiptCatalog(ownerId: string, body: Snapshot) {
   }
 }
 
+async function auditProductChanges(
+  current: Snapshot,
+  next: Snapshot,
+  context: { ownerId: string; memberId?: string; role: ShopRole },
+  user: { userId: string; email: string; displayName: string },
+  savedAt: string,
+) {
+  const before = new Map((current.products || []).map((product) => [product.id, product]));
+  const after = new Map((next.products || []).map((product) => [product.id, product]));
+  const ids = new Set([...before.keys(), ...after.keys()]);
+  const stock: Array<{ product: string; before: number; after: number; delta: number }> = [];
+  const catalog: Array<{ product: string; change: string; fields?: string[] }> = [];
+  const qr: Array<{ product: string; change: string }> = [];
+
+  for (const id of ids) {
+    const previous = before.get(id);
+    const product = after.get(id);
+    if (!previous && product) {
+      catalog.push({ product: product.name, change: "ajout" });
+      if (product.qrId) qr.push({ product: product.name, change: "QR attribué" });
+      continue;
+    }
+    if (previous && !product) {
+      catalog.push({ product: previous.name, change: "suppression" });
+      continue;
+    }
+    if (!previous || !product) continue;
+    const oldStock = Number(previous.stock) || 0;
+    const newStock = Number(product.stock) || 0;
+    if (oldStock !== newStock) stock.push({ product: product.name, before: oldStock, after: newStock, delta: newStock - oldStock });
+    const fieldLabels: Array<[keyof typeof product, string]> = [
+      ["name", "nom"], ["price", "prix de vente"], ["cost", "prix d’achat"], ["unit", "unité"],
+      ["min", "seuil"], ["emoji", "visuel"], ["imageUrl", "photo"],
+    ];
+    const changed = fieldLabels.filter(([key]) => previous[key] !== product[key]).map(([, label]) => label);
+    if (changed.length) catalog.push({ product: product.name, change: "modification", fields: changed });
+    if (previous.qrId !== product.qrId) qr.push({ product: product.name, change: product.qrId ? "QR attribué ou renouvelé" : "QR retiré" });
+  }
+
+  const common = { ownerId: context.ownerId, memberId: context.memberId, subjectUserId: user.userId, actorUserId: user.userId, actorEmail: user.email };
+  if (stock.length) await appendAccessAudit({ ...common, action: "stock_adjusted", reason: `${stock.length} produit${stock.length > 1 ? "s" : ""} · stock ajusté`, after: stock.slice(0, 50), metadata: { role: context.role, actorName: user.displayName, savedAt } });
+  if (catalog.length) await appendAccessAudit({ ...common, action: "catalog_updated", reason: `${catalog.length} produit${catalog.length > 1 ? "s" : ""} · catalogue modifié`, after: catalog.slice(0, 50), metadata: { role: context.role, actorName: user.displayName, savedAt } });
+  if (qr.length) await appendAccessAudit({ ...common, action: "qr_updated", reason: `${qr.length} produit${qr.length > 1 ? "s" : ""} · QR modifié`, after: qr.slice(0, 50), metadata: { role: context.role, actorName: user.displayName, savedAt } });
+}
+
 export async function GET() {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
@@ -142,6 +187,7 @@ export async function PUT(request: Request) {
   ).bind(access.ownerId, access.ownerEmail, payload, savedAt).run();
   await syncQrCatalog(access.ownerId, next);
   await syncReceiptCatalog(access.ownerId, next);
+  await auditProductChanges(current, next, access, user, savedAt);
   if (access.memberId && JSON.stringify(current.products || []) !== JSON.stringify(next.products || [])) {
     for (const permissionKey of ["adjustStock", "manageCatalog", "manageQr"] as const) {
       for (const grantId of access.activeGrantIds[permissionKey] || []) {

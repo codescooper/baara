@@ -24,7 +24,7 @@ export const formatEventDate = (iso: string) =>
   new Intl.DateTimeFormat("fr-FR", {
     dateStyle: "medium",
     timeStyle: "short",
-  }).format(new Date(`${iso}Z`));
+  }).format(new Date(/[zZ]|[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`));
 
 /** Calculate real profit using product cost data */
 export const calculateProfit = (
@@ -126,6 +126,12 @@ export const EVENT_LABELS: Record<string, string> = {
   cancellation: "Annulation",
   closure: "Clôture",
   restore: "Restauration",
+  stock: "Stock",
+  catalog: "Catalogue",
+  qr: "QR code",
+  qr_print: "Impression QR",
+  team: "Équipe",
+  access: "Accès",
 };
 
 export const EXPENSE_CATEGORIES = [

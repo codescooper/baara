@@ -18,7 +18,7 @@ export async function GET() {
   if ("error" in context) return context.error;
   const [grants, audit] = await env.DB.batch([
     env.DB.prepare("SELECT g.id, g.member_id, g.permission_key, g.effect, g.starts_at, g.ends_at, g.reason, g.revoked_at, g.created_at, u.name AS member_name, u.email AS member_email FROM access_grants g JOIN shop_members m ON m.id = g.member_id JOIN local_users u ON u.id = m.user_id WHERE g.owner_id = ? ORDER BY g.created_at DESC LIMIT 200").bind(context.access.ownerId),
-    env.DB.prepare("SELECT a.id, a.member_id, a.action, a.permission_key, a.grant_id, a.before_json, a.after_json, a.reason, a.actor_email, a.event_hash, a.created_at, u.name AS member_name, u.email AS member_email FROM access_audit_events a LEFT JOIN shop_members m ON m.id = a.member_id LEFT JOIN local_users u ON u.id = m.user_id WHERE a.owner_id = ? ORDER BY a.created_at DESC LIMIT 250").bind(context.access.ownerId),
+    env.DB.prepare("SELECT a.id, a.member_id, a.action, a.permission_key, a.grant_id, a.before_json, a.after_json, a.reason, a.actor_email, a.event_hash, a.created_at, u.name AS member_name, u.email AS member_email FROM access_audit_events a LEFT JOIN shop_members m ON m.id = a.member_id LEFT JOIN local_users u ON u.id = m.user_id WHERE a.owner_id = ? AND a.action IN ('member_created','member_access_link_created','member_suspended','member_reactivated','role_changed','permanent_permissions_changed','temporary_permission_granted','temporary_permission_denied','temporary_permission_revoked','temporary_privilege_used') ORDER BY a.created_at DESC LIMIT 250").bind(context.access.ownerId),
   ]);
   return Response.json({ grants: grants.results, audit: audit.results }, { headers: { "Cache-Control": "private, no-store" } });
 }

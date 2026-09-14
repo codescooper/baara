@@ -211,7 +211,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
           {view === "stock" && state.permissions.viewStock && (
             <Stock products={state.products} setProducts={state.updateProducts} currency={state.shop.currency} onOpenQr={() => setView("qr")} showCost={state.permissions.viewSensitiveFinance} canAdjustStock={state.permissions.adjustStock} canManageCatalog={state.permissions.manageCatalog} canManageQr={state.permissions.manageQr} />
           )}
-          {view === "qr" && state.permissions.manageQr && <QrLabels products={state.products} shop={state.shop} />}
+          {view === "qr" && state.permissions.manageQr && <QrLabels products={state.products} shop={state.shop} onPrint={(format, count) => recordAppEvent("qr_print", `Impression de ${count} QR · ${format === "a4" ? "A4" : "rouleau"}`, 0, { format, count })} />}
           {view === "partage" && state.permissions.manageShare && <ShareCenter />}
           {view === "depenses" && state.permissions.manageExpenses && (
             <Expenses
@@ -230,7 +230,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
               currency={state.shop.currency}
             />
           )}
-          {view === "journal" && state.permissions.viewDailyBalance && <Journal currency={state.shop.currency} />}
+          {view === "journal" && state.permissions.viewDailyBalance && <Journal currency={state.shop.currency} showSensitiveFinance={state.permissions.viewSensitiveFinance} />}
           {view === "outils" && state.permissions.closeDay && (
             <PilotTools
               shop={state.shop}
