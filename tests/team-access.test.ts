@@ -35,4 +35,5 @@ test("un changement de mot de passe invalide tous les anciens liens", async () =
   const route = await readFile(new URL("../app/api/auth/reset-password/route.ts", import.meta.url), "utf8");
   assert.match(route, /WHERE email = \? AND used_at IS NULL/);
   assert.match(route, /DELETE FROM local_sessions WHERE user_id/);
+  assert.match(route, /clearAuthFailures\(request, email\)/);
 });

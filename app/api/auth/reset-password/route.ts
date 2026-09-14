@@ -41,6 +41,7 @@ async function resetPassword(request: Request) {
     env.DB.prepare("INSERT INTO local_sessions(token_hash, user_id, expires_at, created_at) VALUES(?, ?, ?, CURRENT_TIMESTAMP)").bind(session.tokenHash, account.id, session.expiresAt),
   ]);
   await clearAuthFailures(request, `reset:${email}`);
+  await clearAuthFailures(request, email);
   return Response.json({ ok: true }, { headers: { "Set-Cookie": localSessionCookie(session.token) } });
 }
 
