@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { getChatGPTUser } from "../chatgpt-auth";
+import { normalizeResetCode } from "../lib/password-resets";
 import LocalSignIn from "./LocalSignIn";
 
 export const dynamic = "force-dynamic";
@@ -11,8 +12,10 @@ export default async function ConnexionPage({
   searchParams: Promise<{ deconnexion?: string; mode?: string; return_to?: string; invitation?: string; email?: string; code?: string }>;
 }) {
   const params = await searchParams;
-  if (await getChatGPTUser()) redirect("/boutique");
+  const currentUser = await getChatGPTUser();
+  const linkedReset = params.mode === "reset" && Boolean(params.email && params.code);
+  if (currentUser && !linkedReset) redirect("/boutique");
   const returnTo = params.return_to?.startsWith("/") && !params.return_to.startsWith("//") ? params.return_to : "/boutique";
   const initialMode = params.mode === "register" ? "register" : params.mode === "reset" ? "reset" : "login";
-  return <LocalSignIn signedOut={params.deconnexion === "1"} initialMode={initialMode} returnTo={returnTo} invitation={params.invitation || ""} initialEmail={params.email || ""} initialResetCode={params.code || ""} />;
+  return <LocalSignIn signedOut={params.deconnexion === "1"} initialMode={initialMode} returnTo={returnTo} invitation={params.invitation || ""} initialEmail={params.email || ""} initialResetCode={normalizeResetCode(params.code || "")} switchingAccount={Boolean(currentUser && linkedReset)} />;
 }

@@ -1,15 +1,15 @@
 import { env } from "cloudflare:workers";
 import { createSessionValues, hashPassword, isAuthRateLimited, isSameOrigin, localSessionCookie, normalizeEmail, randomHex, recordAuthFailure, secureEqual, clearAuthFailures } from "../../../lib/local-auth";
-import { hashResetCode } from "../../../lib/password-resets";
+import { hashResetCode, normalizeResetCode } from "../../../lib/password-resets";
 
 async function resetPassword(request: Request) {
   if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée" }, { status: 403 });
   let body: { email?: unknown; code?: unknown; password?: unknown };
   try { body = await request.json(); } catch { return Response.json({ error: "Données invalides" }, { status: 400 }); }
   const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
-  const code = typeof body.code === "string" ? body.code : "";
+  const code = typeof body.code === "string" ? normalizeResetCode(body.code) : "";
   const password = typeof body.password === "string" ? body.password : "";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8 || password.length > 128 || code.length > 80)
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8 || password.length > 128 || !/^RESET-[A-F0-9]{4}(?:-[A-F0-9]{4}){3}$/.test(code))
     return Response.json({ error: "Vérifiez l’adresse, le code et le nouveau mot de passe." }, { status: 400 });
   if (await isAuthRateLimited(request, `reset:${email}`)) return Response.json({ error: "Trop de tentatives. Réessayez dans 15 minutes." }, { status: 429 });
 

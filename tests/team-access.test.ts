@@ -24,8 +24,10 @@ test("le lien préremplit l’e-mail et le code de première connexion", async (
   const page = await readFile(new URL("../app/connexion/page.tsx", import.meta.url), "utf8");
   const form = await readFile(new URL("../app/connexion/LocalSignIn.tsx", import.meta.url), "utf8");
   const team = await readFile(new URL("../app/components/TeamManagement.tsx", import.meta.url), "utf8");
-  assert.match(page, /initialResetCode=\{params\.code/);
-  assert.match(form, /defaultValue=\{initialResetCode\}/);
+  assert.match(page, /normalizeResetCode\(params\.code/);
+  assert.match(form, /type="hidden" value=\{initialResetCode\}/);
+  assert.match(form, /Compte à activer/);
+  assert.match(form, /history\.replaceState/);
   assert.match(team, /Aider à se connecter/);
   assert.match(team, /Ouvrir WhatsApp/);
   assert.match(team, /Aucun e-mail automatique n’est envoyé/);

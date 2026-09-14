@@ -1,6 +1,9 @@
-import { hashSessionToken, randomHex } from "./auth-crypto";
+import { hashSessionToken, randomHex } from "./auth-crypto.ts";
 
-export const normalizeResetCode = (value: string) => value.trim().toUpperCase();
+export const normalizeResetCode = (value: string) => {
+  const normalized = value.trim().toUpperCase();
+  return normalized.match(/RESET-[A-F0-9]{4}(?:-[A-F0-9]{4}){3}/)?.[0] || normalized;
+};
 
 export const createResetCode = () => {
   const raw = randomHex(8).toUpperCase();

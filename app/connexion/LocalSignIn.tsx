@@ -1,16 +1,22 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { readApiJson } from "../lib/http";
 
 type Mode = "login" | "register" | "reset";
 
-export default function LocalSignIn({ signedOut, initialMode, returnTo, invitation, initialEmail, initialResetCode }: { signedOut: boolean; initialMode: Mode; returnTo: string; invitation: string; initialEmail: string; initialResetCode: string }) {
+export default function LocalSignIn({ signedOut, initialMode, returnTo, invitation, initialEmail, initialResetCode, switchingAccount }: { signedOut: boolean; initialMode: Mode; returnTo: string; invitation: string; initialEmail: string; initialResetCode: string; switchingAccount: boolean }) {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    if (initialMode !== "reset" || !initialEmail || !initialResetCode) return;
+    const clean = `/connexion?mode=reset&email=${encodeURIComponent(initialEmail)}&code=${encodeURIComponent(initialResetCode)}&return_to=${encodeURIComponent(returnTo)}`;
+    window.history.replaceState(null, "", clean);
+  }, [initialEmail, initialMode, initialResetCode, returnTo]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -60,7 +66,7 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo, invitati
         <p>
           {mode === "login"
             ? "Connectez-vous pour retrouver vos ventes, votre stock et vos crédits."
-            : mode === "register" ? "Un compte personnel suffit pour créer et gérer votre boutique Barafor." : "Entrez le code de récupération transmis par l’équipe BARAFOR."}
+            : mode === "register" ? "Un compte personnel suffit pour créer et gérer votre boutique Barafor." : initialResetCode ? "Le lien est reconnu. Choisissez maintenant votre nouveau mot de passe." : "Entrez le code de récupération transmis par l’équipe BARAFOR."}
         </p>
 
         {mode !== "reset" ? <div className="auth-tabs" role="tablist" aria-label="Type d’accès">
@@ -69,6 +75,7 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo, invitati
         </div> : <button className="auth-back reset-back" type="button" onClick={() => changeMode("login")}>← Revenir à la connexion</button>}
 
         {signedOut && <p className="auth-success" role="status">Vous êtes bien déconnecté.</p>}
+        {switchingAccount && mode === "reset" && <p className="auth-notice" role="status">Ce lien va ouvrir le compte <b>{initialEmail}</b> sur cet appareil.</p>}
         {error && <p className="auth-error" role="alert">{error}</p>}
 
         <form className="auth-form" onSubmit={submit}>
@@ -77,21 +84,22 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo, invitati
               <input name="name" type="text" autoComplete="name" minLength={2} maxLength={80} required />
             </label>
           )}
-          {mode === "reset" && (
+          {mode === "reset" && !initialResetCode && (
             <label>Code de récupération
-              <input name="resetCode" type="text" autoComplete="one-time-code" defaultValue={initialResetCode} placeholder="RESET-XXXX-XXXX-XXXX-XXXX" required />
+              <input name="resetCode" type="text" autoComplete="one-time-code" placeholder="RESET-XXXX-XXXX-XXXX-XXXX" required />
               <small className="field-help">Ce code ne fonctionne qu’une fois et pendant une durée limitée.</small>
             </label>
           )}
+          {mode === "reset" && initialResetCode && <input name="resetCode" type="hidden" value={initialResetCode} />}
           {mode === "register" && (
             <label>Code d&rsquo;invitation bêta
               <input name="inviteCode" type="text" defaultValue={invitation} autoComplete="one-time-code" placeholder="BARAFOR-XXXX-XXXX-XXXX" aria-describedby="invite-help" required />
               <small id="invite-help" className="field-help">Ce code vous est envoyé par l&rsquo;équipe BARAFOR. Il protège les données du groupe pilote.</small>
             </label>
           )}
-          <label>Adresse e-mail
+          {mode === "reset" && initialEmail ? <><input name="email" type="hidden" value={initialEmail} /><div className="activation-account"><small>Compte à activer</small><strong>{initialEmail}</strong><span>✓ Lien reconnu</span></div></> : <label>Adresse e-mail
             <input name="email" type="email" autoComplete="email" maxLength={160} defaultValue={initialEmail} required />
-          </label>
+          </label>}
           <label>Mot de passe
             <input name="password" type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={8} maxLength={128} aria-describedby={mode !== "login" ? "password-help" : undefined} required />
           </label>
