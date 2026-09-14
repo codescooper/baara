@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { BackupData, Expense, Receipt, View } from "../types";
-import { averageBasket, calculateProfit, countSales, decrementStock, restoreSaleStock, speakSummary as speakSummaryFn, todaysExpenses, todaysSales } from "../lib/utils";
+import { averageBasket, calculateProfit, calculateSalesCost, countSales, decrementStock, restoreSaleStock, speakSummary as speakSummaryFn, todaysExpenses, todaysSales } from "../lib/utils";
 import { publishReceipt, recordEvent } from "../lib/sync";
 import { useBaaraState } from "../hooks/useBaaraState";
 import { useCart } from "../hooks/useCart";
@@ -66,6 +66,8 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
   const todaySales = todaysSales(state.sales).filter((sale) => !sale.cancelled);
   const todayExpenses = todaysExpenses(state.expenses);
   const salesTotal = todaySales.reduce((sum, s) => sum + s.total, 0);
+  const purchaseCost = calculateSalesCost(todaySales);
+  const grossProfit = Math.round(salesTotal - purchaseCost);
   const expensesTotal = todayExpenses.reduce((sum, expense) => sum + expense.amount, 0);
   const profit = calculateProfit(todaySales, todayExpenses);
   const salesCount = countSales(todaySales);
@@ -180,6 +182,8 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
           {view === "accueil" && (
             <Dashboard
               salesTotal={salesTotal}
+              purchaseCost={purchaseCost}
+              grossProfit={grossProfit}
               expensesTotal={expensesTotal}
               profit={profit}
               salesCount={salesCount}

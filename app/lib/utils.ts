@@ -27,6 +27,18 @@ export const formatEventDate = (iso: string) =>
   }).format(new Date(/[zZ]|[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`));
 
 /** Calculate real profit using product cost data */
+export const calculateSalesCost = (
+  sales: { items: ReceiptItem[]; cancelled?: boolean }[]
+): number => Math.round(sales
+  .filter((sale) => !sale.cancelled)
+  .reduce(
+    (sum, sale) => sum + sale.items.reduce(
+      (itemSum, item) => itemSum + (item.cost ?? 0) * item.qty,
+      0,
+    ),
+    0,
+  ));
+
 export const calculateProfit = (
   sales: { total: number; items: ReceiptItem[]; cancelled?: boolean }[],
   expenses: { amount: number }[]
@@ -35,14 +47,7 @@ export const calculateProfit = (
     .filter((s) => !s.cancelled)
     .reduce((sum, s) => sum + s.total, 0);
 
-  const totalCost = sales
-    .filter((s) => !s.cancelled)
-    .reduce(
-      (sum, s) =>
-        sum +
-        s.items.reduce((itemSum, item) => itemSum + (item.cost ?? 0) * item.qty, 0),
-      0
-    );
+  const totalCost = calculateSalesCost(sales);
 
   const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
   return Math.round(totalRevenue - totalCost - totalExpenses);

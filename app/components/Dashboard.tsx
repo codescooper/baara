@@ -6,6 +6,8 @@ import { ProductVisual } from "./ProductVisual";
 
 type Props = {
   salesTotal: number;
+  purchaseCost: number;
+  grossProfit: number;
   expensesTotal: number;
   profit: number;
   salesCount: number;
@@ -19,8 +21,9 @@ type Props = {
   permissions: ShopPermissions;
 };
 
-export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBasket, low, onView, onSpeak, currency, productCount, showSensitiveFinance, permissions }: Props) {
+export function Dashboard({ salesTotal, purchaseCost, grossProfit, expensesTotal, profit, salesCount, avgBasket, low, onView, onSpeak, currency, productCount, showSensitiveFinance, permissions }: Props) {
   const nextStep = productCount === 0 && permissions.manageCatalog ? "stock" : salesCount === 0 && permissions.sell ? "caisse" : null;
+  const grossMarginRate = salesTotal > 0 ? Math.round((grossProfit / salesTotal) * 100) : 0;
   return (
     <div className="page-grid">
       {nextStep && <section className="getting-started" aria-labelledby="getting-started-title">
@@ -32,6 +35,10 @@ export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBa
           <span className="pill">AUJOURD&rsquo;HUI</span>
           <p>Chiffre d&rsquo;affaires</p>
           <strong>{money(salesTotal, currency)}</strong>
+          {showSensitiveFinance && <div className="hero-finance-strip">
+            <span><small>Coût d&rsquo;achat</small><b>{money(purchaseCost, currency)}</b></span>
+            <span><small>Bénéfice brut</small><b>{money(grossProfit, currency)}</b></span>
+          </div>}
         </div>
         <button className="listen" onClick={onSpeak}>
           <span>◖))</span>
@@ -76,11 +83,20 @@ export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBa
 
       {permissions.viewDailyBalance && <section className="stats-row">
         {showSensitiveFinance && <article>
-          <span className="stat-icon mint">↗</span>
+          <span className="stat-icon blue">▣</span>
           <div>
-            <small>Bénéfice estimé</small>
-            <strong>{money(profit, currency)}</strong>
+            <small>Prix de vente total</small>
+            <strong>{money(salesTotal, currency)}</strong>
+            <p>Chiffre d&rsquo;affaires du jour</p>
           </div>
+        </article>}
+        {showSensitiveFinance && <article>
+          <span className="stat-icon cream">↙</span>
+          <div><small>Prix d&rsquo;achat total</small><strong>{money(purchaseCost, currency)}</strong><p>Coût des produits vendus</p></div>
+        </article>}
+        {showSensitiveFinance && <article className="finance-highlight">
+          <span className="stat-icon mint">↗</span>
+          <div><small>Bénéfice brut</small><strong>{money(grossProfit, currency)}</strong><p>Marge brute : {grossMarginRate} %</p></div>
         </article>}
         <article>
           <span className="stat-icon cream">↙</span>
@@ -99,6 +115,10 @@ export function Dashboard({ salesTotal, expensesTotal, profit, salesCount, avgBa
             </p>
           </div>
         </article>
+        {showSensitiveFinance && <article className="finance-result">
+          <span className="stat-icon mint">=</span>
+          <div><small>Résultat estimé</small><strong>{money(profit, currency)}</strong><p>Bénéfice brut − dépenses</p></div>
+        </article>}
       </section>}
 
       <section className="panel stock-alerts">
