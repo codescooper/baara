@@ -9,7 +9,7 @@ type Grant = { id: string; member_id: string; permission_key: CustomPermissionKe
 type Audit = { id: string; action: string; permission_key?: CustomPermissionKey | null; grant_id?: string | null; before_json: string; after_json: string; reason: string; actor_email: string; event_hash: string; created_at: string; member_name?: string | null; member_email?: string | null };
 
 const actionLabels: Record<string, string> = {
-  member_created: "Compte ajouté", member_suspended: "Accès suspendu", member_reactivated: "Accès réactivé", role_changed: "Profil modifié", permanent_permissions_changed: "Droits habituels modifiés", temporary_permission_granted: "Droit temporaire accordé", temporary_permission_denied: "Restriction temporaire ajoutée", temporary_permission_revoked: "Accès temporaire arrêté", temporary_privilege_used: "Privilège temporaire utilisé",
+  member_created: "Compte ajouté", member_access_link_created: "Lien de connexion préparé", member_suspended: "Accès suspendu", member_reactivated: "Accès réactivé", role_changed: "Profil modifié", permanent_permissions_changed: "Droits habituels modifiés", temporary_permission_granted: "Droit temporaire accordé", temporary_permission_denied: "Restriction temporaire ajoutée", temporary_permission_revoked: "Accès temporaire arrêté", temporary_privilege_used: "Privilège temporaire utilisé",
 };
 
 const parseServerDate = (value: string) => new Date(value.endsWith("Z") || value.includes("+") ? value : `${value}Z`);

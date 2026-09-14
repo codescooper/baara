@@ -32,7 +32,7 @@ async function resetPassword(request: Request) {
   const passwordHash = await hashPassword(password, salt);
   const session = await createSessionValues();
   const useCode = reset
-    ? env.DB.prepare("UPDATE password_reset_codes SET used_at = CURRENT_TIMESTAMP WHERE code_hash = ? AND used_at IS NULL").bind(codeHash)
+    ? env.DB.prepare("UPDATE password_reset_codes SET used_at = CURRENT_TIMESTAMP WHERE email = ? AND used_at IS NULL").bind(email)
     : env.DB.prepare("INSERT INTO password_reset_codes(code_hash, email, created_by, expires_at, created_at, used_at) VALUES(?, ?, 'emergency', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(codeHash, email);
   await env.DB.batch([
     env.DB.prepare("UPDATE local_users SET password_hash = ?, password_salt = ? WHERE id = ?").bind(passwordHash, salt, account.id),

@@ -6,7 +6,7 @@ import { readApiJson } from "../lib/http";
 
 type Mode = "login" | "register" | "reset";
 
-export default function LocalSignIn({ signedOut, initialMode, returnTo, invitation, initialEmail }: { signedOut: boolean; initialMode: Mode; returnTo: string; invitation: string; initialEmail: string }) {
+export default function LocalSignIn({ signedOut, initialMode, returnTo, invitation, initialEmail, initialResetCode }: { signedOut: boolean; initialMode: Mode; returnTo: string; invitation: string; initialEmail: string; initialResetCode: string }) {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -79,7 +79,7 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo, invitati
           )}
           {mode === "reset" && (
             <label>Code de récupération
-              <input name="resetCode" type="text" autoComplete="one-time-code" placeholder="RESET-XXXX-XXXX-XXXX-XXXX" required />
+              <input name="resetCode" type="text" autoComplete="one-time-code" defaultValue={initialResetCode} placeholder="RESET-XXXX-XXXX-XXXX-XXXX" required />
               <small className="field-help">Ce code ne fonctionne qu’une fois et pendant une durée limitée.</small>
             </label>
           )}

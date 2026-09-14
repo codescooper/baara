@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { hashPassword, isSameOrigin, normalizeEmail, randomHex } from "../../lib/local-auth";
+import { createResetCode, hashResetCode } from "../../lib/password-resets";
 import { getShopAccess } from "../../lib/shop-access";
 import { isStaffRole, permissionsForRole, sanitizePermissionOverrides } from "../../lib/permissions";
 import { appendAccessAudit } from "../../lib/access-audit";
@@ -34,15 +35,13 @@ export async function POST(request: Request) {
   if ("error" in context) return context.error;
   if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée" }, { status: 403 });
 
-  let body: { name?: unknown; email?: unknown; password?: unknown; role?: unknown };
+  let body: { name?: unknown; email?: unknown; role?: unknown };
   try { body = await request.json(); } catch { return Response.json({ error: "Données invalides" }, { status: 400 }); }
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
-  const password = typeof body.password === "string" ? body.password : "";
   const role = typeof body.role === "string" ? body.role : "cashier";
   if (name.length < 2 || name.length > 80) return Response.json({ error: "Indiquez le nom de la personne." }, { status: 400 });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160) return Response.json({ error: "Adresse e-mail invalide." }, { status: 400 });
-  if (password.length < 8 || password.length > 128) return Response.json({ error: "Le mot de passe temporaire doit contenir au moins 8 caractères." }, { status: 400 });
   if (!isStaffRole(role)) return Response.json({ error: "Profil invalide." }, { status: 400 });
 
   const existing = await env.DB.prepare("SELECT id FROM local_users WHERE email = ? LIMIT 1").bind(email).first();
@@ -51,13 +50,15 @@ export async function POST(request: Request) {
   const userId = crypto.randomUUID();
   const memberId = crypto.randomUUID();
   const salt = randomHex(16);
-  const passwordHash = await hashPassword(password, salt);
+  const passwordHash = await hashPassword(randomHex(32), salt);
+  const activationCode = createResetCode();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO local_users(id, name, email, password_hash, password_salt, created_at) VALUES(?, ?, ?, ?, ?, CURRENT_TIMESTAMP)").bind(userId, name, email, passwordHash, salt),
     env.DB.prepare("INSERT INTO shop_members(id, shop_owner_id, user_id, role, status, created_by, created_at, updated_at) VALUES(?, ?, ?, ?, 'active', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(memberId, context.access.ownerId, userId, role, context.user.userId),
+    env.DB.prepare("INSERT INTO password_reset_codes(code_hash, email, created_by, expires_at, created_at) VALUES(?, ?, ?, datetime('now', '+48 hours'), CURRENT_TIMESTAMP)").bind(await hashResetCode(activationCode), email, context.user.userId),
   ]);
   await appendAccessAudit({ ownerId: context.access.ownerId, memberId, subjectUserId: userId, actorUserId: context.user.userId, actorEmail: context.user.email, action: "member_created", after: { name, email, role, status: "active" }, reason: "Ajout à l’équipe" });
-  return Response.json({ ok: true, member: { id: memberId, name, email, role, status: "active" } }, { status: 201 });
+  return Response.json({ ok: true, member: { id: memberId, name, email, role, status: "active" }, activation: { code: activationCode, email, expiresInHours: 48 } }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {
