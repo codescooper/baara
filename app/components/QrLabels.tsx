@@ -18,7 +18,7 @@ export function QrLabels({ products, shop }: { products: Product[]; shop: Shop }
   const [browserOrigin, setBrowserOrigin] = useState("");
   const configuredOrigin = process.env.NEXT_PUBLIC_BAARA_PUBLIC_ORIGIN || "";
   const publicOrigin = (configuredOrigin || browserOrigin).replace(/\/$/, "");
-  const permanentOriginReady = Boolean(configuredOrigin) || process.env.NODE_ENV !== "production";
+  const isBetaOrigin = !configuredOrigin && Boolean(browserOrigin);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setBrowserOrigin(window.location.origin));
@@ -60,13 +60,13 @@ export function QrLabels({ products, shop }: { products: Product[]; shop: Shop }
   return <div className="qr-module">
     <section className="panel qr-intro">
       <div><p className="eyebrow">ÉTIQUETTES PRODUITS</p><h2>Créer et imprimer les QR</h2><p>Le QR d&rsquo;un produit ne change pas si vous modifiez son nom ou son prix. Sélectionnez les produits, choisissez le papier, puis imprimez.</p></div>
-      <div className={`qr-origin-note ${permanentOriginReady ? "" : "missing"}`}><b>{permanentOriginReady ? "Adresse permanente" : "Impression bloquée"}</b><span>{configuredOrigin || (permanentOriginReady ? publicOrigin : "Domaine permanent à configurer")}</span><small>{permanentOriginReady ? "Gardez ce domaine après la migration pour que les étiquettes déjà imprimées continuent de fonctionner." : "L’équipe BARAFOR doit d’abord configurer le domaine qui restera actif après la migration."}</small></div>
+      <div className={`qr-origin-note ${isBetaOrigin ? "beta" : ""}`}><b>{isBetaOrigin ? "Test d’impression activé" : "Adresse permanente"}</b><span>{publicOrigin || "Préparation de l’adresse…"}</span><small>{isBetaOrigin ? "Ces QR utilisent l’adresse bêta actuelle. Ils sont faits pour vos essais ; imprimez la série définitive après le choix du domaine permanent." : "Gardez ce domaine après la migration pour que les étiquettes déjà imprimées continuent de fonctionner."}</small></div>
     </section>
 
     <section className="panel qr-controls">
       <div className="qr-control-row"><button className="outline-button" type="button" onClick={selectAll}>Tout sélectionner</button><button className="outline-button" type="button" onClick={() => setSelected(new Set())}>Tout enlever</button><strong>{chosen.length} sélectionné(s)</strong></div>
       <fieldset><legend>Format d&rsquo;impression</legend><label><input type="radio" name="format" checked={format === "a4"} onChange={() => setFormat("a4")} /> Feuille A4 à découper</label><label><input type="radio" name="format" checked={format === "roll"} onChange={() => setFormat("roll")} /> Petite imprimante 40 × 30 mm</label></fieldset>
-      <button className="confirm" type="button" disabled={!chosen.length || !permanentOriginReady} onClick={() => window.print()}>🖨 Imprimer {chosen.length || "les"} étiquette(s)</button>
+      <button className="confirm" type="button" disabled={!chosen.length || !publicOrigin} onClick={() => window.print()}>🖨 Imprimer {chosen.length || "les"} étiquette(s)</button>
       <button className="outline-button qr-download" type="button" disabled={!chosen.length || chosen.some((product) => !product.qrId || !images[product.qrId])} onClick={downloadSheet}>↓ Télécharger la planche</button>
       <small>Dans la fenêtre d&rsquo;impression, vous pouvez aussi choisir « Enregistrer en PDF ».</small>
     </section>

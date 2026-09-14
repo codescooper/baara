@@ -208,6 +208,9 @@ test("product QR identifiers survive product edits and support both print format
   assert.match(qr, /product\.qrId/);
   assert.match(qr, /Feuille A4 à découper/);
   assert.match(qr, /Petite imprimante 40 × 30 mm/);
+  assert.match(qr, /Test d’impression activé/);
+  assert.match(qr, /disabled=\{!chosen\.length \|\| !publicOrigin\}/);
+  assert.doesNotMatch(qr, /Impression bloquée/);
   assert.match(sync, /product_qr_catalog/);
 });
 
