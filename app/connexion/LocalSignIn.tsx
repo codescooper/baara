@@ -6,7 +6,7 @@ import { readApiJson } from "../lib/http";
 
 type Mode = "login" | "register" | "reset";
 
-export default function LocalSignIn({ signedOut, initialMode, returnTo, invitation, initialEmail, initialResetCode, switchingAccount }: { signedOut: boolean; initialMode: Mode; returnTo: string; invitation: string; initialEmail: string; initialResetCode: string; switchingAccount: boolean }) {
+export default function LocalSignIn({ signedOut, sessionExpired, initialMode, returnTo, invitation, initialEmail, initialResetCode, switchingAccount }: { signedOut: boolean; sessionExpired: boolean; initialMode: Mode; returnTo: string; invitation: string; initialEmail: string; initialResetCode: string; switchingAccount: boolean }) {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -75,6 +75,7 @@ export default function LocalSignIn({ signedOut, initialMode, returnTo, invitati
         </div> : <button className="auth-back reset-back" type="button" onClick={() => changeMode("login")}>← Revenir à la connexion</button>}
 
         {signedOut && <p className="auth-success" role="status">Vous êtes bien déconnecté.</p>}
+        {sessionExpired && <p className="auth-notice" role="status"><b>Votre session a expiré.</b><br />Reconnectez-vous : BARAFOR vous ramènera à la gestion de l’équipe.</p>}
         {switchingAccount && mode === "reset" && <p className="auth-notice" role="status">Ce lien va ouvrir le compte <b>{initialEmail}</b> sur cet appareil.</p>}
         {error && <p className="auth-error" role="alert">{error}</p>}
 

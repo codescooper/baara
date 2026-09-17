@@ -6,7 +6,10 @@ import {
   secureEqual,
 } from "./auth-crypto";
 
-const SESSION_DURATION_SECONDS = 60 * 60 * 24 * 7;
+// A shop can remain open on a shared mobile device for several days. The
+// session stays revocable from logout/team suspension, while avoiding weekly
+// interruptions in the middle of an operation.
+const SESSION_DURATION_SECONDS = 60 * 60 * 24 * 30;
 
 export { hashPassword, randomHex, secureEqual };
 

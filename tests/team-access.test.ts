@@ -39,3 +39,15 @@ test("un changement de mot de passe invalide tous les anciens liens", async () =
   assert.match(route, /DELETE FROM local_sessions WHERE user_id/);
   assert.match(route, /clearAuthFailures\(request, email\)/);
 });
+
+test("une session expirée conserve le sous-compte saisi et revient à l’équipe", async () => {
+  const team = await readFile(new URL("../app/components/TeamManagement.tsx", import.meta.url), "utf8");
+  const page = await readFile(new URL("../app/boutique/page.tsx", import.meta.url), "utf8");
+  const auth = await readFile(new URL("../app/connexion/LocalSignIn.tsx", import.meta.url), "utf8");
+  assert.match(team, /credentials: "same-origin"/);
+  assert.match(team, /response\.status === 401/);
+  assert.match(team, /TEAM_DRAFT_KEY/);
+  assert.match(team, /\/boutique\?view=equipe/);
+  assert.match(page, /allowedViews/);
+  assert.match(auth, /Votre session a expiré/);
+});

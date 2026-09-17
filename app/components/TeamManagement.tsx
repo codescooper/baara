@@ -8,7 +8,29 @@ import { AccessHistory } from "./AccessHistory";
 
 type Member = { id: string; name: string; email: string; role: StaffRole; status: "active" | "suspended"; customPermissions: Partial<ShopPermissions>; effectivePermissions: ShopPermissions; created_at?: string };
 type Activation = { name: string; email: string; code: string; expiresInHours: number };
+type TeamDraft = { name?: string; email?: string; role?: StaffRole };
 const roleOptions: StaffRole[] = ["cashier", "seller", "manager", "stock", "reception", "technician"];
+const TEAM_DRAFT_KEY = "barafor:pending-team-member";
+
+const readTeamDraft = (): TeamDraft | null => {
+  if (typeof window === "undefined") return null;
+  try { return JSON.parse(sessionStorage.getItem(TEAM_DRAFT_KEY) || "null") as TeamDraft | null; }
+  catch { sessionStorage.removeItem(TEAM_DRAFT_KEY); return null; }
+};
+
+const reconnectToTeam = () => {
+  const returnTo = encodeURIComponent("/boutique?view=equipe");
+  window.location.replace(`/connexion?session=expired&return_to=${returnTo}`);
+};
+
+const teamFetch = async (input: string, init?: RequestInit) => {
+  const response = await fetch(input, { ...init, credentials: "same-origin", cache: "no-store" });
+  if (response.status === 401) {
+    reconnectToTeam();
+    throw new Error("Votre session a expiré. Reconnexion en cours…");
+  }
+  return response;
+};
 
 export function TeamManagement() {
   const [members, setMembers] = useState<Member[]>([]);
@@ -18,12 +40,16 @@ export function TeamManagement() {
   const [error, setError] = useState("");
   const [activation, setActivation] = useState<Activation | null>(null);
 
-  const load = () => fetch("/api/team").then((response) => readApiJson<{ members: Member[] }>(response, "Impossible de charger l’équipe.")).then((data) => setMembers(data.members));
-  useEffect(() => { void load().catch((reason) => setError(reason instanceof Error ? reason.message : "Impossible de charger l’équipe.")); }, []);
+  const load = () => teamFetch("/api/team").then((response) => readApiJson<{ members: Member[] }>(response, "Impossible de charger l’équipe.")).then((data) => setMembers(data.members));
+  useEffect(() => {
+    const resumeTimer = sessionStorage.getItem(TEAM_DRAFT_KEY) ? window.setTimeout(() => setAdding(true), 0) : null;
+    void load().catch((reason) => setError(reason instanceof Error ? reason.message : "Impossible de charger l’équipe."));
+    return () => { if (resumeTimer !== null) window.clearTimeout(resumeTimer); };
+  }, []);
 
   const update = async (member: Member, values: { role?: StaffRole; status?: "active" | "suspended"; permissions?: Partial<ShopPermissions> }) => {
     setError("");
-    const response = await fetch("/api/team", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: member.id, ...values }) });
+    const response = await teamFetch("/api/team", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: member.id, ...values }) });
     await readApiJson(response, "Impossible de modifier ce profil.");
     setNotice(values.status === "suspended" ? "Accès suspendu immédiatement." : "Profil mis à jour.");
     await load();
@@ -32,7 +58,7 @@ export function TeamManagement() {
   const prepareAccess = async (member: Member) => {
     setError(""); setNotice("");
     try {
-      const response = await fetch("/api/team/access-link", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ memberId: member.id }) });
+      const response = await teamFetch("/api/team/access-link", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ memberId: member.id }) });
       const data = await readApiJson<{ activation: Activation }>(response, "Impossible de préparer le lien de connexion.");
       setActivation(data.activation);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Impossible de préparer le lien de connexion."); }
@@ -60,22 +86,25 @@ export function TeamManagement() {
       {!members.length && <div className="journal-empty guided-empty"><span>👥</span><b>Vous gérez encore la boutique seul</b><p>Ajoutez la première personne et choisissez exactement ce qu’elle peut faire.</p></div>}
     </section>
     <AccessHistory members={members.map(({ id, name, email }) => ({ id, name, email }))} />
-    {adding && <AddMemberModal onClose={() => setAdding(false)} onCreated={async (created) => { setAdding(false); setActivation(created); setNotice("Compte créé. Envoyez maintenant le lien d’activation à cette personne."); await load(); }} />}
+    {adding && <AddMemberModal onClose={() => { sessionStorage.removeItem(TEAM_DRAFT_KEY); setAdding(false); }} onCreated={async (created) => { setAdding(false); setActivation(created); setNotice("Compte créé. Envoyez maintenant le lien d’activation à cette personne."); await load(); }} />}
     {customizing && <PermissionsModal member={customizing} onClose={() => setCustomizing(null)} onSave={async (permissions) => { await update(customizing, { permissions }); setCustomizing(null); }} />}
   </div>;
 }
 
 function AddMemberModal({ onClose, onCreated }: { onClose: () => void; onCreated: (activation: Activation) => Promise<void> }) {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<StaffRole>("cashier");
+  const [draft] = useState(readTeamDraft);
+  const [name, setName] = useState(draft?.name || "");
+  const [email, setEmail] = useState(draft?.email || "");
+  const [role, setRole] = useState<StaffRole>(draft?.role && roleOptions.includes(draft.role) ? draft.role : "cashier");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   return <div className="modal-backdrop"><form className="modal team-modal" role="dialog" aria-modal="true" aria-labelledby="team-add-title" onSubmit={async (event) => {
     event.preventDefault(); setSaving(true); setError("");
     try {
-      const response = await fetch("/api/team", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, email, role }) });
+      sessionStorage.setItem(TEAM_DRAFT_KEY, JSON.stringify({ name, email, role }));
+      const response = await teamFetch("/api/team", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, email, role }) });
       const data = await readApiJson<{ member: { name: string }; activation: Omit<Activation, "name"> }>(response, "Impossible de créer ce compte.");
+      sessionStorage.removeItem(TEAM_DRAFT_KEY);
       await onCreated({ ...data.activation, name: data.member.name });
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Impossible de créer ce compte."); setSaving(false); }
   }}>
