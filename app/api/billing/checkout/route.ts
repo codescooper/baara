@@ -1,13 +1,14 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../../../server/runtime.ts";
 import { getChatGPTUser } from "../../../chatgpt-auth";
 import { createGeniusPayCheckout, geniusPayConfigured } from "../../../lib/geniuspay";
 import { isSameOrigin } from "../../../lib/local-auth";
-import { getShopAccess } from "../../../lib/shop-access";
+import { getShopAccess, isShopAccessDenied, shopAccessDeniedResponse } from "../../../lib/shop-access";
 
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
   const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
   if (!access.permissions.manageSubscription) return Response.json({ error: "Seul le propriétaire peut gérer l’abonnement." }, { status: 403 });
   if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée" }, { status: 403 });
   if (!geniusPayConfigured()) return Response.json({ error: "GeniusPay n’est pas encore configuré.", code: "not_configured" }, { status: 503 });

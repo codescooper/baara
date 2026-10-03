@@ -1,0 +1,16 @@
+node_modules
+.git
+.next
+.openai
+.env*
+data
+*.sqlite*
+*.db
+build
+dist
+worker
+vite.config.ts
+*.log
+*.tsbuildinfo
+examples
+

@@ -43,3 +43,11 @@ next-env.d.ts
 /outputs/
 /work/
 /.npm-cache/
+
+# Private VPS data / exports
+data/
+*.sqlite
+*.sqlite-*
+*.db
+.env.vps
+*.tsbuildinfo

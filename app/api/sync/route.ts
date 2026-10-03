@@ -1,7 +1,10 @@
-import { env } from "cloudflare:workers";
+import { readBoundedBody } from "../../lib/upload-guard";
+import { withKeyLock } from "../../../server/locks.ts";
+import { isSameOrigin } from "../../lib/local-auth";
+import { env } from "../../../server/runtime.ts";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { isAdminUserId } from "../../lib/admin";
-import { getShopAccess } from "../../lib/shop-access";
+import { getShopAccess, isShopAccessDenied, shopAccessDeniedResponse } from "../../lib/shop-access";
 import { appendAccessAudit } from "../../lib/access-audit";
 import type { ShopPermissions, ShopRole } from "../../types";
 
@@ -15,7 +18,8 @@ type Snapshot = {
   [key: string]: unknown;
 };
 
-const publicUser = (user: Awaited<ReturnType<typeof getChatGPTUser>> & {}, access: { role: ShopRole; permissions: ShopPermissions }) => ({
+const publicUser = (user: Awaited<ReturnType<typeof getChatGPTUser>> & {}, access: { ownerId: string; role: ShopRole; permissions: ShopPermissions }) => ({
+  shopId: access.ownerId,
   email: user.email,
   name: user.displayName,
   provider: user.authProvider,
@@ -79,31 +83,20 @@ function mergeStaffSnapshot(incoming: Snapshot, current: Snapshot, permissions: 
   };
 }
 
-async function syncQrCatalog(ownerId: string, body: Snapshot) {
-  if (!body.shop || !Array.isArray(body.products)) return;
-  const products = body.products.filter((product) =>
-    Number.isInteger(product.id) && typeof product.name === "string" && typeof product.price === "number" &&
-    typeof product.unit === "string" && typeof product.qrId === "string" && /^[0-9a-f-]{20,64}$/i.test(product.qrId),
-  ).slice(0, 500);
-  await env.DB.prepare("UPDATE product_qr_catalog SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE owner_id = ?").bind(ownerId).run();
-  for (let offset = 0; offset < products.length; offset += 80) {
-    await env.DB.batch(products.slice(offset, offset + 80).map((product) => env.DB.prepare(
-      "INSERT INTO product_qr_catalog(qr_id, owner_id, product_id, product_name, shop_name, price, currency, unit, active, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP) ON CONFLICT(qr_id) DO UPDATE SET product_name=excluded.product_name, shop_name=excluded.shop_name, price=excluded.price, currency=excluded.currency, unit=excluded.unit, active=1, updated_at=CURRENT_TIMESTAMP WHERE product_qr_catalog.owner_id=excluded.owner_id",
-    ).bind(product.qrId, ownerId, product.id, product.name.slice(0, 160), body.shop!.name.slice(0, 160), Math.max(0, Math.round(product.price)), body.shop!.currency.slice(0, 12), product.unit.slice(0, 40))));
+function catalogStatements(ownerId: string, body: Snapshot) {
+  const statements = [env.DB.prepare("UPDATE product_qr_catalog SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE owner_id = ?").bind(ownerId)];
+  if (!body.shop) return statements;
+  for (const product of (body.products || []).slice(0, 500)) {
+    if (!Number.isInteger(product.id) || typeof product.name !== "string" || typeof product.price !== "number" || typeof product.unit !== "string" || !/^[0-9a-f-]{20,64}$/i.test(product.qrId || "")) continue;
+    // A changed QR must remove the old (owner,product) key before inserting the new one.
+    statements.push(env.DB.prepare("DELETE FROM product_qr_catalog WHERE owner_id = ? AND product_id = ? AND qr_id <> ?").bind(ownerId, product.id, product.qrId));
+    statements.push(env.DB.prepare("INSERT INTO product_qr_catalog(qr_id, owner_id, product_id, product_name, shop_name, price, currency, unit, active, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP) ON CONFLICT(qr_id) DO UPDATE SET product_name=excluded.product_name, shop_name=excluded.shop_name, price=excluded.price, currency=excluded.currency, unit=excluded.unit, active=1, updated_at=CURRENT_TIMESTAMP WHERE product_qr_catalog.owner_id=excluded.owner_id").bind(product.qrId, ownerId, product.id, product.name.slice(0,160), body.shop.name.slice(0,160), Math.max(0,Math.round(product.price)), body.shop.currency.slice(0,12), product.unit.slice(0,40)));
   }
-}
-
-async function syncReceiptCatalog(ownerId: string, body: Snapshot) {
-  if (!body.shop || !Array.isArray(body.sales)) return;
-  const receipts = body.sales.filter((receipt) =>
-    typeof receipt.id === "string" && typeof receipt.qrToken === "string" && /^[0-9a-f-]{36}$/i.test(receipt.qrToken) &&
-    typeof receipt.total === "number" && typeof receipt.method === "string" && typeof receipt.createdAt === "string" && Array.isArray(receipt.items),
-  ).slice(0, 1000);
-  for (let offset = 0; offset < receipts.length; offset += 60) {
-    await env.DB.batch(receipts.slice(offset, offset + 60).map((receipt) => env.DB.prepare(
-      "INSERT INTO receipt_qr_catalog(qr_token, owner_id, receipt_id, shop_name, currency, total, payment_method, items_json, cancelled, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(qr_token) DO UPDATE SET shop_name=excluded.shop_name, currency=excluded.currency, total=excluded.total, payment_method=excluded.payment_method, items_json=excluded.items_json, cancelled=excluded.cancelled, updated_at=CURRENT_TIMESTAMP WHERE receipt_qr_catalog.owner_id=excluded.owner_id",
-    ).bind(receipt.qrToken, ownerId, receipt.id.slice(0, 80), body.shop!.name.slice(0, 160), body.shop!.currency.slice(0, 12), Math.max(0, Math.round(receipt.total)), receipt.method.slice(0, 40), JSON.stringify(receipt.items.map(({ name, qty, price }) => ({ name: name.slice(0, 160), qty, price })).slice(0, 100)), receipt.cancelled ? 1 : 0, receipt.createdAt)));
+  for (const receipt of (body.sales || []).slice(0, 1000)) {
+    if (typeof receipt.id !== "string" || !/^[0-9a-f-]{36}$/i.test(receipt.qrToken || "") || typeof receipt.total !== "number" || typeof receipt.method !== "string" || typeof receipt.createdAt !== "string" || !Array.isArray(receipt.items)) continue;
+    statements.push(env.DB.prepare("INSERT INTO receipt_qr_catalog(qr_token, owner_id, receipt_id, shop_name, currency, total, payment_method, items_json, cancelled, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(qr_token) DO UPDATE SET shop_name=excluded.shop_name, currency=excluded.currency, total=excluded.total, payment_method=excluded.payment_method, items_json=excluded.items_json, cancelled=excluded.cancelled, updated_at=CURRENT_TIMESTAMP WHERE receipt_qr_catalog.owner_id=excluded.owner_id").bind(receipt.qrToken,ownerId,receipt.id.slice(0,80),body.shop.name.slice(0,160),body.shop.currency.slice(0,12),Math.max(0,Math.round(receipt.total)),receipt.method.slice(0,40),JSON.stringify(receipt.items.slice(0,100).map(({name,qty,price})=>({name:name.slice(0,160),qty,price}))),receipt.cancelled?1:0,receipt.createdAt));
   }
+  return statements;
 }
 
 async function auditProductChanges(
@@ -155,6 +148,7 @@ export async function GET() {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
   const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
   const row = await env.DB.prepare("SELECT payload, updated_at FROM user_snapshots WHERE owner_id = ?").bind(access.ownerId).first<{ payload: string; updated_at: string }>();
   const snapshot = row ? JSON.parse(row.payload) as Snapshot : null;
   return Response.json({
@@ -168,25 +162,42 @@ export async function PUT(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
   const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
+  if (request.headers.get("x-barafor-shop") !== access.ownerId) return Response.json({ error: "La boutique active a changé. Rechargez la page ; votre copie locale reste conservée.", code: "shop_scope_changed" }, { status: 412 });
+  if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée" }, { status: 403 });
+  const bounded = await readBoundedBody(request, MAX_PAYLOAD, 0);
+  if (bounded.status === "too-large") return Response.json({ error: "Données trop volumineuses" }, { status: 413 });
+  if (bounded.status !== "ok") return Response.json({ error: "Corps illisible" }, { status: 400 });
   let incoming: Snapshot;
-  try { incoming = await request.json() as Snapshot; } catch { return Response.json({ error: "JSON invalide" }, { status: 400 }); }
+  try { incoming = JSON.parse(new TextDecoder().decode(bounded.bytes)) as Snapshot; } catch { return Response.json({ error: "JSON invalide" }, { status: 400 }); }
   if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return Response.json({ error: "Données invalides" }, { status: 400 });
+  return withKeyLock(`sync:${access.ownerId}`, async () => {
   const existing = await env.DB.prepare("SELECT payload FROM user_snapshots WHERE owner_id = ?").bind(access.ownerId).first<{ payload: string }>();
   const currentVersion = await env.DB.prepare("SELECT updated_at FROM user_snapshots WHERE owner_id = ?").bind(access.ownerId).first<{ updated_at: string }>();
   const expectedVersion = request.headers.get("x-barafor-version");
-  if (expectedVersion && currentVersion && expectedVersion !== currentVersion.updated_at) {
-    return Response.json({ error: "La boutique a été modifiée sur un autre appareil. Rechargez la page avant de reprendre." }, { status: 409 });
+  // A write without a version is treated as a conflict too: the previous guard only ran
+  // when the client claimed a version, so a stale client could overwrite silently
+  // (AUDIT D1). The answer carries the server revision and state so the client can show
+  // an explicit choice instead of losing data.
+  if (currentVersion && expectedVersion !== currentVersion.updated_at) {
+    const current = existing ? JSON.parse(existing.payload) as Snapshot : null;
+    return Response.json({
+      error: expectedVersion
+        ? "La boutique a été modifiée sur un autre appareil. Choisissez la version à conserver."
+        : "Cet appareil doit d'abord charger la dernière version de la boutique. Aucune donnée n'a été écrasée.",
+      conflict: true,
+      updatedAt: currentVersion.updated_at,
+      snapshot: current && access.permissions.viewSensitiveFinance ? current : current ? snapshotForPermissions(current, access.permissions) : null,
+    }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
   }
   const current = existing ? JSON.parse(existing.payload) as Snapshot : {};
   const next = access.role === "owner" ? incoming : mergeStaffSnapshot(incoming, current, access.permissions);
   const payload = JSON.stringify(next);
   if (payload.length > MAX_PAYLOAD) return Response.json({ error: "Données trop volumineuses" }, { status: 413 });
-  const savedAt = new Date().toISOString();
-  await env.DB.prepare(
+  const savedAt = new Date(Math.max(Date.now(), Date.parse(currentVersion?.updated_at || "") + 1 || 0)).toISOString();
+  await env.DB.batch([env.DB.prepare(
     "INSERT INTO user_snapshots(owner_id, owner_email, payload, updated_at) VALUES(?, ?, ?, ?) ON CONFLICT(owner_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at",
-  ).bind(access.ownerId, access.ownerEmail, payload, savedAt).run();
-  await syncQrCatalog(access.ownerId, next);
-  await syncReceiptCatalog(access.ownerId, next);
+  ).bind(access.ownerId, access.ownerEmail, payload, savedAt), ...catalogStatements(access.ownerId, next)]);
   await auditProductChanges(current, next, access, user, savedAt);
   if (access.memberId && JSON.stringify(current.products || []) !== JSON.stringify(next.products || [])) {
     for (const permissionKey of ["adjustStock", "manageCatalog", "manageQr"] as const) {
@@ -196,4 +207,5 @@ export async function PUT(request: Request) {
     }
   }
   return Response.json({ ok: true, updatedAt: savedAt });
+  });
 }

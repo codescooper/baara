@@ -1,42 +1,82 @@
-# Migration de BARAFOR vers `baara.awema.cloud`
+# Mise en production de BARAFOR sur le KVM4
 
-## État actuel
+## Cible retenue
 
-- La version de production reste disponible sur `https://qr-shop-afrique.codescooper.chatgpt.site`.
-- Le domaine `baara.awema.cloud` est rattaché au même projet Sites et attend la validation DNS/SSL.
-- Les URL QR existantes continuent de fonctionner sur l'ancien domaine pendant et après le basculement.
-- La connexion Google est livrée mais masquée tant que les identifiants Google Cloud ne sont pas configurés.
+`baara.awema.cloud` servira l'application directement depuis le KVM4 de La Ruche (`187.124.167.106`). Il ne s'agit pas d'une redirection vers Sites.
 
-## DNS à créer chez le gestionnaire de `awema.cloud`
+Une seule branche est déployable : `main`. Le serveur consulte cette branche toutes les cinq minutes. Chaque nouveau commit suit le même parcours :
 
-| Type | Nom | Valeur |
-| --- | --- | --- |
-| CNAME | `baara` | `custom-domains.chatgpt.site.` |
-| TXT | `_openai-site-verification.baara` | `openai-site-verification=FRWZr7PseRwY42N-35AP2UlqSs-2fg0JaIuypvOfV6I` |
-| TXT | `_cf-custom-hostname.baara` | `e326ae98-84b4-45d2-bb3c-1d037d58b4f2` |
+1. récupération du commit sans accepter de réécriture d'historique ;
+2. construction d'une image Docker immuable, avec types, tests et build ;
+3. démarrage d'un candidat isolé sur une base temporaire ;
+4. sauvegarde chiffrée des données réelles ;
+5. remplacement du seul conteneur BARAFOR ;
+6. contrôle de santé Docker puis HTTPS ;
+7. retour à l'image précédente si un contrôle échoue.
 
-Si la zone DNS est gérée par Cloudflare, laisser d'abord le CNAME en mode **DNS uniquement** jusqu'à l'activation du certificat.
+Les mises à jour ne se font donc jamais en modifiant des fichiers dans le conteneur ou en copiant manuellement une branche sur le VPS.
 
-## Google Cloud
+## Données et compatibilité
 
-Créer un client OAuth 2.0 de type **Application Web** avec :
+- La base SQLite et les photos privées restent dans `/opt/awema-barafort/data`, hors de l'image Docker.
+- Les migrations SQL sont versionnées dans `drizzle/`, contrôlées par empreinte et appliquées une seule fois.
+- La sauvegarde quotidienne existante à 04:20 UTC est conservée ; une sauvegarde supplémentaire est obligatoire avant chaque bascule.
+- Une migration ratée n'entraîne jamais de restauration automatique de la base. Cette décision reste manuelle pour éviter d'effacer des écritures récentes.
+- La version Sites reste accessible pendant la préparation. Ses données D1 ne sont pas automatiquement identiques à la base SQLite du KVM4 : leur import doit faire l'objet d'une répétition séparée avant la bascule des testeurs.
 
-- origine JavaScript autorisée : `https://baara.awema.cloud` ;
+## DNS
+
+Créer ou remplacer l'enregistrement suivant chez le gestionnaire de `awema.cloud` :
+
+| Type | Nom | Valeur | Proxy |
+| --- | --- | --- | --- |
+| A | `baara` | `187.124.167.106` | DNS uniquement pendant la validation |
+
+Supprimer les anciens enregistrements Sites de `baara` s'ils existent. Ne pas modifier `barafort.awema.cloud` : ce domaine reste le filet de sécurité et maintient l'accès aux anciens QR.
+
+## Connexion Google
+
+Dans Google Cloud, créer un client OAuth 2.0 de type **Application Web** avec :
+
+- origine JavaScript : `https://baara.awema.cloud` ;
 - URI de redirection : `https://baara.awema.cloud/api/auth/google/callback` ;
 - scopes : `openid`, `email`, `profile`.
 
-Enregistrer ensuite `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET` dans les secrets de l'hébergement, puis activer `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true`. Le secret ne doit jamais être ajouté au dépôt.
+Ajouter `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` et `GOOGLE_REDIRECT_ORIGIN=https://baara.awema.cloud` uniquement dans `/opt/awema-barafort/production.env`. Passer ensuite `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true` dans l'unité de déploiement et relancer une version. Aucun secret ne doit entrer dans Git.
 
-## Ordre de basculement
+## Commandes opérateur
 
-1. Créer les trois enregistrements DNS.
-2. Attendre que le domaine et le certificat soient actifs.
-3. Tester la landing, la connexion classique, un QR produit et un reçu sur le nouveau domaine.
-4. Configurer le client Google et effectuer un test avec un compte existant, puis une inscription avec invitation bêta.
-5. Remplacer `BAARA_PUBLIC_ORIGIN` et `NEXT_PUBLIC_BAARA_PUBLIC_ORIGIN` par `https://baara.awema.cloud`.
-6. Publier une nouvelle version ; seuls les nouveaux QR utiliseront alors le nouveau domaine.
-7. Conserver l'ancien domaine actif pendant au moins toute la durée de vie des QR déjà imprimés.
+```bash
+# voir la planification
+systemctl list-timers awema-barafort-deploy.timer
+
+# déclencher sans attendre le prochain passage
+systemctl start awema-barafort-deploy.service
+
+# suivre le déploiement
+journalctl -u awema-barafort-deploy.service -f
+
+# voir la version réellement active
+cat /opt/awema-barafort/deployed.sha
+docker inspect --format '{{.Config.Image}}' awema-barafort
+
+# suspendre/reprendre les mises à jour automatiques
+systemctl disable --now awema-barafort-deploy.timer
+systemctl enable --now awema-barafort-deploy.timer
+```
+
+Un commit refusé est mémorisé dans `/opt/awema-barafort/failed.sha` et n'est pas retenté toutes les cinq minutes. Le commit correctif suivant déclenche un nouveau parcours complet.
+
+## Bascule finale vers `baara.awema.cloud`
+
+1. Déployer et tester la version courante via `barafort.awema.cloud`.
+2. Répéter l'import des données bêta Sites dans une copie, comparer comptes, boutiques, produits, ventes, membres, QR, reçus et photos.
+3. Créer l'enregistrement A de `baara` et vérifier le certificat HTTPS.
+4. Tester connexion, inscription avec invitation, Google, caisse, scan QR, reçu, équipe, impression et partage en lecture seule.
+5. Passer `BARAFOR_PUBLIC_ORIGIN=https://baara.awema.cloud` dans l'unité systemd et `BAARA_PUBLIC_ORIGIN` dans l'environnement privé, puis redéployer.
+6. Annoncer une courte fenêtre de gel, exporter une dernière fois D1, importer le delta, vérifier les totaux et ouvrir le nouveau domaine.
+7. Garder Sites et `barafort.awema.cloud` en lecture de secours tant que les anciens QR doivent rester valides.
 
 ## Retour arrière
 
-En cas d'incident, remettre les deux variables d'origine publique sur `https://qr-shop-afrique.codescooper.chatgpt.site` et redéployer la dernière version stable. Ne pas supprimer le domaine personnalisé ni les tables OAuth : ils n'affectent pas la connexion par mot de passe lorsqu'ils sont désactivés.
+Le script remet automatiquement l'image précédente si le conteneur ou l'URL de santé échoue. En cas de problème métier après une bascule saine, l'opérateur désactive le timer, place l'ancien tag dans `/opt/awema-barafort/deploy.env`, puis relance uniquement le service `web`. La restauration des données n'est faite qu'après comparaison de la sauvegarde et des écritures reçues depuis la bascule.

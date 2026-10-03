@@ -1,14 +1,16 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../../../server/runtime.ts";
 
 import {
   createSessionValues,
+  clearRateFailures,
   hashPassword,
-  isAuthRateLimited,
+  isRateLimited,
   isSameOrigin,
   localSessionCookie,
   normalizeEmail,
-  recordAuthFailure,
   randomHex,
+  recordRateFailures,
+  registrationRateBuckets,
 } from "../../../lib/local-auth";
 import { betaInvitesRequired, getBootstrapAdmin, hashInviteCode } from "../../../lib/beta-invites";
 
@@ -29,8 +31,13 @@ async function register(request: Request) {
   const password = typeof body.password === "string" ? body.password : "";
   const inviteCode = typeof body.inviteCode === "string" ? body.inviteCode : "";
 
-  if (await isAuthRateLimited(request, "__registration__", 10)) {
-    return Response.json({ error: "Trop de créations de compte. Réessayez dans 15 minutes." }, { status: 429 });
+  // Registrations are counted per address only for refused creations: a run of
+  // successful signups must never freeze the service for everybody (AUDIT S1).
+  if (await isRateLimited(registrationRateBuckets(request, email))) {
+    return Response.json(
+      { error: "Trop de créations de compte. Réessayez dans 15 minutes." },
+      { status: 429, headers: { "Retry-After": "900", "Cache-Control": "private, no-store" } },
+    );
   }
 
   if (name.length < 2 || name.length > 80) {
@@ -50,6 +57,7 @@ async function register(request: Request) {
     "SELECT id FROM local_users WHERE email = ? LIMIT 1",
   ).bind(email).first();
   if (existing) {
+    await recordRateFailures(registrationRateBuckets(request, email));
     return Response.json({ error: "Un compte utilise déjà cet e-mail" }, { status: 409 });
   }
 
@@ -65,15 +73,16 @@ async function register(request: Request) {
       const users = bootstrap
         ? await env.DB.prepare("SELECT COUNT(*) AS count FROM local_users").first<{ count: number }>()
         : null;
-      if (!bootstrap || Number(users?.count || 0) !== 0)
+      if (!bootstrap || Number(users?.count || 0) !== 0) {
+        await recordRateFailures(registrationRateBuckets(request, email));
         return Response.json({ error: "Invitation invalide, expirée ou prévue pour une autre adresse." }, { status: 403 });
+      }
       bootstrapUserId = bootstrap.userId;
       inviteHash = "";
     }
   }
 
   const userId = bootstrapUserId || crypto.randomUUID();
-  await recordAuthFailure(request, "__registration__");
   const salt = randomHex(16);
   const passwordHash = await hashPassword(password, salt);
   const session = await createSessionValues();
@@ -100,6 +109,7 @@ async function register(request: Request) {
     return Response.json({ error: "Impossible de créer ce compte" }, { status: 409 });
   }
 
+  await clearRateFailures(registrationRateBuckets(request, email));
   return Response.json(
     { ok: true },
     { status: 201, headers: { "Set-Cookie": localSessionCookie(session.token) } },

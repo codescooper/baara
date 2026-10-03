@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../../../server/runtime.ts";
 import { createSessionValues, hashPassword, isAuthRateLimited, isSameOrigin, localSessionCookie, normalizeEmail, randomHex, recordAuthFailure, secureEqual, clearAuthFailures } from "../../../lib/local-auth";
 import { hashResetCode, normalizeResetCode } from "../../../lib/password-resets";
 

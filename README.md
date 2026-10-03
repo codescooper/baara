@@ -13,7 +13,7 @@ BARAFOR est une application de gestion pour les commerçants africains : caisse,
 - **Journal** — preuves immuables, recherche, références uniques
 - **Reçus** — numéro, détail, partage (Web Share API), impression
 - **Hors ligne** — service worker, localStorage, file d'attente d'événements
-- **Sync cloud** — Cloudflare D1, synchronisation debounced
+- **Synchronisation serveur** — base SQLite privée, contrôle de version et gestion explicite des conflits
 - **PWA** — manifest, installable, standalone
 - **Comptes publics** — inscription, connexion, sessions sécurisées et données séparées par boutique
 - **Connexion Google** — OpenID Connect sécurisé avec PKCE, comptes existants conservés et invitations bêta respectées
@@ -57,7 +57,7 @@ app/
     useToast.ts         # Notifications
   lib/
     utils.ts            # Fonctions utilitaires
-    sync.ts             # Sync cloud + queue hors ligne
+    sync.ts             # Sync serveur + queue hors ligne
 api/
   auth/                 # Inscription, connexion et déconnexion publiques
   billing/              # Création du checkout GeniusPay
@@ -82,25 +82,26 @@ npm run dev
 ## Commandes
 
 - `npm run dev` — développement local
-- `npm run build` — build vinext
+- `npm run build` — build Next.js autonome
 - `npm test` — tests
 - `npm run lint` — ESLint
 - `npm run typecheck` — vérification TypeScript stricte
 - `npm run check` — lint, types, tests et build avant livraison
 - `npm run db:generate` — générer les migrations Drizzle
+- `npm run db:migrate` — appliquer et vérifier les migrations SQLite
 
 ## Technologies
 
-- Next.js 16 + React 19
-- Cloudflare Workers + D1
+- Next.js 16 autonome + React 19
+- SQLite compatible D1 derrière un adaptateur local
 - Drizzle ORM
 - Tailwind CSS 4
-- vinext (Cloudflare)
+- Docker, Traefik et systemd sur le KVM4
 - TypeScript 5.9
 
 ## Déploiement
 
-Le déploiement cible est **Cloudflare Workers** avec D1. La configuration est dans `.openai/hosting.json`.
+Le déploiement cible est le **KVM4 de La Ruche**. La branche unique `main` est construite, testée, sauvegardée et déployée automatiquement par les fichiers de `deploy/kvm4/`. Le détail opératoire et la bascule DNS sont décrits dans `MIGRATION_BAARA_AWEMA_CLOUD.md`.
 
 - BARAFOR utilise ses propres comptes protégés par mot de passe en local et en production.
 - Les secrets GeniusPay restent exclusivement dans l’environnement serveur ; voir `.env.example`.

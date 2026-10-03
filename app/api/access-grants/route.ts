@@ -1,14 +1,15 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../../server/runtime.ts";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { appendAccessAudit } from "../../lib/access-audit";
 import { isSameOrigin } from "../../lib/local-auth";
-import { getShopAccess } from "../../lib/shop-access";
+import { getShopAccess, isShopAccessDenied, shopAccessDeniedResponse } from "../../lib/shop-access";
 import { customizablePermissions } from "../../lib/permissions";
 
 async function requireOwner() {
   const user = await getChatGPTUser();
   if (!user) return { error: Response.json({ error: "Authentification requise" }, { status: 401 }) };
   const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return { error: shopAccessDeniedResponse(access) };
   if (!access.permissions.manageTeam) return { error: Response.json({ error: "Accès réservé au propriétaire." }, { status: 403 }) };
   return { user, access };
 }

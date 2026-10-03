@@ -10,7 +10,36 @@ export type AppState = {
   credits: Credit[];
 };
 
+// Server-authorized shop scope. Never migrate email-only caches automatically.
+export function localScopeKey(email: string, shopId: string): string {
+  if (!email || !shopId) throw new Error("Périmètre boutique manquant. Rechargez la page.");
+  return `v2:${JSON.stringify([email.toLowerCase(), shopId])}`;
+}
+export function shopIdFromScope(key: string): string {
+  if (!key.startsWith("v2:")) throw new Error("Périmètre boutique invalide.");
+  const parts = JSON.parse(key.slice(3));
+  if (!Array.isArray(parts) || typeof parts[1] !== "string" || !parts[1]) throw new Error("Périmètre boutique invalide.");
+  return parts[1];
+}
+export function legacyArchive(email: string): string {
+  const entries: Record<string, unknown> = {};
+  for (const prefix of ["baara-data:", "baara-conflict-copy:", "baara-sync-ack:", "baara-restore-checkpoint:", "baara-offline-queue:"]) {
+    const value = localStorage.getItem(prefix + email);
+    if (value !== null) entries[prefix] = value;
+  }
+  // Deliberately not baara-backup: this unscoped archive is for manual recovery only.
+  return JSON.stringify({ format: "baara-legacy-unscoped-archive", warning: "Ancienne boutique non identifiée. Ne pas importer automatiquement.", entries }, null, 2);
+}
+
 const STORAGE_PREFIX = "baara-data:";
+const acknowledgementKey = (key: string) => `baara-sync-ack:${key}`;
+export function acknowledgeLocal(key: string, state: AppState) {
+  try { localStorage.setItem(acknowledgementKey(key), JSON.stringify(state)); } catch { /* fail safe: next load presents a conflict */ }
+}
+export function hasUnsyncedLocal(key: string, cached: AppState, cloud: AppState | null) {
+  const local = JSON.stringify(cached);
+  return local !== JSON.stringify(cloud) && localStorage.getItem(acknowledgementKey(key)) !== local;
+}
 
 export const loadLocal = (key: string): AppState | null => {
   try {
@@ -31,15 +60,17 @@ export const saveLocal = (key: string, state: AppState): void => {
 };
 
 export const fetchSnapshot = async (): Promise<{
-  user: { email: string; name: string; provider: "chatgpt" | "local"; isAdmin: boolean; role: ShopRole; permissions: ShopPermissions };
+  user: { shopId: string; email: string; name: string; provider: "chatgpt" | "local"; isAdmin: boolean; role: ShopRole; permissions: ShopPermissions };
   snapshot: AppState | null;
   updatedAt: string | null;
 }> => {
   const response = await fetch("/api/sync");
-  const cloud = await readApiJson<{ user?: { email?: string; name?: string; provider?: string; isAdmin?: boolean; role?: ShopRole; permissions?: ShopPermissions }; snapshot?: AppState | null }>(response, "Impossible de récupérer vos données. Vérifiez votre connexion.");
+  const cloud = await readApiJson<{ user?: { shopId?: string; email?: string; name?: string; provider?: string; isAdmin?: boolean; role?: ShopRole; permissions?: ShopPermissions }; snapshot?: AppState | null }>(response, "Impossible de récupérer vos données. Vérifiez votre connexion.");
+  if (!cloud.user?.shopId || !cloud.user?.email) throw new Error("Périmètre boutique absent. Rechargez la page.");
   const ownerPermissions = permissionsForRole("owner");
   return {
     user: {
+      shopId: cloud.user.shopId,
       email: cloud.user?.email || "compte",
       name: cloud.user?.name || cloud.user?.email || "Compte Barafor",
       provider: cloud.user?.provider === "local" ? "local" : "chatgpt",
@@ -52,20 +83,79 @@ export const fetchSnapshot = async (): Promise<{
   };
 };
 
-export const pushSnapshot = async (state: AppState, expectedVersion: string | null): Promise<string> => {
+export type PushOutcome =
+  | { status: "synced"; updatedAt: string }
+  | { status: "conflict"; updatedAt: string | null; cloud: AppState | null };
+
+// A 409 is data, not a dead end: the server revision and state travel back with the
+// refusal so the shopkeeper can choose what to keep (AUDIT D1).
+export const pushSnapshot = async (state: AppState, expectedVersion: string | null, shopId: string): Promise<PushOutcome> => {
   const response = await fetch("/api/sync", {
     method: "PUT",
-    headers: { "content-type": "application/json", ...(expectedVersion ? { "x-barafor-version": expectedVersion } : {}) },
+    headers: { "content-type": "application/json", "x-barafor-shop": shopId, ...(expectedVersion ? { "x-barafor-version": expectedVersion } : {}) },
     body: JSON.stringify(state),
   });
+  if (response.status === 409) {
+    const raw = await response.text();
+    let payload: { updatedAt?: unknown; snapshot?: unknown } = {};
+    try { payload = raw ? JSON.parse(raw) as typeof payload : {}; } catch { payload = {}; }
+    return {
+      status: "conflict",
+      updatedAt: typeof payload.updatedAt === "string" ? payload.updatedAt : null,
+      cloud: (payload.snapshot as AppState | null) ?? null,
+    };
+  }
   const data = await readApiJson<{ ok?: boolean; updatedAt?: string }>(response, "La sauvegarde en ligne a échoué. Vos données restent sur cet appareil.");
-  return data.updatedAt || expectedVersion || "";
+  return { status: "synced", updatedAt: data.updatedAt || expectedVersion || "" };
 };
 
-export const publishReceipt = async (receipt: Receipt, shop: Shop): Promise<void> => {
+export type PendingConflict = {
+  local: AppState;
+  cloud: AppState | null;
+  cloudUpdatedAt: string | null;
+  savedAt: string;
+};
+
+const conflictCopyKey = (key: string) => `baara-conflict-copy:${key}`;
+
+// The local copy is written down before any resolution, so "keep cloud" can never
+// destroy unsynced sales without a recoverable trace.
+export const saveConflictCopy = (key: string, conflict: PendingConflict) => {
+  if (!key) throw new Error("Identité manquante pour conserver le conflit.");
+  const encoded = JSON.stringify(conflict);
+  localStorage.setItem(conflictCopyKey(key), encoded);
+  if (localStorage.getItem(conflictCopyKey(key)) !== encoded) throw new Error("Copie locale non conservée. Libérez de l’espace avant de continuer.");
+};
+export const completeConflictCopy = (key: string) => {
+  const raw = localStorage.getItem(conflictCopyKey(key));
+  if (raw) localStorage.setItem(conflictCopyKey(key), JSON.stringify({ ...JSON.parse(raw), resolved: true }));
+};
+
+export const readConflictCopy = (key: string): PendingConflict | null => {
+  try {
+    const raw = localStorage.getItem(conflictCopyKey(key));
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && !parsed.resolved ? parsed as PendingConflict : null;
+  } catch { return null; }
+};
+
+export type ConflictDecision = { state: AppState; version: string | null; push: boolean };
+
+// Pure decision table for the two explicit choices. Sending local data back always
+// requires adopting the version the server just reported, and choosing the cloud copy
+// always means not pushing the local one: neither path can overwrite silently.
+export const resolveConflict = (
+  choice: "local" | "cloud",
+  conflict: Pick<PendingConflict, "local" | "cloud" | "cloudUpdatedAt">,
+): ConflictDecision =>
+  choice === "cloud"
+    ? { state: conflict.cloud || { shop: null, products: [], expenses: [], sales: [], credits: [] }, version: conflict.cloudUpdatedAt, push: false }
+    : { state: conflict.local, version: conflict.cloudUpdatedAt, push: true };
+
+export const publishReceipt = async (receipt: Receipt, shop: Shop, scope: string): Promise<void> => {
   const response = await fetch("/api/receipts", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "x-barafor-shop": shopIdFromScope(scope) },
     body: JSON.stringify({ receipt, shop }),
   });
   await readApiJson<{ ok?: boolean }>(response, "Le reçu sera publié à la prochaine synchronisation.");
@@ -81,7 +171,7 @@ export const recordEvent = async (
   try {
     const response = await fetch("/api/events", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-barafor-shop": shopIdFromScope(ownerKey) },
       body: JSON.stringify({ eventType, label, amount, metadata }),
     });
     const data = await readApiJson<{ reference?: string }>(response);
@@ -134,7 +224,7 @@ export const drainOfflineQueue = async (ownerKey: string): Promise<number> => {
       try {
         const response = await fetch("/api/events", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", "x-barafor-shop": shopIdFromScope(ownerKey) },
           body: JSON.stringify({
             eventType: event.eventType,
             label: event.label,

@@ -245,3 +245,5 @@ button { cursor:pointer; }
   body:has(.receipt-shell) .receipt-shell{position:static!important;padding:0!important;background:#fff!important;box-shadow:none!important;overflow:visible!important}
   body:has(.receipt-shell) .receipt-format-note,body:has(.receipt-shell) .receipt-actions,body:has(.receipt-shell) .secondary-button{display:none!important}
 }
+
+.sync-conflict-banner{max-width:760px;margin:32px auto;padding:28px;background:#fff;border:2px solid #b9851b;border-radius:18px;color:#17382a}.sync-conflict-banner p{line-height:1.65}.sync-conflict-actions{display:flex;flex-wrap:wrap;gap:12px}.sync-conflict-actions button{min-height:48px;white-space:normal}.sync-conflict-banner button:disabled{opacity:.6;cursor:wait}

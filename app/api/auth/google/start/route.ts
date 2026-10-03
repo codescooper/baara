@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../../../../server/runtime.ts";
 
 import { hashInviteCode } from "../../../../lib/beta-invites";
 import {

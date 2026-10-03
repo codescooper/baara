@@ -1,9 +1,10 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../server/runtime.ts";
 import Link from "next/link";
 import { requireChatGPTUser } from "../chatgpt-auth";
 import { geniusPayConfigured } from "../lib/geniuspay";
 import ActivateButton from "./ActivateButton";
-import { getShopAccess } from "../lib/shop-access";
+import { getShopAccess, isShopAccessDenied } from "../lib/shop-access";
+import SuspendedAccessNotice from "../components/SuspendedAccessNotice";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ type Subscription = { status: string; current_period_end: string | null; monthly
 export default async function AbonnementPage({ searchParams }: { searchParams: Promise<{ paiement?: string }> }) {
   const user = await requireChatGPTUser("/abonnement");
   const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return <SuspendedAccessNotice message={access.message} />;
   if (!access.permissions.manageSubscription) return <main className="billing-shell"><section className="billing-layout"><div className="billing-copy"><p className="landing-kicker">ACCÈS RÉSERVÉ</p><h1>L’abonnement est géré par le propriétaire.</h1><p>Vous pouvez continuer à travailler dans la boutique avec votre profil actuel.</p><Link className="landing-primary" href="/boutique">Retour à la boutique</Link></div></section></main>;
   const subscription = await env.DB.prepare("SELECT status, current_period_end, monthly_amount, currency FROM subscriptions WHERE owner_id = ? LIMIT 1").bind(access.ownerId).first<Subscription>();
   const params = await searchParams;

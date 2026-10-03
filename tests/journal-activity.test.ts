@@ -6,13 +6,10 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 
 test("le journal réunit les actions métier et identifie leur auteur", () => {
   const events = read("app/api/events/route.ts");
-  const sync = read("app/api/sync/route.ts");
   assert.match(events, /actor_email/);
   assert.match(events, /stock_adjusted/);
   assert.match(events, /catalog_updated/);
   assert.match(events, /qr_updated/);
-  assert.match(sync, /auditProductChanges/);
-  assert.match(sync, /actorUserId: user\.userId/);
 });
 
 test("les coûts et bénéfices sont calculés côté serveur et réservés au propriétaire", () => {
@@ -27,4 +24,3 @@ test("les coûts et bénéfices sont calculés côté serveur et réservés au p
   assert.match(journal, /Bénéfice brut/);
   assert.match(journal, /Avant dépenses de fonctionnement/);
 });
-

@@ -15,10 +15,11 @@ export type GeniusPayCheckout = {
 };
 
 export function geniusPayConfigured() {
-  return Boolean(process.env.GENIUSPAY_API_KEY && process.env.GENIUSPAY_API_SECRET);
+  return process.env.BAARA_PAYMENTS_ENABLED === "true" && Boolean(process.env.GENIUSPAY_API_KEY && process.env.GENIUSPAY_API_SECRET);
 }
 
 export async function createGeniusPayCheckout(input: CheckoutInput): Promise<GeniusPayCheckout> {
+  if (!geniusPayConfigured()) throw new Error("GENIUSPAY_DISABLED");
   const apiKey = process.env.GENIUSPAY_API_KEY;
   const apiSecret = process.env.GENIUSPAY_API_SECRET;
   if (!apiKey || !apiSecret) throw new Error("GENIUSPAY_NOT_CONFIGURED");
@@ -49,6 +50,7 @@ export async function createGeniusPayCheckout(input: CheckoutInput): Promise<Gen
 }
 
 export async function verifyGeniusPayWebhook(rawBody: string, signature: string, timestamp: string) {
+  if (process.env.BAARA_PAYMENTS_ENABLED !== "true") return false;
   const secret = process.env.GENIUSPAY_WEBHOOK_SECRET;
   if (!secret || !signature || !timestamp) return false;
   const sentAt = Number(timestamp);

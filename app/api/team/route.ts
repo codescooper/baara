@@ -1,8 +1,8 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../../server/runtime.ts";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { hashPassword, isSameOrigin, normalizeEmail, randomHex } from "../../lib/local-auth";
 import { createResetCode, hashResetCode } from "../../lib/password-resets";
-import { getShopAccess } from "../../lib/shop-access";
+import { getShopAccess, isShopAccessDenied, shopAccessDeniedResponse } from "../../lib/shop-access";
 import { isStaffRole, permissionsForRole, sanitizePermissionOverrides } from "../../lib/permissions";
 import { appendAccessAudit } from "../../lib/access-audit";
 
@@ -10,6 +10,7 @@ async function requireOwner() {
   const user = await getChatGPTUser();
   if (!user) return { error: Response.json({ error: "Authentification requise" }, { status: 401 }) };
   const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return { error: shopAccessDeniedResponse(access) };
   if (!access.permissions.manageTeam) return { error: Response.json({ error: "Seul le propriétaire peut gérer l’équipe." }, { status: 403 }) };
   return { user, access };
 }

@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../../../server/runtime.ts";
 import { verifyGeniusPayWebhook } from "../../../lib/geniuspay";
 
 type WebhookPayload = { id?: string; event?: string; data?: { reference?: string; status?: string; metadata?: { baara_transaction_id?: string; owner_id?: string } } };

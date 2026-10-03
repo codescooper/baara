@@ -1,7 +1,7 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../../server/runtime.ts";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { isSameOrigin, randomHex } from "../../lib/local-auth";
-import { getShopAccess } from "../../lib/shop-access";
+import { getShopAccess, isShopAccessDenied, shopAccessDeniedResponse } from "../../lib/shop-access";
 
 const publicOrigin = (request: Request) => (process.env.BAARA_PUBLIC_ORIGIN || new URL(request.url).origin).replace(/\/$/, "");
 
@@ -9,6 +9,7 @@ export async function GET(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
   const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
   if (!access.permissions.manageShare) return Response.json({ error: "Seul le propriétaire peut gérer ce partage." }, { status: 403 });
   const row = await env.DB.prepare("SELECT token, enabled, updated_at FROM shop_share_links WHERE owner_id = ? LIMIT 1").bind(access.ownerId).first<{ token: string; enabled: number; updated_at: string }>();
   return Response.json({ enabled: Boolean(row?.enabled), url: row?.enabled ? `${publicOrigin(request)}/partage/${row.token}` : null, updatedAt: row?.updated_at || null }, { headers: { "Cache-Control": "private, no-store" } });
@@ -18,6 +19,7 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
   const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
   if (!access.permissions.manageShare) return Response.json({ error: "Seul le propriétaire peut gérer ce partage." }, { status: 403 });
   if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée" }, { status: 403 });
   let regenerate = false;
@@ -32,6 +34,7 @@ export async function DELETE(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
   const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
   if (!access.permissions.manageShare) return Response.json({ error: "Seul le propriétaire peut gérer ce partage." }, { status: 403 });
   if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée" }, { status: 403 });
   await env.DB.prepare("UPDATE shop_share_links SET enabled=0, updated_at=CURRENT_TIMESTAMP WHERE owner_id=?").bind(access.ownerId).run();

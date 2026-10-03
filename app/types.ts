@@ -126,7 +126,7 @@ export type PilotFeedback = {
   updated_at?: string;
 };
 
-export type SyncState = "local" | "syncing" | "synced" | "error";
+export type SyncState = "local" | "syncing" | "synced" | "error" | "conflict";
 
 export type BackupData = {
   format: string;

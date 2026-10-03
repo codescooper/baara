@@ -1,16 +1,24 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../../../server/runtime.ts";
+import { withKeyLock } from '../../../../server/locks.ts';
 
 import {
   createSessionValues,
+  clientAddressKey,
   hashPassword,
-  isAuthRateLimited,
+  isRateLimited,
   isSameOrigin,
+  loginRateBuckets,
   localSessionCookie,
   normalizeEmail,
   recordAuthFailure,
   secureEqual,
   clearAuthFailures,
 } from "../../../lib/local-auth";
+
+const tooManyAttempts = () => Response.json(
+  { error: "Trop de tentatives. Réessayez dans 15 minutes." },
+  { status: 429, headers: { "Retry-After": "900", "Cache-Control": "private, no-store" } },
+);
 
 async function login(request: Request) {
   if (!isSameOrigin(request)) {
@@ -26,20 +34,26 @@ async function login(request: Request) {
 
   const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
   const password = typeof body.password === "string" ? body.password : "";
-  if (await isAuthRateLimited(request, email)) {
-    return Response.json({ error: "Trop de tentatives. Réessayez dans 15 minutes." }, { status: 429 });
-  }
+  // Two separate counters: the (account, address) pair stops a burst aimed at one
+  // victim, the account ceiling catches distributed attempts. The answer stays 429 for
+  // every address, so it never reveals whether the account exists.
+  const limited = await isRateLimited(loginRateBuckets(request, email));
+  // Without a verified client address, attacker failures must not lock out the
+  // legitimate account owner. The correct password remains accepted, while
+  // failed attempts keep their account ceiling and uniform 429 response.
+  if (limited && clientAddressKey(request) !== "untrusted-proxy") return tooManyAttempts();
   const user = await env.DB.prepare(
     "SELECT id, password_hash, password_salt FROM local_users WHERE email = ? LIMIT 1",
   )
     .bind(email)
     .first<{ id: string; password_hash: string; password_salt: string }>();
 
-  const candidateHash = await hashPassword(
+  const candidateHash = await withKeyLock('password-verification', () => hashPassword(
     password.slice(0, 128),
     user?.password_salt ?? "00000000000000000000000000000000",
-  );
+  ));
   if (!user || password.length > 128 || !secureEqual(candidateHash, user.password_hash)) {
+    if (limited) return tooManyAttempts();
     await recordAuthFailure(request, email);
     return Response.json({ error: "E-mail ou mot de passe incorrect" }, { status: 401 });
   }
@@ -64,6 +78,7 @@ export async function POST(request: Request) {
   try {
     return await login(request);
   } catch (error) {
+    if (error instanceof Error && error.message === 'operation_busy') return tooManyAttempts();
     console.error("Login failed", error instanceof Error ? error.message : "unknown error");
     return Response.json({ error: "La connexion a rencontré un problème. Réessayez dans un instant." }, { status: 500 });
   }

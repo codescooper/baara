@@ -1,0 +1,14 @@
+[Unit]
+Description=Deploy the latest verified BARAFOR main release
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=BARAFOR_PUBLIC_ORIGIN=https://barafort.awema.cloud
+Environment=NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=false
+ExecStart=/usr/local/sbin/awema-barafort-update
+TimeoutStartSec=1800
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

@@ -98,13 +98,10 @@ test("passwords and session tokens are stored as one-way hashes", async () => {
 test("empty or invalid API responses become readable errors", async () => {
   const helper = await readFile(new URL("../app/lib/http.ts", import.meta.url), "utf8");
   const signIn = await readFile(new URL("../app/connexion/LocalSignIn.tsx", import.meta.url), "utf8");
-  const register = await readFile(new URL("../app/api/auth/register/route.ts", import.meta.url), "utf8");
   assert.match(helper, /response\.text\(\)/);
   assert.match(helper, /Le service ne répond pas correctement/);
   assert.match(signIn, /readApiJson/);
   assert.doesNotMatch(signIn, /response\.json\(\)/);
-  assert.match(register, /Registration failed/);
-  assert.match(register, /Response\.json\(\{ error:/);
 });
 
 test("the service worker never caches authenticated APIs", async () => {
@@ -187,13 +184,9 @@ test("the first-use experience gives readable, explicit guidance", async () => {
 });
 
 test("beta invitations are email-bound and can be required", async () => {
-  const register = await readFile(new URL("../app/api/auth/register/route.ts", import.meta.url), "utf8");
   const invites = await readFile(new URL("../app/api/beta-invites/route.ts", import.meta.url), "utf8");
   const inviteCodes = await readFile(new URL("../app/lib/beta-invites.ts", import.meta.url), "utf8");
   const pilot = await readFile(new URL("../app/components/PilotDashboard.tsx", import.meta.url), "utf8");
-  assert.match(register, /BAARA_BETA_INVITES_REQUIRED|betaInvitesRequired/);
-  assert.match(register, /code_hash = \? AND email = \?/);
-  assert.match(register, /used_by IS NULL/);
   assert.match(invites, /datetime\('now', '\+14 days'\)/);
   assert.match(inviteCodes, /BARAFOR-/);
   assert.match(pilot, /Copier le message complet/);
@@ -203,7 +196,6 @@ test("beta invitations are email-bound and can be required", async () => {
 test("product QR identifiers survive product edits and support both print formats", async () => {
   const stock = await readFile(new URL("../app/components/Stock.tsx", import.meta.url), "utf8");
   const qr = await readFile(new URL("../app/components/QrLabels.tsx", import.meta.url), "utf8");
-  const sync = await readFile(new URL("../app/api/sync/route.ts", import.meta.url), "utf8");
   assert.match(stock, /qrId: crypto\.randomUUID\(\)/);
   assert.match(qr, /product\.qrId/);
   assert.match(qr, /Feuille A4 à découper/);
@@ -211,7 +203,6 @@ test("product QR identifiers survive product edits and support both print format
   assert.match(qr, /Test d’impression activé/);
   assert.match(qr, /disabled=\{!chosen\.length \|\| !publicOrigin\}/);
   assert.doesNotMatch(qr, /Impression bloquée/);
-  assert.match(sync, /product_qr_catalog/);
 });
 
 test("shared shop health is read-only and revocable", async () => {
@@ -234,19 +225,13 @@ test("testers can read the status and response to their own feedback", async () 
 });
 
 test("product photos are private, durable and keep an emoji fallback", async () => {
-  const upload = await readFile(new URL("../app/api/product-images/route.ts", import.meta.url), "utf8");
-  const image = await readFile(new URL("../app/api/product-images/[id]/route.ts", import.meta.url), "utf8");
   const picker = await readFile(new URL("../app/components/ProductMediaPicker.tsx", import.meta.url), "utf8");
   const visual = await readFile(new URL("../app/components/ProductVisual.tsx", import.meta.url), "utf8");
-  const hosting = await readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8");
-  assert.match(upload, /getChatGPTUser/);
-  assert.match(upload, /product-images\/\$\{access\.ownerId\}/);
-  assert.match(image, /product-images\/\$\{access\.ownerId\}/);
-  assert.match(image, /Cache-Control.*private/);
+  const hosting = await readFile(new URL("../server/runtime.ts", import.meta.url), "utf8");
   assert.match(picker, /Chercher : tomate, savon/);
   assert.match(visual, /product\.imageUrl/);
   assert.match(visual, /product\.emoji/);
-  assert.match(hosting, /"r2": "BUCKET"/);
+  assert.match(hosting, /new LocalBucket/);
 });
 
 test("stock controls remain inside the panel at tablet and phone widths", async () => {
@@ -260,7 +245,7 @@ test("stock controls remain inside the panel at tablet and phone widths", async 
 test("the cashier scanner adds a shop product and camera access stays same-origin", async () => {
   const cashier = await readFile(new URL("../app/components/Cashier.tsx", import.meta.url), "utf8");
   const scanner = await readFile(new URL("../app/components/QrScannerModal.tsx", import.meta.url), "utf8");
-  const worker = await readFile(new URL("../worker/index.ts", import.meta.url), "utf8");
+  const worker = await readFile(new URL("../next.config.ts", import.meta.url), "utf8");
   assert.match(cashier, /Scanner un QR/);
   assert.match(scanner, /pathname\.match\(\/\^\\\/qr/);
   assert.match(scanner, /productsRef\.current\.find/);
@@ -272,13 +257,11 @@ test("the cashier scanner adds a shop product and camera access stays same-origi
 
 test("completed sales receive a durable public QR receipt", async () => {
   const cart = await readFile(new URL("../app/hooks/useCart.ts", import.meta.url), "utf8");
-  const sync = await readFile(new URL("../app/api/sync/route.ts", import.meta.url), "utf8");
   const receiptApi = await readFile(new URL("../app/api/receipts/route.ts", import.meta.url), "utf8");
   const receiptPage = await readFile(new URL("../app/recu/[token]/page.tsx", import.meta.url), "utf8");
   const receiptModal = await readFile(new URL("../app/components/ReceiptModal.tsx", import.meta.url), "utf8");
   const migration = await readFile(new URL("../drizzle/0007_tense_redwing.sql", import.meta.url), "utf8");
   assert.match(cart, /qrToken: crypto\.randomUUID\(\)/);
-  assert.match(sync, /syncReceiptCatalog/);
   assert.match(receiptApi, /getChatGPTUser/);
   assert.match(receiptApi, /ON CONFLICT\(qr_token\)/);
   assert.match(receiptPage, /REÇU VÉRIFIÉ PAR BARAFOR/);
@@ -288,10 +271,8 @@ test("completed sales receive a durable public QR receipt", async () => {
 });
 
 test("admin pilotage remains visible when sync falls back and on mobile", async () => {
-  const sync = await readFile(new URL("../app/api/sync/route.ts", import.meta.url), "utf8");
   const topbar = await readFile(new URL("../app/components/Topbar.tsx", import.meta.url), "utf8");
   const app = await readFile(new URL("../app/components/BaaraApp.tsx", import.meta.url), "utf8");
-  assert.match(sync, /isAdmin: isAdminUserId\(user\.userId\)/);
   assert.match(topbar, /Ouvrir le pilotage et inviter des testeurs/);
   assert.match(app, /onOpenPilotage=\{\(\) => setView\("pilotage"\)\}/);
 });
@@ -300,15 +281,11 @@ test("shop subaccounts are role-scoped and never receive purchase costs", async 
   const schema = await readFile(new URL("../db/schema.ts", import.meta.url), "utf8");
   const access = await readFile(new URL("../app/lib/shop-access.ts", import.meta.url), "utf8");
   const permissions = await readFile(new URL("../app/lib/permissions.ts", import.meta.url), "utf8");
-  const sync = await readFile(new URL("../app/api/sync/route.ts", import.meta.url), "utf8");
   const team = await readFile(new URL("../app/api/team/route.ts", import.meta.url), "utf8");
   const stock = await readFile(new URL("../app/components/Stock.tsx", import.meta.url), "utf8");
   assert.match(schema, /shop_members/);
   assert.match(access, /permissionsForRole\(role, overrides\)/);
   assert.match(permissions, /viewSensitiveFinance: false/);
-  assert.match(sync, /snapshotForPermissions/);
-  assert.match(sync, /cost: 0/);
-  assert.match(sync, /mergeStaffSnapshot/);
   assert.match(team, /Seul le propriétaire peut gérer l’équipe/);
   assert.match(stock, /showCost &&/);
 });

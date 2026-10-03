@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { BackupData, Expense, Receipt, View } from "../types";
 import { averageBasket, calculateProfit, calculateSalesCost, countSales, decrementStock, restoreSaleStock, speakSummary as speakSummaryFn, todaysExpenses, todaysSales } from "../lib/utils";
 import { publishReceipt, recordEvent } from "../lib/sync";
+import { loadRestoreCheckpoint, saveRestoreCheckpoint } from "../lib/restore";
 import { useBaaraState } from "../hooks/useBaaraState";
 import { useCart } from "../hooks/useCart";
 import { useToast } from "../hooks/useToast";
@@ -25,6 +26,7 @@ import { Languages } from "./Languages";
 import { ReceiptModal } from "./ReceiptModal";
 import { Onboarding } from "./Onboarding";
 import { Toast } from "./Toast";
+import SyncConflictBanner from "./SyncConflictBanner";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { QrLabels } from "./QrLabels";
 import { ShareCenter } from "./ShareCenter";
@@ -82,7 +84,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
       state.updateProducts((list) => decrementStock(list, decrement));
       state.updateSales((list) => [r, ...list]);
       setReceipt(r);
-      void publishReceipt(r, state.shop!).catch(() => undefined);
+      void publishReceipt(r, state.shop!, state.identityKey).catch(() => undefined);
       showToast("Vente enregistrée");
     }
   };
@@ -104,6 +106,8 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
   const restoreBackup = (data: BackupData) => {
     if (!data.shop || !Array.isArray(data.products) || !Array.isArray(data.sales))
       throw new Error("Sauvegarde invalide");
+    if (!state.permissions.backupRestore || state.conflict) throw new Error('Restauration indisponible : vérifiez vos droits et résolvez le conflit.');
+    saveRestoreCheckpoint(state.identityKey, { shop: state.shop, products: state.products, expenses: state.expenses, sales: state.sales, credits: state.credits });
     state.updateShop(data.shop);
     state.updateProducts(data.products);
     state.updateExpenses(data.expenses || []);
@@ -113,6 +117,15 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
       items: data.products.length,
     });
     showToast("Sauvegarde restaurée");
+  };
+
+  const undoRestore = () => {
+    if (!state.permissions.backupRestore || state.conflict) throw new Error('Retour arrière indisponible.');
+    const previous = loadRestoreCheckpoint(state.identityKey);
+    if (!previous?.shop) throw new Error('Aucune copie avant restauration disponible pour ce compte.');
+    if (!window.confirm('Revenir aux données conservées avant la dernière restauration ? L’état actuel sera conservé à son tour.')) return;
+    restoreBackup({ format: 'baara-backup', version: 1, exportedAt: new Date().toISOString(), ...previous, shop: previous.shop });
+    showToast('État précédent récupéré ; synchronisation en cours.');
   };
 
   const closeDay = () => {
@@ -147,6 +160,8 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
       </main>
     );
 
+  if (state.conflict) return <main className="onboarding-shell"><SyncConflictBanner syncState={state.syncState} savedAt={state.conflict.savedAt} conflict={state.conflict} error={state.syncError} onResolve={state.resolveSyncConflict} /></main>;
+
   if (!state.shop)
     return <Onboarding identity={state.identity} onComplete={state.updateShop} />;
 
@@ -178,6 +193,8 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
             onOpenTeam={() => setView("equipe")}
             canViewStock={state.permissions.viewStock}
           />
+
+
 
           {view === "accueil" && (
             <Dashboard
@@ -237,6 +254,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
           {view === "journal" && state.permissions.viewDailyBalance && <Journal currency={state.shop.currency} showSensitiveFinance={state.permissions.viewSensitiveFinance} />}
           {view === "outils" && state.permissions.closeDay && (
             <PilotTools
+              exportLegacyArchive={state.exportLegacyArchive}
               shop={state.shop}
               products={state.products}
               expenses={state.expenses}
@@ -245,6 +263,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
               dailySales={todaySales}
               credits={state.credits}
               onRestore={restoreBackup}
+              onUndoRestore={undoRestore}
               onCancel={cancelSale}
               onCloseDay={closeDay}
               currency={state.shop.currency}

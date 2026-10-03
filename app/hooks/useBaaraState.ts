@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Shop, Product, Expense, Receipt, Credit, SyncState, ShopPermissions, ShopRole } from "../types";
-import { loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue } from "../lib/sync";
-import type { AppState } from "../lib/sync";
+import { localScopeKey, shopIdFromScope, legacyArchive, loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue, resolveConflict, saveConflictCopy, readConflictCopy, completeConflictCopy, acknowledgeLocal, hasUnsyncedLocal } from "../lib/sync";
+import type { AppState, PendingConflict } from "../lib/sync";
 import { permissionsForRole } from "../lib/permissions";
 
 const withPersistentQrIds = (products: Product[]) =>
@@ -22,6 +22,7 @@ export function useBaaraState() {
   const [syncState, setSyncState] = useState<SyncState>("local");
   const [syncReady, setSyncReady] = useState(false);
   const [identity, setIdentity] = useState("");
+  const [identityEmail, setIdentityEmail] = useState("");
   const [identityKey, setIdentityKey] = useState("");
   const [authProvider, setAuthProvider] = useState<"chatgpt" | "local">("chatgpt");
   const [isAdmin, setIsAdmin] = useState(false);
@@ -29,6 +30,16 @@ export function useBaaraState() {
   const [permissions, setPermissions] = useState<ShopPermissions>(() => permissionsForRole("owner"));
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cloudVersionRef = useRef<string | null>(null);
+  const conflictRef = useRef<PendingConflict | null>(null);
+  const [syncError, setSyncError] = useState("");
+  const [syncTick, setSyncTick] = useState(0);
+  const inFlight = useRef(false);
+  const acknowledged = useRef("");
+  const latestState = useRef<AppState>({ shop, products, expenses, sales, credits });
+  useLayoutEffect(() => {
+    latestState.current = { shop, products, expenses, sales, credits };
+  }, [shop, products, expenses, sales, credits]);
+  const [conflict, setConflict] = useState<PendingConflict | null>(null);
 
   // Load data on mount
   useEffect(() => {
@@ -47,19 +58,31 @@ export function useBaaraState() {
       .then(({ user, snapshot, updatedAt }) => {
         cloudVersionRef.current = updatedAt;
         setIdentity(user.name);
-        setIdentityKey(user.email);
+        const scope = localScopeKey(user.email, user.shopId);
+        setIdentityEmail(user.email);
+        setIdentityKey(scope);
         setAuthProvider(user.provider);
         setIsAdmin(user.isAdmin);
         setRole(user.role);
         setPermissions(user.permissions);
+        const cached = loadLocal(scope);
+        const interrupted = readConflictCopy(scope) || (cached && hasUnsyncedLocal(scope, cached, snapshot) ? { local: cached, cloud: snapshot, cloudUpdatedAt: updatedAt, savedAt: new Date().toISOString() } : null);
+        if (interrupted) {
+          const pending = { ...interrupted, cloud: snapshot, cloudUpdatedAt: updatedAt };
+          conflictRef.current = pending; setConflict(pending);
+          try { saveConflictCopy(scope, pending); } catch { setSyncError('Copie locale non enregistrée. Libérez de l’espace avant de choisir une version.'); }
+          setShop(pending.local.shop); setProducts(pending.local.products); setExpenses(pending.local.expenses); setSales(pending.local.sales); setCredits(pending.local.credits);
+          setSyncState("conflict"); return;
+        }
         if (snapshot) {
+          acknowledgeLocal(scope, snapshot);
           setShop(snapshot.shop || null);
           setProducts(withPersistentQrIds(snapshot.products || []));
           setExpenses(snapshot.expenses || []);
           setSales(withPersistentReceiptQrTokens(snapshot.sales || []));
           setCredits(snapshot.credits || []);
         } else {
-          const cached = loadLocal(user.email);
+          const cached = loadLocal(scope);
           if (cached) {
             setShop(cached.shop);
             setProducts(withPersistentQrIds(cached.products));
@@ -84,10 +107,10 @@ export function useBaaraState() {
     if (identityKey) {
       saveLocal(identityKey, { shop, products, expenses, sales, credits });
     }
-    if (!syncReady) return;
+    if (!syncReady || !identityKey) return;
 
     // Drain offline queue when online
-    if (online) {
+    if (online && !conflictRef.current) {
       drainOfflineQueue(identityKey).then((n) => {
         if (n > 0) setSyncState("synced");
       });
@@ -97,16 +120,44 @@ export function useBaaraState() {
 
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(() => {
+      // An unresolved conflict stops automatic writes: nothing is pushed over the other
+      // device's work behind the shopkeeper's back (AUDIT D1).
+      if (conflictRef.current || inFlight.current) return;
+      const outgoing = { shop, products, expenses, sales, credits };
+      const outgoingHash = JSON.stringify(outgoing);
+      if (outgoingHash === acknowledged.current) return;
+      inFlight.current = true;
       setSyncState("syncing");
-      pushSnapshot({ shop, products, expenses, sales, credits }, cloudVersionRef.current)
-        .then((updatedAt) => { cloudVersionRef.current = updatedAt || cloudVersionRef.current; setSyncState("synced"); })
-        .catch(() => setSyncState("error"));
+      pushSnapshot(outgoing, cloudVersionRef.current, shopIdFromScope(identityKey))
+        .then((outcome) => {
+          if (outcome.status === "conflict") {
+            if (!conflictRef.current) {
+              const pending: PendingConflict = {
+                local: latestState.current,
+                cloud: outcome.cloud,
+                cloudUpdatedAt: outcome.updatedAt,
+                savedAt: new Date().toISOString(),
+              };
+              conflictRef.current = pending;
+              setConflict(pending);
+              try { saveConflictCopy(identityKey, pending); } catch { setSyncError("Copie de sécurité non enregistrée : libérez de l’espace local avant de choisir une version."); }
+            }
+            setSyncState("conflict");
+            return;
+          }
+          acknowledged.current = outgoingHash;
+          acknowledgeLocal(identityKey, outgoing);
+          cloudVersionRef.current = outcome.updatedAt || cloudVersionRef.current;
+          setSyncState("synced");
+        })
+        .catch(() => setSyncState("error"))
+        .finally(() => { inFlight.current = false; if (!conflictRef.current && JSON.stringify(latestState.current) !== outgoingHash) setSyncTick(n => n + 1); });
     }, 700);
 
     return () => {
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     };
-  }, [shop, products, expenses, sales, credits, syncReady, identityKey, online]);
+  }, [shop, products, expenses, sales, credits, syncReady, identityKey, online, syncTick]);
 
   const state: AppState = { shop, products, expenses, sales, credits };
 
@@ -134,13 +185,48 @@ export function useBaaraState() {
     []
   );
 
+  // Explicit conflict resolution: either keep this device's copy (pushed with the server's
+  // fresh revision) or adopt the cloud copy. Never both, never silently (AUDIT D1).
+  const resolveSyncConflict = useCallback(async (choice: "local" | "cloud") => {
+    const pending = conflictRef.current;
+    if (!pending || inFlight.current) return;
+    setSyncError(""); inFlight.current = true;
+    try {
+      // Both versions must be retained successfully before adopting either one.
+      saveConflictCopy(identityKey, pending);
+      const decision = resolveConflict(choice, pending);
+      let version = decision.version;
+      if (decision.push) {
+        const outcome = await pushSnapshot(decision.state, decision.version, shopIdFromScope(identityKey));
+        if (outcome.status === "conflict") {
+          const retry = { ...pending, cloud: outcome.cloud, cloudUpdatedAt: outcome.updatedAt, savedAt: new Date().toISOString() };
+          conflictRef.current = retry; setConflict(retry); saveConflictCopy(identityKey, retry); return;
+        }
+        version = outcome.updatedAt;
+      }
+      completeConflictCopy(identityKey);
+      acknowledged.current = JSON.stringify(decision.state);
+      acknowledgeLocal(identityKey, decision.state);
+      cloudVersionRef.current = version;
+      setShop(decision.state.shop); setProducts(withPersistentQrIds(decision.state.products));
+      setExpenses(decision.state.expenses); setSales(withPersistentReceiptQrTokens(decision.state.sales)); setCredits(decision.state.credits);
+      conflictRef.current = null; setConflict(null); setSyncState("synced");
+    } catch (error) {
+      setSyncError(error instanceof Error ? error.message : "Impossible de résoudre le conflit. Les deux versions sont conservées.");
+      setSyncState("conflict");
+    } finally { inFlight.current = false; }
+  }, [identityKey]);
+
   return {
     ...state,
     online,
     syncState,
+    syncError,
+    conflict,
     syncReady,
     identity,
     identityKey,
+    exportLegacyArchive: () => legacyArchive(identityEmail),
     authProvider,
     isAdmin,
     role,
@@ -150,5 +236,6 @@ export function useBaaraState() {
     updateExpenses,
     updateSales,
     updateCredits,
+    resolveSyncConflict,
   };
 }

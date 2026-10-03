@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env } from "../server/runtime.ts";
 import { drizzle } from "drizzle-orm/d1";
 import * as schema from "./schema";
 
@@ -9,5 +9,5 @@ export function getDb() {
     );
   }
 
-  return drizzle(env.DB, { schema });
+  return drizzle(env.DB as unknown as D1Database, { schema });
 }

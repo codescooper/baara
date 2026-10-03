@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../server/runtime.ts";
 import type { ChatGPTUser } from "../chatgpt-auth";
 import type { ShopPermissions, ShopRole } from "../types";
 import { isStaffRole, permissionsForRole } from "./permissions";
@@ -12,7 +12,44 @@ export type ShopAccess = {
   activeGrantIds: Record<string, string[]>;
 };
 
-export async function getShopAccess(user: ChatGPTUser): Promise<ShopAccess> {
+// A suspended member must never reach the shop that suspended them (AUDIT S2). The old
+// fallback handed them a phantom owner space, which made the suspension cosmetic. The
+// refusal is now explicit so every route can answer 403 with a readable reason, while:
+// - a member who owns an independent shop keeps access to their OWN space;
+// - anyone else, including a suspended member, can open their own shop deliberately
+//   through POST /api/shop/create (no implicit owner role is granted on the way).
+export type ShopAccessDenied = {
+  denied: true;
+  code: "member_suspended";
+  message: string;
+};
+
+export type ShopAccessResult = ShopAccess | ShopAccessDenied;
+
+export const isShopAccessDenied = (value: ShopAccessResult): value is ShopAccessDenied =>
+  "denied" in value;
+
+export const suspendedAccessMessage =
+  "Votre accès à cette boutique a été suspendu par son propriétaire. Vos données restent intactes : vous pouvez ouvrir votre propre boutique indépendante depuis cet écran.";
+
+export const shopAccessDeniedResponse = (denied: ShopAccessDenied) =>
+  Response.json(
+    { error: denied.message, code: denied.code },
+    { status: 403, headers: { "Cache-Control": "private, no-store" } },
+  );
+
+const ownsIndependentShop = async (userId: string) => {
+  const ownSnapshot = await env.DB.prepare(
+    "SELECT 1 AS present FROM user_snapshots WHERE owner_id = ? LIMIT 1",
+  ).bind(userId).first<{ present: number }>();
+  if (ownSnapshot) return true;
+  const ownTeam = await env.DB.prepare(
+    "SELECT 1 AS present FROM shop_members WHERE shop_owner_id = ? LIMIT 1",
+  ).bind(userId).first<{ present: number }>();
+  return Boolean(ownTeam);
+};
+
+export async function getShopAccess(user: ChatGPTUser): Promise<ShopAccessResult> {
   const member = await env.DB.prepare(
     "SELECT m.id, m.shop_owner_id, m.role, m.permissions_json, u.email AS owner_email FROM shop_members m JOIN local_users u ON u.id = m.shop_owner_id WHERE m.user_id = ? AND m.status = 'active' LIMIT 1",
   ).bind(user.userId).first<{ id: string; shop_owner_id: string; role: string; permissions_json: string | null; owner_email: string }>();
@@ -41,6 +78,16 @@ export async function getShopAccess(user: ChatGPTUser): Promise<ShopAccess> {
       delete activeGrantIds[key];
     }
     return { ownerId: member.shop_owner_id, ownerEmail: member.owner_email, role, permissions, memberId: member.id, activeGrantIds };
+  }
+
+  // No active membership: refuse only when a suspension exists AND the account has no
+  // independent shop of its own. A fresh account with no membership keeps its own space
+  // (first-run onboarding), so registration and standalone use are untouched.
+  const suspended = await env.DB.prepare(
+    "SELECT 1 AS present FROM shop_members WHERE user_id = ? AND status = 'suspended' LIMIT 1",
+  ).bind(user.userId).first<{ present: number }>();
+  if (suspended && !(await ownsIndependentShop(user.userId))) {
+    return { denied: true, code: "member_suspended", message: suspendedAccessMessage };
   }
 
   return { ownerId: user.userId, ownerEmail: user.email, role: "owner", permissions: permissionsForRole("owner"), activeGrantIds: {} };

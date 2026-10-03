@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../server/runtime.ts";
 import { hashSessionToken } from "./auth-crypto";
 
 type AuditInput = {

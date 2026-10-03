@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../../server/runtime.ts";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { isAdminUserId } from "../../lib/admin";
 import { isSameOrigin, normalizeEmail } from "../../lib/local-auth";

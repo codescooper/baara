@@ -1,6 +1,6 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../../server/runtime.ts";
 import { getChatGPTUser } from "../../chatgpt-auth";
-import { getShopAccess } from "../../lib/shop-access";
+import { getShopAccess, isShopAccessDenied, shopAccessDeniedResponse } from "../../lib/shop-access";
 import { appendAccessAudit } from "../../lib/access-audit";
 import type { JournalEvent, ShopPermissions } from "../../types";
 
@@ -61,6 +61,7 @@ export async function GET(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
   const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
   if (!access.permissions.viewDailyBalance)
     return Response.json({ error: "Ce profil ne peut pas consulter le journal." }, { status: 403 });
 
@@ -134,6 +135,8 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
   const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
+  if (request.headers.get("x-barafor-shop") !== access.ownerId) return Response.json({ error: "La boutique active a changé. Rechargez la page.", code: "shop_scope_changed" }, { status: 412 });
   let body: { eventType?: unknown; label?: unknown; amount?: unknown; metadata?: unknown };
   try { body = await request.json(); } catch { return Response.json({ error: "JSON invalide" }, { status: 400 }); }
   if (!validateEventType(body.eventType)) return Response.json({ error: "Type d'événement invalide" }, { status: 400 });

@@ -13,7 +13,9 @@ type Props = {
   dailyExpenses: Expense[];
   dailySales: Receipt[];
   credits: Credit[];
+  exportLegacyArchive: () => string;
   onRestore: (data: BackupData) => void;
+  onUndoRestore: () => void;
   onCancel: (sale: Receipt) => void;
   onCloseDay: () => void;
   currency: string;
@@ -29,7 +31,9 @@ export function PilotTools({
   dailyExpenses,
   dailySales,
   credits,
+  exportLegacyArchive,
   onRestore,
+  onUndoRestore,
   onCancel,
   onCloseDay,
   currency,
@@ -68,14 +72,15 @@ export function PilotTools({
   const importFile = (file?: File) => {
     if (!file) return;
     setError("");
+    if (file.size > 750_000) { setError('Sauvegarde trop volumineuse (750 Ko maximum).'); return; }
     file
       .text()
       .then((text) => {
         const data = parseBackup(text);
-        if (!window.confirm("Restaurer cette sauvegarde remplacera les données actuelles. Continuer ?")) return;
+        if (!window.confirm("Restaurer cette sauvegarde remplacera les données actuelles. Une copie avant restauration sera conservée sur cet appareil. Continuer ?")) return;
         onRestore(data);
       })
-      .catch(() => setError("Ce fichier n’est pas une sauvegarde Barafor valide."));
+      .catch((error) => setError(error instanceof Error ? error.message : "La restauration a échoué ; les données actuelles sont conservées."));
   };
 
   return (
@@ -108,6 +113,11 @@ export function PilotTools({
       {canBackupRestore && <section className="panel backup-card">
         <p className="eyebrow">PROTECTION DES DONNÉES</p>
         <h2>Sauvegarde complète</h2>
+        <button type="button" onClick={() => {
+          const url = URL.createObjectURL(new Blob([exportLegacyArchive()], { type: "application/json" }));
+          const link = document.createElement("a"); link.href = url; link.download = "barafor-archives-locales-non-attribuees.json"; link.click(); URL.revokeObjectURL(url);
+        }}>Exporter les anciennes données locales non attribuées</button>
+        <small>Archive de récupération uniquement. Ces données ne sont jamais chargées dans la boutique actuelle automatiquement.</small>
         <p>
           Conservez une copie portable de votre boutique, catalogue, ventes,
           dépenses et crédits.
@@ -123,6 +133,7 @@ export function PilotTools({
             onChange={(e) => importFile(e.target.files?.[0])}
           />
         </label>
+        <button type="button" className="outline-button" onClick={() => { try { onUndoRestore(); setError(''); } catch (error) { setError(error instanceof Error ? error.message : 'Retour arrière impossible.'); } }}>Revenir avant la dernière restauration</button>
         {error && <p className="restore-error">{error}</p>}
       </section>}
 
