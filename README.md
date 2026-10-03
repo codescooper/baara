@@ -16,6 +16,7 @@ BARAFOR est une application de gestion pour les commerçants africains : caisse,
 - **Sync cloud** — Cloudflare D1, synchronisation debounced
 - **PWA** — manifest, installable, standalone
 - **Comptes publics** — inscription, connexion, sessions sécurisées et données séparées par boutique
+- **Connexion Google** — OpenID Connect sécurisé avec PKCE, comptes existants conservés et invitations bêta respectées
 - **Abonnement** — activation BARAFOR Boutique à 10 000 FCFA/mois, prête pour GeniusPay
 - **Landing page** — présentation publique responsive, tarif et appels à l’action
 
@@ -103,6 +104,7 @@ Le déploiement cible est **Cloudflare Workers** avec D1. La configuration est d
 
 - BARAFOR utilise ses propres comptes protégés par mot de passe en local et en production.
 - Les secrets GeniusPay restent exclusivement dans l’environnement serveur ; voir `.env.example`.
+- Les identifiants Google restent exclusivement dans l’environnement serveur ; voir `MIGRATION_BAARA_AWEMA_CLOUD.md`.
 - Les données métier sont isolées avec l’identifiant serveur du compte actif.
 
 ## Licence
