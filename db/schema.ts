@@ -17,6 +17,30 @@ export const localSessions = sqliteTable("local_sessions", {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, table => [index("local_sessions_user_expires_idx").on(table.userId, table.expiresAt)]);
 
+export const oauthAccounts = sqliteTable("oauth_accounts", {
+  provider: text("provider").notNull(),
+  providerSubject: text("provider_subject").notNull(),
+  userId: text("user_id").notNull(),
+  email: text("email").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [
+  uniqueIndex("oauth_accounts_provider_subject_idx").on(table.provider, table.providerSubject),
+  uniqueIndex("oauth_accounts_provider_user_idx").on(table.provider, table.userId),
+  index("oauth_accounts_user_idx").on(table.userId),
+]);
+
+export const oauthLoginStates = sqliteTable("oauth_login_states", {
+  stateHash: text("state_hash").primaryKey(),
+  codeVerifier: text("code_verifier").notNull(),
+  nonce: text("nonce").notNull(),
+  returnTo: text("return_to").notNull(),
+  mode: text("mode").notNull(),
+  inviteCodeHash: text("invite_code_hash"),
+  expiresAt: text("expires_at").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [index("oauth_login_states_expires_idx").on(table.expiresAt)]);
+
 export const authRateLimits = sqliteTable("auth_rate_limits", {
   keyHash: text("key_hash").primaryKey(),
   failures: integer("failures").notNull().default(0),

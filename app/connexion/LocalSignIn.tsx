@@ -1,16 +1,30 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { readApiJson } from "../lib/http";
 
 type Mode = "login" | "register" | "reset";
 
-export default function LocalSignIn({ signedOut, sessionExpired, initialMode, returnTo, invitation, initialEmail, initialResetCode, switchingAccount }: { signedOut: boolean; sessionExpired: boolean; initialMode: Mode; returnTo: string; invitation: string; initialEmail: string; initialResetCode: string; switchingAccount: boolean }) {
+const googleErrors: Record<string, string> = {
+  unavailable: "La connexion Google n’est pas encore configurée.",
+  cancelled: "Connexion Google annulée. Vous pouvez réessayer.",
+  invalid_response: "Google n’a pas renvoyé les informations attendues.",
+  expired: "La demande Google a expiré. Recommencez la connexion.",
+  account_missing: "Aucun compte BARAFOR ne correspond à cette adresse Google. Créez d’abord votre compte avec votre invitation.",
+  invite_required: "Saisissez votre code d’invitation avant de continuer avec Google.",
+  invite_invalid: "Cette invitation est invalide, expirée ou prévue pour une autre adresse Google.",
+  failed: "La connexion Google a rencontré un problème. Réessayez.",
+};
+
+export default function LocalSignIn({ signedOut, sessionExpired, initialMode, returnTo, invitation, initialEmail, initialResetCode, switchingAccount, googleError, googleEnabled }: { signedOut: boolean; sessionExpired: boolean; initialMode: Mode; returnTo: string; invitation: string; initialEmail: string; initialResetCode: string; switchingAccount: boolean; googleError: string; googleEnabled: boolean }) {
+  const router = useRouter();
   const [mode, setMode] = useState<Mode>(initialMode);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     if (initialMode !== "reset" || !initialEmail || !initialResetCode) return;
@@ -39,7 +53,7 @@ export default function LocalSignIn({ signedOut, sessionExpired, initialMode, re
         body: JSON.stringify({ name: form.get("name"), email: form.get("email"), password, inviteCode: form.get("inviteCode"), code: form.get("resetCode") }),
       });
       await readApiJson<{ ok?: boolean }>(response, mode === "login" ? "Connexion impossible. Vérifiez vos informations." : mode === "register" ? "Impossible de créer le compte. Réessayez." : "Impossible de changer le mot de passe.");
-      window.location.assign(returnTo);
+      router.replace(returnTo);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Connexion impossible");
       setPending(false);
@@ -49,6 +63,21 @@ export default function LocalSignIn({ signedOut, sessionExpired, initialMode, re
   const changeMode = (nextMode: Mode) => {
     setMode(nextMode);
     setError("");
+  };
+
+  const continueWithGoogle = () => {
+    setError("");
+    const params = new URLSearchParams({ mode, return_to: returnTo });
+    if (mode === "register") {
+      const inviteCode = String(new FormData(formRef.current || undefined).get("inviteCode") || "").trim();
+      if (!inviteCode) {
+        setError("Saisissez votre code d’invitation, puis appuyez de nouveau sur Continuer avec Google.");
+        formRef.current?.querySelector<HTMLInputElement>('input[name="inviteCode"]')?.focus();
+        return;
+      }
+      params.set("invitation", inviteCode);
+    }
+    window.location.assign(new URL(`/api/auth/google/start?${params}`, window.location.origin).toString());
   };
 
   return (
@@ -77,9 +106,16 @@ export default function LocalSignIn({ signedOut, sessionExpired, initialMode, re
         {signedOut && <p className="auth-success" role="status">Vous êtes bien déconnecté.</p>}
         {sessionExpired && <p className="auth-notice" role="status"><b>Votre session a expiré.</b><br />Reconnectez-vous : BARAFOR vous ramènera à la gestion de l’équipe.</p>}
         {switchingAccount && mode === "reset" && <p className="auth-notice" role="status">Ce lien va ouvrir le compte <b>{initialEmail}</b> sur cet appareil.</p>}
-        {error && <p className="auth-error" role="alert">{error}</p>}
+        {(error || googleError) && <p className="auth-error" role="alert">{error || googleErrors[googleError] || "Connexion Google impossible."}</p>}
 
-        <form className="auth-form" onSubmit={submit}>
+        {mode !== "reset" && googleEnabled && <>
+          <button className="google-auth-button" type="button" onClick={continueWithGoogle}>
+            <span aria-hidden="true">G</span> Continuer avec Google
+          </button>
+          <div className="auth-separator"><span>ou avec votre mot de passe</span></div>
+        </>}
+
+        <form ref={formRef} className="auth-form" onSubmit={submit}>
           {mode === "register" && (
             <label>Nom complet
               <input name="name" type="text" autoComplete="name" minLength={2} maxLength={80} required />
