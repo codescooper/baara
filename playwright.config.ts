@@ -14,7 +14,10 @@ export default defineConfig({
     toHaveScreenshot: {
       animations: "disabled",
       caret: "hide",
-      maxDiffPixelRatio: 0.01,
+      // Chromium rasterise les mêmes glyphes différemment sous Windows et Linux.
+      // Les dimensions restent strictes ; 4 % absorbe uniquement l'anticrénelage
+      // tout en continuant à détecter un déplacement ou un chevauchement réel.
+      maxDiffPixelRatio: 0.04,
       threshold: 0.25,
     },
   },
