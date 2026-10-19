@@ -76,21 +76,36 @@ export class LocalDatabase {
   close() { this.connection.close(); }
 }
 
+function migrationHashes(sql: string) {
+  const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+  const canonicalSql = sql.replace(/\r\n?/g, '\n');
+  return {
+    canonical: digest(canonicalSql),
+    compatible: new Set([digest(canonicalSql), digest(canonicalSql.replace(/\n/g, '\r\n'))]),
+  };
+}
+
 export function migrate(db: LocalDatabase, directory: string) {
   const journal = JSON.parse(readFileSync(join(directory, 'meta', '_journal.json'), 'utf8')) as { entries: { tag: string }[] };
   db.connection.exec('CREATE TABLE IF NOT EXISTS awema_schema_migrations (name TEXT PRIMARY KEY, sha256 TEXT NOT NULL, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
   for (const { tag } of journal.entries) {
     if (!/^\d{4}_[a-z0-9_]+$/.test(tag)) throw new Error('Invalid migration name');
     const sql = readFileSync(join(directory, `${tag}.sql`), 'utf8');
-    const hash = createHash('sha256').update(sql).digest('hex');
+    const hashes = migrationHashes(sql);
     db.connection.exec('BEGIN IMMEDIATE');
     try {
       const previous = db.connection.prepare('SELECT sha256 FROM awema_schema_migrations WHERE name = ?').get(tag);
       if (previous) {
-        if (previous.sha256 !== hash) throw new Error(`Migration checksum mismatch: ${tag}`);
+        const storedHash = String(previous.sha256);
+        if (!hashes.compatible.has(storedHash)) throw new Error(`Migration checksum mismatch: ${tag}`);
+        // Les premières bases KVM4 ont été préparées depuis Windows. On remplace
+        // leur empreinte CRLF équivalente par l'empreinte LF canonique de Git.
+        if (storedHash !== hashes.canonical) {
+          db.connection.prepare('UPDATE awema_schema_migrations SET sha256 = ? WHERE name = ?').run(hashes.canonical, tag);
+        }
       } else {
         db.connection.exec(sql);
-        db.connection.prepare('INSERT INTO awema_schema_migrations(name, sha256) VALUES (?, ?)').run(tag, hash);
+        db.connection.prepare('INSERT INTO awema_schema_migrations(name, sha256) VALUES (?, ?)').run(tag, hashes.canonical);
       }
       db.connection.exec('COMMIT');
     } catch (error) {

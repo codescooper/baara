@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import { LocalDatabase, migrate } from '../server/sqlite.ts';
 import { LocalBucket } from '../server/storage.ts';
 import { hashPassword, hashSessionToken, secureEqual } from '../app/lib/auth-crypto.ts';
@@ -36,6 +37,13 @@ test('versioned real schema applies once and detects migration drift', async () 
     migrate(db, resolve('drizzle'));
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM awema_schema_migrations').first<{ n: number }>())?.n, migrationCount);
     assert.equal((await db.prepare('PRAGMA integrity_check').first<{ integrity_check: string }>())?.integrity_check, 'ok');
+    const firstName = '0000_crazy_marten_broadcloak';
+    const firstSql = await readFile(resolve('drizzle', `${firstName}.sql`), 'utf8');
+    const canonicalHash = createHash('sha256').update(firstSql.replace(/\r\n?/g, '\n')).digest('hex');
+    const windowsHash = createHash('sha256').update(firstSql.replace(/\r\n?/g, '\n').replace(/\n/g, '\r\n')).digest('hex');
+    db.connection.prepare('UPDATE awema_schema_migrations SET sha256 = ? WHERE name = ?').run(windowsHash, firstName);
+    migrate(db, resolve('drizzle'));
+    assert.equal(db.connection.prepare('SELECT sha256 FROM awema_schema_migrations WHERE name = ?').get(firstName)?.sha256, canonicalHash);
     db.connection.exec("UPDATE awema_schema_migrations SET sha256='changed' WHERE name LIKE '0000_%'");
     assert.throws(() => migrate(db, resolve('drizzle')), /checksum mismatch/);
   } finally { db.close(); }
