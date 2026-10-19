@@ -43,6 +43,7 @@ export function useBaaraState() {
 
   // Load data on mount
   useEffect(() => {
+    let cancelled = false;
     const updateOnline = () => setOnline(navigator.onLine);
     updateOnline();
     window.addEventListener("online", updateOnline);
@@ -56,6 +57,7 @@ export function useBaaraState() {
 
     fetchSnapshot()
       .then(({ user, snapshot, updatedAt }) => {
+        if (cancelled) return;
         cloudVersionRef.current = updatedAt;
         setIdentity(user.name);
         const scope = localScopeKey(user.email, user.shopId);
@@ -93,10 +95,11 @@ export function useBaaraState() {
         }
         setSyncState("synced");
       })
-      .catch(() => setSyncState("local"))
-      .finally(() => setSyncReady(true));
+      .catch(() => { if (!cancelled) setSyncState("local"); })
+      .finally(() => { if (!cancelled) setSyncReady(true); });
 
     return () => {
+      cancelled = true;
       window.removeEventListener("online", updateOnline);
       window.removeEventListener("offline", updateOnline);
     };
@@ -104,10 +107,8 @@ export function useBaaraState() {
 
   // Sync to cloud on data change
   useEffect(() => {
-    if (identityKey) {
-      saveLocal(identityKey, { shop, products, expenses, sales, credits });
-    }
     if (!syncReady || !identityKey) return;
+    saveLocal(identityKey, { shop, products, expenses, sales, credits });
 
     // Drain offline queue when online
     if (online && !conflictRef.current) {

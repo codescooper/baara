@@ -13,6 +13,7 @@ import {
   calculateProfit,
   clampCartQuantity,
   decrementStock,
+  PRODUCT_UNITS,
   restoreSaleStock,
   todaysExpenses,
   todaysSales,
@@ -205,6 +206,13 @@ test("product QR identifiers survive product edits and support both print format
   assert.doesNotMatch(qr, /Impression bloquée/);
 });
 
+test("the product form supports baskets and a custom unit", async () => {
+  const stock = await readFile(new URL("../app/components/Stock.tsx", import.meta.url), "utf8");
+  assert.ok(PRODUCT_UNITS.includes("panier"));
+  assert.match(stock, /Autre unité…/);
+  assert.match(stock, /Nom de l’unité personnalisée/);
+});
+
 test("shared shop health is read-only and revocable", async () => {
   const shareApi = await readFile(new URL("../app/api/share/route.ts", import.meta.url), "utf8");
   const page = await readFile(new URL("../app/partage/[token]/page.tsx", import.meta.url), "utf8");
@@ -213,6 +221,50 @@ test("shared shop health is read-only and revocable", async () => {
   assert.match(page, /LECTURE SEULE/);
   assert.match(page, /À DÉCIDER/);
   assert.doesNotMatch(page, /updateProducts|updateSales|updateCredits/);
+  const missing = await readFile(new URL("../app/partage/[token]/not-found.tsx", import.meta.url), "utf8");
+  assert.match(missing, /Ce tableau n.*est plus disponible/);
+});
+
+test("phase one UX keeps required fields and shortcuts explicit", async () => {
+  const credits = await readFile(new URL("../app/components/Credits.tsx", import.meta.url), "utf8");
+  const dashboard = await readFile(new URL("../app/components/Dashboard.tsx", import.meta.url), "utf8");
+  const layout = await readFile(new URL("../app/layout.tsx", import.meta.url), "utf8");
+  assert.match(credits, /Obligatoire pour retrouver le client/);
+  assert.match(credits, /type="tel"/);
+  assert.match(dashboard, /permissions\.manageCatalog \? "Ajouter un produit" : "Consulter le stock"/);
+  assert.match(layout, /metadataBase: new URL/);
+  assert.match(layout, /https:\/\/baara\.awema\.cloud/);
+});
+
+test("first use guidance is scoped, persistent and available again from help", async () => {
+  const guides = await readFile(new URL("../app/lib/feature-guides.ts", import.meta.url), "utf8");
+  const hook = await readFile(new URL("../app/hooks/useGuidedOnboarding.ts", import.meta.url), "utf8");
+  const modal = await readFile(new URL("../app/components/FeatureGuide.tsx", import.meta.url), "utf8");
+  const checklist = await readFile(new URL("../app/components/ShopSetupChecklist.tsx", import.meta.url), "utf8");
+  const help = await readFile(new URL("../app/components/HelpCenter.tsx", import.meta.url), "utf8");
+  for (const view of ["accueil", "stock", "qr", "caisse", "depenses", "credit", "equipe", "journal", "outils", "partage", "aide"]) {
+    assert.match(guides, new RegExp(`${view}:`));
+  }
+  assert.match(hook, /barafor-guides:v\$\{VERSION\}:\$\{identityKey\}/);
+  assert.match(hook, /localStorage\.setItem/);
+  assert.match(modal, /PREMIÈRE UTILISATION/);
+  assert.match(modal, /Écouter cette explication/);
+  assert.match(checklist, /PRÉPARER MA BOUTIQUE/);
+  assert.match(checklist, /Faire maintenant/);
+  assert.match(help, /Revoir une explication/);
+});
+
+test("cashier stock corrections require a reason and a server-side limit", async () => {
+  const stock = await readFile(new URL("../app/components/Stock.tsx", import.meta.url), "utf8");
+  const app = await readFile(new URL("../app/components/BaaraApp.tsx", import.meta.url), "utf8");
+  const sync = await readFile(new URL("../app/api/sync/route.ts", import.meta.url), "utf8");
+  const events = await readFile(new URL("../app/api/events/route.ts", import.meta.url), "utf8");
+  assert.match(stock, /Pourquoi cette correction/);
+  assert.match(stock, /reason\.trim\(\)\.length < 5/);
+  assert.match(app, /state\.role === "cashier" \? 10/);
+  assert.match(sync, /cashier_stock_limit/);
+  assert.match(sync, /Math\.abs\(manualDelta\) > 10/);
+  assert.match(events, /body\.eventType === "stock" \? access\.permissions\.adjustStock/);
 });
 
 test("testers can read the status and response to their own feedback", async () => {

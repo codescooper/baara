@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import type { PilotFeedback } from "../types";
+import type { View } from "../types";
 import { readApiJson } from "../lib/http";
+import { FEATURE_GUIDES } from "../lib/feature-guides";
 
-export function HelpCenter({ initialCategory }: { initialCategory?: string }) {
+export function HelpCenter({ initialCategory, guideViews = [], onOpenGuide }: { initialCategory?: string; guideViews?: View[]; onOpenGuide?: (view: View) => void }) {
   const [category, setCategory] = useState(initialCategory || "Question");
   const [message, setMessage] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
@@ -80,6 +82,13 @@ export function HelpCenter({ initialCategory }: { initialCategory?: string }) {
           </p>
         </details>
       </section>
+
+      {guideViews.length > 0 && <section className="panel guide-library">
+        <p className="eyebrow">TUTORIELS PAS À PAS</p>
+        <h2>Revoir une explication</h2>
+        <p>Choisissez une fonction. Le guide se relance sans modifier les données de la boutique.</p>
+        <div>{guideViews.map((guideView) => { const guide = FEATURE_GUIDES[guideView]; return guide ? <button key={guideView} type="button" onClick={() => onOpenGuide?.(guideView)}><span aria-hidden="true">{guide.icon}</span><b>{guide.label}</b><small>{guide.purpose}</small><em>Revoir →</em></button> : null; })}</div>
+      </section>}
 
       <form className="panel support-card" onSubmit={send}>
         <p className="eyebrow">VOS RETOURS BÊTA</p>

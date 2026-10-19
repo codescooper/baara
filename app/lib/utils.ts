@@ -149,6 +149,6 @@ export const EXPENSE_CATEGORIES = [
   "Autre",
 ];
 
-export const PRODUCT_UNITS = ["pièce", "kg", "litre", "carton", "sac", "lot"];
+export const PRODUCT_UNITS = ["pièce", "panier", "kg", "litre", "carton", "sac", "lot"];
 
 export const PAYMENT_METHODS = ["Espèces", "Mobile money", "Virement", "QR Code"];

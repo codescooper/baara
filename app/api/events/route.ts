@@ -146,13 +146,15 @@ export async function POST(request: Request) {
       : body.eventType === "credit" || body.eventType === "payment" ? "manageCredits"
         : body.eventType === "cancellation" ? "cancelSales"
           : body.eventType === "closure" ? "closeDay"
-            : body.eventType === "qr_print" ? "manageQr" : "backupRestore";
+            : body.eventType === "qr_print" ? "manageQr"
+              : body.eventType === "stock" ? "adjustStock" : "backupRestore";
   const allowed = body.eventType === "sale" ? access.permissions.sell
     : body.eventType.startsWith("expense") ? access.permissions.manageExpenses
       : body.eventType === "credit" || body.eventType === "payment" ? access.permissions.manageCredits
         : body.eventType === "cancellation" ? access.permissions.cancelSales
           : body.eventType === "closure" ? access.permissions.closeDay
             : body.eventType === "qr_print" ? access.permissions.manageQr
+              : body.eventType === "stock" ? access.permissions.adjustStock
               : body.eventType === "restore" ? access.permissions.backupRestore : false;
   if (!allowed) return Response.json({ error: "Ce profil n’est pas autorisé à enregistrer cette opération." }, { status: 403 });
   if (!validateLabel(body.label)) return Response.json({ error: "Libellé invalide" }, { status: 400 });

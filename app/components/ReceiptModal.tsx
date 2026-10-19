@@ -44,7 +44,7 @@ export function ReceiptModal({ receipt, shop, onClose }: Props) {
   };
 
   return <div className="modal-backdrop">
-    <section className="modal receipt-shell" aria-label="Aperçu du reçu thermique">
+    <section className="modal receipt-shell" role="dialog" aria-modal="true" aria-label="Aperçu du reçu thermique">
       <div className="receipt-format-note"><span>APERÇU TICKET 58 MM</span><small>Le papier sera découpé après le QR</small></div>
       <article className="receipt receipt-ticket">
         <header><b>{shop.name}</b><small>Reçu de vente · BARAFOR</small></header>

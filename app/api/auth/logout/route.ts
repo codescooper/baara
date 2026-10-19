@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   return new Response(null, {
     status: 303,
     headers: {
-      Location: "/?deconnexion=1",
+      Location: "/connexion?deconnexion=1",
       "Set-Cookie": expiredLocalSessionCookie(),
     },
   });

@@ -173,13 +173,17 @@ function CreditModal({
           />
         </label>
         <label>
-          Téléphone
+          Téléphone <span aria-hidden="true">*</span>
           <input
             required
+            type="tel"
+            autoComplete="tel"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            placeholder="+225…"
+            placeholder="Ex. +225 07 00 00 00 00"
+            aria-describedby="credit-phone-help"
           />
+          <small id="credit-phone-help" className="field-help">Obligatoire pour retrouver le client et suivre son remboursement.</small>
         </label>
         <div className="form-row">
           <label>

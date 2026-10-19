@@ -6,6 +6,11 @@ const RESET_MARKER = "baara-local-cache-reset-v3";
 
 export default function LocalPreviewCacheReset() {
   useEffect(() => {
+    if (
+      process.env.NEXT_PUBLIC_BAARA_E2E === "true" ||
+      window.sessionStorage.getItem("baara-e2e-session") === "true"
+    ) return;
+
     const isLocalPreview =
       window.location.hostname === "localhost" ||
       window.location.hostname === "127.0.0.1";

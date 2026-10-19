@@ -11,8 +11,14 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:e2e": "playwright test",
+    "test:e2e:critical": "playwright test --project=critical-chromium",
+    "test:e2e:visual": "playwright test --project=visual-mobile",
+    "test:e2e:conditions": "playwright test --project=mobile-3g",
+    "test:e2e:update": "playwright test --project=visual-mobile --update-snapshots",
+    "test:release": "npm run check && npm run test:e2e",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
-    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
+    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next --ignore-pattern tmp --ignore-pattern output",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/migrate.ts",
     "test:vps": "node --test tests/vps*.test.ts"
@@ -21,12 +27,13 @@
     "drizzle-orm": "0.45.2",
     "html5-qrcode": "^2.3.8",
     "jose": "^6.1.0",
-    "next": "^16.3.8",
+    "next": "^16.4.0",
     "qrcode": "1.5.4",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "@tailwindcss/postcss": "4.2.1",
     "@types/node": "22.19.19",
     "@types/qrcode": "1.5.6",
@@ -38,6 +45,10 @@
     "eslint-config-next": "^16.3.8",
     "tailwindcss": "4.2.1",
     "typescript": "5.9.3"
+  },
+  "overrides": {
+    "sharp": "0.35.5",
+    "source-map-js": "1.2.2"
   },
   "type": "module"
 }

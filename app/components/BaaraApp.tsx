@@ -8,6 +8,7 @@ import { loadRestoreCheckpoint, saveRestoreCheckpoint } from "../lib/restore";
 import { useBaaraState } from "../hooks/useBaaraState";
 import { useCart } from "../hooks/useCart";
 import { useToast } from "../hooks/useToast";
+import { useGuidedOnboarding } from "../hooks/useGuidedOnboarding";
 
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
@@ -31,12 +32,15 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { QrLabels } from "./QrLabels";
 import { ShareCenter } from "./ShareCenter";
 import { TeamManagement } from "./TeamManagement";
+import { FeatureGuide } from "./FeatureGuide";
+import { CORE_GUIDE_VIEWS } from "../lib/feature-guides";
 
 export default function BaaraApp({ initialView = "accueil", helpCategory }: { initialView?: View; helpCategory?: string }) {
   const [view, setView] = useState<View>(initialView);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
 
   const state = useBaaraState();
+  const guidedOnboarding = useGuidedOnboarding(state.identityKey, view, Boolean(state.shop));
   const { notice, show: showToast } = useToast();
   const cart = useCart(state.products, state.identityKey);
   const recordAppEvent = (
@@ -75,6 +79,19 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
   const salesCount = countSales(todaySales);
   const avgBasket = averageBasket(todaySales);
   const lowStock = state.products.filter((p) => p.stock <= p.min);
+  const guideViews = [...CORE_GUIDE_VIEWS, ...(state.isAdmin ? ["pilotage" as View] : []), "ecosysteme" as View, "langues" as View].filter((guideView) => {
+    if (guideView === "caisse") return state.permissions.sell;
+    if (guideView === "stock") return state.permissions.viewStock;
+    if (guideView === "qr") return state.permissions.manageQr;
+    if (guideView === "depenses") return state.permissions.manageExpenses;
+    if (guideView === "credit") return state.permissions.manageCredits;
+    if (guideView === "equipe") return state.permissions.manageTeam;
+    if (guideView === "journal") return state.permissions.viewDailyBalance;
+    if (guideView === "outils") return state.permissions.closeDay;
+    if (guideView === "partage") return state.permissions.manageShare;
+    return true;
+  });
+  const openGuide = (guideView: View) => { setView(guideView); guidedOnboarding.openGuide(guideView); };
 
   const onCheckout = (method: string) => {
     const decrement = cart.getStockDecrement();
@@ -212,12 +229,18 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
               productCount={state.products.length}
               showSensitiveFinance={state.permissions.viewSensitiveFinance}
               permissions={state.permissions}
+              setupSaleCount={state.sales.length}
+              setupExpenseCount={state.expenses.length}
+              setupCreditCount={state.credits.length}
+              seenGuides={guidedOnboarding.seen}
+              onStartGuide={openGuide}
             />
           )}
           {view === "caisse" && state.permissions.sell && (
             <Cashier
               products={state.products}
               cart={cart.cart}
+              salePrices={cart.salePrices}
               total={cart.total}
               onAdd={(id) => {
                 const name = cart.addToCart(id);
@@ -225,12 +248,16 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
                 return name;
               }}
               onChange={cart.updateQuantity}
+              onPriceChange={cart.updatePrice}
               onCheckout={onCheckout}
               currency={state.shop.currency}
             />
           )}
           {view === "stock" && state.permissions.viewStock && (
-            <Stock products={state.products} setProducts={state.updateProducts} currency={state.shop.currency} onOpenQr={() => setView("qr")} showCost={state.permissions.viewSensitiveFinance} canAdjustStock={state.permissions.adjustStock} canManageCatalog={state.permissions.manageCatalog} canManageQr={state.permissions.manageQr} />
+            <Stock products={state.products} setProducts={state.updateProducts} currency={state.shop.currency} onOpenQr={() => setView("qr")} showCost={state.permissions.viewSensitiveFinance} canAdjustStock={state.permissions.adjustStock} canManageCatalog={state.permissions.manageCatalog} canManageQr={state.permissions.manageQr} stockAdjustmentLimit={state.role === "cashier" ? 10 : null} onStockAdjusted={(details) => {
+              recordAppEvent("stock", `Correction stock · ${details.productName}`, 0, details);
+              showToast(`Stock corrigé · ${details.delta > 0 ? "+" : ""}${details.delta}`);
+            }} />
           )}
           {view === "qr" && state.permissions.manageQr && <QrLabels products={state.products} shop={state.shop} onPrint={(format, count) => recordAppEvent("qr_print", `Impression de ${count} QR · ${format === "a4" ? "A4" : "rouleau"}`, 0, { format, count })} />}
           {view === "partage" && state.permissions.manageShare && <ShareCenter />}
@@ -271,7 +298,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
               canCancelSales={state.permissions.cancelSales}
             />
           )}
-          {view === "aide" && <HelpCenter initialCategory={helpCategory} />}
+          {view === "aide" && <HelpCenter initialCategory={helpCategory} guideViews={guideViews} onOpenGuide={openGuide} />}
           {view === "equipe" && state.permissions.manageTeam && <TeamManagement />}
           {view === "pilotage" && <PilotDashboard />}
           {view === "ecosysteme" && <Ecosystem onOpen={setView} />}
@@ -287,6 +314,8 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
             onClose={() => setReceipt(null)}
           />
         )}
+
+        {guidedOnboarding.activeGuide && <FeatureGuide key={guidedOnboarding.activeGuide} view={guidedOnboarding.activeGuide} onComplete={guidedOnboarding.completeGuide} onClose={guidedOnboarding.closeGuide} />}
 
         <Toast message={notice} />
       </main>

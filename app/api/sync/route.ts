@@ -83,6 +83,30 @@ function mergeStaffSnapshot(incoming: Snapshot, current: Snapshot, permissions: 
   };
 }
 
+function cashierStockAdjustmentError(incoming: Snapshot, current: Snapshot): string | null {
+  const currentProducts = new Map((current.products || []).map((product) => [product.id, product]));
+  const currentSales = new Set((current.sales || []).map((sale) => sale.id));
+  const sold = new Map<number, number>();
+  for (const sale of incoming.sales || []) {
+    if (currentSales.has(sale.id) || sale.cancelled) continue;
+    for (const item of sale.items || []) {
+      if (!item.productId || !Number.isFinite(item.qty)) continue;
+      sold.set(item.productId, (sold.get(item.productId) || 0) + Math.max(0, Math.round(item.qty)));
+    }
+  }
+  for (const candidate of incoming.products || []) {
+    const existing = currentProducts.get(candidate.id);
+    if (!existing) continue;
+    const before = Number(existing.stock) || 0;
+    const after = Number(candidate.stock);
+    if (!Number.isFinite(after)) continue;
+    const expectedAfterSales = Math.max(0, before - (sold.get(candidate.id) || 0));
+    const manualDelta = Math.round(after - expectedAfterSales);
+    if (Math.abs(manualDelta) > 10) return `Le profil Caisse est limité à 10 unités par correction de stock pour ${existing.name}. Demandez au propriétaire ou au responsable.`;
+  }
+  return null;
+}
+
 function catalogStatements(ownerId: string, body: Snapshot) {
   const statements = [env.DB.prepare("UPDATE product_qr_catalog SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE owner_id = ?").bind(ownerId)];
   if (!body.shop) return statements;
@@ -191,6 +215,10 @@ export async function PUT(request: Request) {
     }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
   }
   const current = existing ? JSON.parse(existing.payload) as Snapshot : {};
+  if (access.role === "cashier") {
+    const stockError = cashierStockAdjustmentError(incoming, current);
+    if (stockError) return Response.json({ error: stockError, code: "cashier_stock_limit" }, { status: 422 });
+  }
   const next = access.role === "owner" ? incoming : mergeStaffSnapshot(incoming, current, access.permissions);
   const payload = JSON.stringify(next);
   if (payload.length > MAX_PAYLOAD) return Response.json({ error: "Données trop volumineuses" }, { status: 413 });

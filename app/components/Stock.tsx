@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Product } from "../types";
-import { money } from "../lib/utils";
+import { money, PRODUCT_UNITS } from "../lib/utils";
 import { ProductMediaPicker, type ProductMediaMode } from "./ProductMediaPicker";
 import { ProductVisual } from "./ProductVisual";
 import { deleteProductImage, uploadProductImage } from "../lib/product-images";
@@ -16,11 +16,14 @@ type Props = {
   canAdjustStock: boolean;
   canManageCatalog: boolean;
   canManageQr: boolean;
+  stockAdjustmentLimit?: number | null;
+  onStockAdjusted: (details: { productId: number; productName: string; before: number; after: number; delta: number; reason: string }) => void;
 };
 
-export function Stock({ products, setProducts, currency, onOpenQr, showCost, canAdjustStock, canManageCatalog, canManageQr }: Props) {
+export function Stock({ products, setProducts, currency, onOpenQr, showCost, canAdjustStock, canManageCatalog, canManageQr, stockAdjustmentLimit, onStockAdjusted }: Props) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
+  const [adjusting, setAdjusting] = useState<Product | null>(null);
 
   const exportData = () => {
     const blob = new Blob(
@@ -79,14 +82,10 @@ export function Stock({ products, setProducts, currency, onOpenQr, showCost, can
               </strong>
               <div className="stock-actions">
                 {canAdjustStock && <button
-                  aria-label={`Ajouter du stock pour ${p.name}`}
-                  onClick={() =>
-                    setProducts((list) =>
-                      list.map((x) => (x.id === p.id ? { ...x, stock: x.stock + 5 } : x))
-                    )
-                  }
+                  aria-label={`Ajuster le stock de ${p.name}`}
+                  onClick={() => setAdjusting(p)}
                 >
-                  ＋5
+                  ± Ajuster
                 </button>}
                 {canManageCatalog && <button
                   aria-label={`Modifier ${p.name}`}
@@ -136,8 +135,40 @@ export function Stock({ products, setProducts, currency, onOpenQr, showCost, can
           }}
         />
       )}
+
+      {adjusting && <StockAdjustmentModal product={adjusting} limit={stockAdjustmentLimit} onClose={() => setAdjusting(null)} onSave={(delta, reason) => {
+        const before = adjusting.stock;
+        const after = before + delta;
+        setProducts((list) => list.map((product) => product.id === adjusting.id ? { ...product, stock: after } : product));
+        onStockAdjusted({ productId: adjusting.id, productName: adjusting.name, before, after, delta, reason });
+        setAdjusting(null);
+      }} />}
     </>
   );
+}
+
+function StockAdjustmentModal({ product, limit, onClose, onSave }: { product: Product; limit?: number | null; onClose: () => void; onSave: (delta: number, reason: string) => void }) {
+  const [delta, setDelta] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  return <div className="modal-backdrop"><form className="modal" role="dialog" aria-modal="true" aria-labelledby="stock-adjustment-title" onSubmit={(event) => {
+    event.preventDefault();
+    const amount = Number(delta);
+    if (!Number.isInteger(amount) || amount === 0) { setError("Saisissez un nombre entier différent de zéro."); return; }
+    if (limit && Math.abs(amount) > limit) { setError(`Votre profil est limité à ${limit} unités par correction. Demandez au propriétaire pour une correction plus importante.`); return; }
+    if (product.stock + amount < 0) { setError("La correction ne peut pas rendre le stock négatif."); return; }
+    if (reason.trim().length < 5) { setError("Expliquez la raison en au moins 5 caractères."); return; }
+    onSave(amount, reason.trim());
+  }}>
+    <button type="button" className="close" aria-label="Fermer sans corriger" onClick={onClose}>×</button>
+    <p className="eyebrow">CORRECTION TRAÇABLE</p><h2 id="stock-adjustment-title">Ajuster {product.name}</h2>
+    <p className="modal-help">Stock actuel : <b>{product.stock} {product.unit}</b>. Utilisez un nombre positif pour ajouter et négatif pour retirer.</p>
+    <label>Correction de quantité<input autoFocus required type="number" step="1" value={delta} onChange={(event) => setDelta(event.target.value)} placeholder="Ex. +5 ou -2" /></label>
+    <label>Pourquoi cette correction ?<textarea required minLength={5} maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Ex. Livraison reçue, casse ou erreur de comptage" /></label>
+    {limit && <p className="role-explanation">Profil Caisse : correction limitée à {limit} unités par opération. Toutes les corrections sont enregistrées avec votre compte.</p>}
+    {error && <p className="media-error" role="alert">{error}</p>}
+    <button className="confirm" type="submit">Enregistrer la correction</button>
+  </form></div>;
 }
 
 function ProductModal({
@@ -210,17 +241,7 @@ function ProductModal({
             <input type="number" min="0" value={min} onChange={(e) => setMin(e.target.value)} placeholder="Auto" />
           </label>
         </div>
-        <label>
-          Unité
-          <select value={unit} onChange={(e) => setUnit(e.target.value)}>
-            <option>pièce</option>
-            <option>kg</option>
-            <option>litre</option>
-            <option>carton</option>
-            <option>sac</option>
-            <option>lot</option>
-          </select>
-        </label>
+        <UnitField unit={unit} onChange={setUnit} />
         {error && <p className="media-error" role="alert">{error}</p>}
         <button className="confirm" type="submit" disabled={saving}>
           {saving ? "Enregistrement…" : "Créer le produit"}
@@ -310,17 +331,7 @@ function ProductEditModal({
             <input type="number" min="0" value={min} onChange={(e) => setMin(e.target.value)} />
           </label>
         </div>
-        <label>
-          Unité
-          <select value={unit} onChange={(e) => setUnit(e.target.value)}>
-            <option>pièce</option>
-            <option>kg</option>
-            <option>litre</option>
-            <option>carton</option>
-            <option>sac</option>
-            <option>lot</option>
-          </select>
-        </label>
+        <UnitField unit={unit} onChange={setUnit} />
         {error && <p className="media-error" role="alert">{error}</p>}
         <button className="confirm" type="submit" disabled={saving}>
           {saving ? "Enregistrement…" : "Enregistrer les modifications"}
@@ -328,4 +339,16 @@ function ProductEditModal({
       </form>
     </div>
   );
+}
+
+function UnitField({ unit, onChange }: { unit: string; onChange: (unit: string) => void }) {
+  const custom = !PRODUCT_UNITS.includes(unit);
+  return <label>
+    Unité
+    <select value={custom ? "__custom__" : unit} onChange={(event) => onChange(event.target.value === "__custom__" ? "" : event.target.value)}>
+      {PRODUCT_UNITS.map((option) => <option key={option} value={option}>{option}</option>)}
+      <option value="__custom__">Autre unité…</option>
+    </select>
+    {custom && <input required maxLength={40} value={unit} onChange={(event) => onChange(event.target.value)} placeholder="Ex. bouteille, fagot, plateau" aria-label="Nom de l’unité personnalisée" />}
+  </label>;
 }

@@ -159,6 +159,27 @@ test("A1 — un membre suspendu peut ouvrir explicitement sa propre boutique (PO
   assert.match(String(untouched?.payload), /Boutique d'origine/);
 });
 
+test("stock caisse — une correction importante est refusée côté serveur mais les ventes restent autorisées", async () => {
+  const ownerId = await createUser("Proprietaire stock", "owner-stock-limit@fixture.test");
+  const cashierId = await createUser("Caissiere stock", "cashier-stock-limit@fixture.test");
+  await addMember(ownerId, cashierId, "cashier", "active");
+  const version = "2026-09-27T04:30:00.000Z";
+  const initial = { ...shopPayload("Boutique stock"), products: [{ ...shopPayload("x").products[0], stock: 20 }] };
+  await seedSnapshot(ownerId, "owner-stock-limit@fixture.test", initial, version);
+  actAs(await sessionFor(cashierId));
+
+  const excessive = { ...initial, products: [{ ...initial.products[0], stock: 45 }] };
+  const refused = await syncRoute.PUT(jsonRequest("http://localhost/api/sync", "PUT", excessive, { "x-barafor-shop": ownerId, "x-barafor-version": version }));
+  assert.equal(refused.status, 422);
+  assert.equal((await refused.json() as { code?: string }).code, "cashier_stock_limit");
+  assert.equal((JSON.parse(String((await snapshotOf(ownerId))?.payload)) as typeof initial).products[0].stock, 20);
+
+  const sale = { id: "BA-STOCK-LIMIT", qrToken: crypto.randomUUID(), total: 15000, method: "Espèces", createdAt: new Date().toISOString(), items: [{ productId: 1, name: "Riz", qty: 15, price: 1000 }] };
+  const afterSale = { ...initial, products: [{ ...initial.products[0], stock: 5 }], sales: [sale] };
+  const accepted = await syncRoute.PUT(jsonRequest("http://localhost/api/sync", "PUT", afterSale, { "x-barafor-shop": ownerId, "x-barafor-version": version }));
+  assert.equal(accepted.status, 200, "la baisse automatique correspondant à la vente ne doit pas être traitée comme une correction manuelle");
+});
+
 test("A3 — deux clients simules: 409 explicite avec version serveur, puis ecriture acceptee, sans ecrasement silencieux", async () => {
   const ownerId = await createUser("Proprietaire 5", "owner5@fixture.test");
   const v1 = "2026-09-27T05:00:00.000Z";
@@ -572,4 +593,3 @@ test('proxy — configured public origin authenticates through internal Next URL
     if (previousNodeEnv === undefined) delete runtimeEnv.NODE_ENV; else runtimeEnv.NODE_ENV = previousNodeEnv;
   }
 });
-

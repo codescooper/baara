@@ -1,0 +1,7 @@
+interface:
+  display_name: "Critical Path QA"
+  short_description: "Sécuriser parcours critiques, visuels et UX"
+  brand_color: "#075F46"
+  default_prompt: "Utilise $critical-path-qa pour tester les parcours critiques de ce projet et rendre un verdict go/no-go étayé."
+policy:
+  allow_implicit_invocation: true

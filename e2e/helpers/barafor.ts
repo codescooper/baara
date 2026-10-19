@@ -1,0 +1,118 @@
+import { expect, type Page } from "@playwright/test";
+
+export const TEST_PASSWORD = "Barafor-E2E-2026!";
+
+export async function prepareE2EPage(page: Page) {
+  await page.context().addInitScript(() => {
+    try {
+      window.sessionStorage.setItem("baara-e2e-session", "true");
+      if (!window.sessionStorage.getItem("baara-e2e-storage-cleared")) {
+        window.localStorage.clear();
+        window.sessionStorage.setItem("baara-e2e-storage-cleared", "true");
+      }
+    } catch {
+      // about:blank et certaines réponses techniques n'exposent pas de stockage.
+    }
+  });
+}
+
+export async function waitForLocalPreviewReset(page: Page) {
+  await page.waitForLoadState("domcontentloaded");
+  await page.waitForTimeout(200);
+}
+
+export async function dismissGuide(page: Page) {
+  const guide = page.locator(".feature-guide-backdrop");
+  await guide.waitFor({ state: "visible", timeout: 2_500 }).catch(() => undefined);
+  if (await guide.isVisible().catch(() => false)) {
+    await guide.getByRole("button", { name: "Passer le tutoriel" }).click();
+    await guide.waitFor({ state: "hidden" });
+  }
+}
+
+export async function registerAndCreateShop(page: Page, email: string, shopName: string) {
+  await prepareE2EPage(page);
+  await page.goto("/connexion?mode=register");
+  await waitForLocalPreviewReset(page);
+  await page.getByLabel("Nom complet").fill("Testeur Parcours Critique");
+  await page.getByLabel("Code d’invitation bêta").fill("E2E-SANS-INVITATION");
+  await page.getByLabel("Adresse e-mail").fill(email);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(TEST_PASSWORD);
+  await page.getByLabel("Confirmer le mot de passe").fill(TEST_PASSWORD);
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await page.waitForURL(/\/boutique/, { timeout: 20_000 });
+
+  await expect(page.getByRole("heading", { name: "Commençons par votre boutique" })).toBeVisible();
+  await page.getByLabel("Nom de la boutique").fill(shopName);
+  await page.getByRole("button", { name: "Continuer →" }).click();
+  await page.getByRole("button", { name: "Créer ma boutique →" }).click();
+  await expect(page.getByRole("heading", { name: new RegExp(`Bonjour.*${shopName}`) })).toBeVisible();
+  await dismissGuide(page);
+}
+
+export async function login(page: Page, email: string) {
+  await prepareE2EPage(page);
+  await page.goto("/connexion?return_to=%2Fboutique");
+  await waitForLocalPreviewReset(page);
+  await page.getByLabel("Adresse e-mail").fill(email);
+  await page.getByLabel("Mot de passe").fill(TEST_PASSWORD);
+  await page.getByRole("button", { name: "Se connecter" }).click();
+  await page.waitForURL(/\/boutique/, { timeout: 20_000 });
+  await dismissGuide(page);
+}
+
+export async function openView(page: Page, desktopLabel: string, mobileLabel?: string) {
+  const escaped = desktopLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const desktop = page.getByRole("button", { name: new RegExp(`${escaped}$`) });
+  if (await desktop.isVisible().catch(() => false)) {
+    await desktop.click();
+  } else if (mobileLabel) {
+    await page.getByRole("button", { name: mobileLabel }).click();
+  } else {
+    throw new Error(`Vue inaccessible: ${desktopLabel}`);
+  }
+  await dismissGuide(page);
+}
+
+export async function addProduct(page: Page, name = "Cacao test") {
+  await openView(page, "Stock");
+  await page.getByRole("button", { name: /Ajouter (un|mon premier) produit/ }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Ajouter un produit" });
+  await dialog.getByLabel("Nom du produit").fill(name);
+  await dialog.getByLabel(/Prix de vente/).fill("1500");
+  await dialog.getByLabel(/Prix d’achat/).fill("900");
+  await dialog.getByLabel("Quantité", { exact: true }).fill("5");
+  await dialog.getByRole("button", { name: "Créer le produit" }).click();
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+}
+
+export async function sellProduct(page: Page, name = "Cacao test", negotiatedPrice?: number, alreadyInCart = false) {
+  if (!alreadyInCart) {
+    await openView(page, "Caisse", "Ouvrir la caisse");
+    await page.getByRole("button", { name: new RegExp(`${name}.*Ajouter au panier`) }).click();
+  }
+  if (negotiatedPrice) {
+    await page.getByRole("button", { name: `Modifier le prix de vente de ${name}` }).click();
+    await page.getByLabel(`Nouveau prix de vente de ${name}`).fill(String(negotiatedPrice));
+    await page.getByRole("button", { name: "Appliquer" }).click();
+    await expect(page.getByText("Prix négocié")).toBeVisible();
+  }
+  await page.getByRole("button", { name: /Mobile/ }).click();
+  const pricePattern = String(negotiatedPrice || 1500).split("").join("[^0-9]*");
+  await page.getByRole("button", { name: new RegExp(`Confirmer.*${pricePattern}.*FCFA`) }).click();
+  const receipt = page.getByRole("dialog", { name: "Aperçu du reçu thermique" });
+  await expect(receipt).toBeVisible();
+  await expect(receipt.getByText("Mobile money", { exact: true })).toBeVisible();
+  await expect(receipt.getByText(new RegExp(`${pricePattern}.*FCFA`)).first()).toBeVisible();
+  await expect(receipt.getByAltText("QR permanent de ce reçu")).toBeVisible();
+  return receipt;
+}
+
+export async function expectNoHorizontalOverflow(page: Page) {
+  const dimensions = await page.evaluate(() => ({ viewport: window.innerWidth, document: document.documentElement.scrollWidth }));
+  expect(dimensions.document, `débordement horizontal: ${dimensions.document}px > ${dimensions.viewport}px`).toBeLessThanOrEqual(dimensions.viewport + 1);
+}
+
+export async function prepareStableVisuals(page: Page) {
+  await page.addStyleTag({ content: `nextjs-portal{display:none!important}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}` });
+}

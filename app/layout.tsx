@@ -6,6 +6,7 @@ import LocalPreviewCacheReset from "./components/LocalPreviewCacheReset";
 const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin"] });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_BAARA_PUBLIC_ORIGIN || "https://baara.awema.cloud"),
   title: "BARAFOR — Votre activité, bien gérée.",
   description: "Caisse, stock, dépenses et reçus accessibles depuis votre téléphone.",
   icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },

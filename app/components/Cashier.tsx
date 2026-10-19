@@ -9,14 +9,72 @@ import { QrScannerModal } from "./QrScannerModal";
 type Props = {
   products: Product[];
   cart: Cart;
+  salePrices: Record<number, number>;
   total: number;
   onAdd: (id: number) => string | undefined;
   onChange: (id: number, qty: number) => void;
+  onPriceChange: (id: number, price: number) => boolean;
   onCheckout: (method: string) => void;
   currency: string;
 };
 
-export function Cashier({ products, cart, total, onAdd, onChange, onCheckout, currency }: Props) {
+function SalePriceEditor({ product, price, currency, onApply }: { product: Product; price: number; currency: string; onApply: (price: number) => boolean }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(String(price));
+  const [error, setError] = useState("");
+  const negotiated = price !== product.price;
+
+  if (!editing) return (
+    <button
+      className={`sale-price-button${negotiated ? " negotiated" : ""}`}
+      type="button"
+      aria-label={`Modifier le prix de vente de ${product.name}`}
+      onClick={() => { setDraft(String(price)); setError(""); setEditing(true); }}
+    >
+      <span>{negotiated ? "Prix négocié" : "Prix vendu"}</span>
+      <b>{money(price, currency)}</b>
+      <i>Modifier</i>
+    </button>
+  );
+
+  const apply = () => {
+    const value = Number(draft);
+    if (!onApply(value)) {
+      setError("Entrez un prix valide supérieur à zéro.");
+      return;
+    }
+    setEditing(false);
+    setError("");
+  };
+
+  return (
+    <div className="sale-price-editor">
+      <label>
+        Prix réellement vendu ({currency})
+        <input
+          autoFocus
+          aria-label={`Nouveau prix de vente de ${product.name}`}
+          type="number"
+          inputMode="numeric"
+          min="1"
+          max="1000000000"
+          step="1"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Enter") apply(); }}
+        />
+      </label>
+      <small>Prix du stock : {money(product.price, currency)}. Il ne sera pas modifié.</small>
+      {error && <span className="sale-price-error" role="alert">{error}</span>}
+      <div>
+        <button type="button" onClick={apply}>Appliquer</button>
+        <button type="button" onClick={() => { setDraft(String(price)); setError(""); setEditing(false); }}>Annuler</button>
+      </div>
+    </div>
+  );
+}
+
+export function Cashier({ products, cart, salePrices, total, onAdd, onChange, onPriceChange, onCheckout, currency }: Props) {
   const [method, setMethod] = useState("Espèces");
   const [query, setQuery] = useState("");
   const [scanning, setScanning] = useState(false);
@@ -28,7 +86,7 @@ export function Cashier({ products, cart, total, onAdd, onChange, onCheckout, cu
   return (
     <div className="cashier-layout">
       <section>
-        <div className="page-instructions" role="note"><b>Comment faire une vente ?</b><span>1. Touchez un produit</span><span>2. Choisissez le paiement</span><span>3. Confirmez la vente</span></div>
+        <div className="page-instructions" role="note"><b>Comment faire une vente ?</b><span>1. Touchez un produit</span><span>2. Modifiez le prix si vous avez négocié</span><span>3. Confirmez la vente</span></div>
         <div className="search-row">
           <label>
             <span>⌕</span>
@@ -81,20 +139,21 @@ export function Cashier({ products, cart, total, onAdd, onChange, onCheckout, cu
         <div className="cart-items">
           {products
             .filter((p) => cart[p.id])
-            .map((p) => (
-              <article key={p.id}>
+            .map((p) => {
+              const salePrice = salePrices[p.id] ?? p.price;
+              return <article key={p.id}>
                 <ProductVisual product={p} className="cart-product-visual" />
-                <div>
+                <div className="cart-product-details">
                   <b>{p.name}</b>
-                  <small>{money(p.price, currency)}</small>
+                  <SalePriceEditor product={p} price={salePrice} currency={currency} onApply={(price) => onPriceChange(p.id, price)} />
                 </div>
                 <div className="stepper">
                   <button aria-label={`Retirer une unité de ${p.name}`} onClick={() => onChange(p.id, cart[p.id] - 1)}>−</button>
                   <b>{cart[p.id]}</b>
                   <button aria-label={`Ajouter une unité de ${p.name}`} onClick={() => onChange(p.id, cart[p.id] + 1)}>＋</button>
                 </div>
-              </article>
-            ))}
+              </article>;
+            })}
           {!total && (
             <div className="empty">
               <span>🧺</span>

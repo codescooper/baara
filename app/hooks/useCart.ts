@@ -7,12 +7,14 @@ import { recordEvent } from "../lib/sync";
 
 export function useCart(products: Product[], ownerKey: string) {
   const [cart, setCart] = useState<Cart>({});
+  const [salePrices, setSalePrices] = useState<Record<number, number>>({});
 
   const cartItems = products
     .filter((p) => cart[p.id])
     .map((p) => ({
       ...p,
       qty: cart[p.id],
+      price: salePrices[p.id] ?? p.price,
       cost: p.cost,
     }));
 
@@ -35,13 +37,29 @@ export function useCart(products: Product[], ownerKey: string) {
   const updateQuantity = useCallback((id: number, qty: number) => {
     const product = products.find((item) => item.id === id);
     if (!product) return;
-    setCart((current) => ({
-      ...current,
-      [id]: clampCartQuantity(qty, product.stock),
-    }));
+    const nextQuantity = clampCartQuantity(qty, product.stock);
+    setCart((current) => ({ ...current, [id]: nextQuantity }));
+    if (!nextQuantity) {
+      setSalePrices((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+    }
   }, [products]);
 
-  const clearCart = useCallback(() => setCart({}), []);
+  const updatePrice = useCallback((id: number, price: number) => {
+    const product = products.find((item) => item.id === id);
+    const rounded = Math.round(price);
+    if (!product || !cart[id] || !Number.isFinite(rounded) || rounded < 1 || rounded > 1_000_000_000) return false;
+    setSalePrices((current) => ({ ...current, [id]: rounded }));
+    return true;
+  }, [cart, products]);
+
+  const clearCart = useCallback(() => {
+    setCart({});
+    setSalePrices({});
+  }, []);
 
   /** Create receipt and record event. Returns the receipt. Stock is NOT modified here. */
   const checkout = useCallback(
@@ -67,6 +85,7 @@ export function useCart(products: Product[], ownerKey: string) {
       };
 
       setCart({});
+      setSalePrices({});
       recordEvent(
         "sale",
         `Vente ${receipt.id}`,
@@ -91,11 +110,13 @@ export function useCart(products: Product[], ownerKey: string) {
 
   return {
     cart,
+    salePrices,
     cartItems,
     total,
     totalItems,
     addToCart,
     updateQuantity,
+    updatePrice,
     clearCart,
     checkout,
     getStockDecrement,

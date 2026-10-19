@@ -3,6 +3,7 @@
 import { View, Product, ShopPermissions } from "../types";
 import { money } from "../lib/utils";
 import { ProductVisual } from "./ProductVisual";
+import { ShopSetupChecklist } from "./ShopSetupChecklist";
 
 type Props = {
   salesTotal: number;
@@ -19,13 +20,19 @@ type Props = {
   productCount: number;
   showSensitiveFinance: boolean;
   permissions: ShopPermissions;
+  setupSaleCount: number;
+  setupExpenseCount: number;
+  setupCreditCount: number;
+  seenGuides: View[];
+  onStartGuide: (view: View) => void;
 };
 
-export function Dashboard({ salesTotal, purchaseCost, grossProfit, expensesTotal, profit, salesCount, avgBasket, low, onView, onSpeak, currency, productCount, showSensitiveFinance, permissions }: Props) {
+export function Dashboard({ salesTotal, purchaseCost, grossProfit, expensesTotal, profit, salesCount, avgBasket, low, onView, onSpeak, currency, productCount, showSensitiveFinance, permissions, setupSaleCount, setupExpenseCount, setupCreditCount, seenGuides, onStartGuide }: Props) {
   const nextStep = productCount === 0 && permissions.manageCatalog ? "stock" : salesCount === 0 && permissions.sell ? "caisse" : null;
   const grossMarginRate = salesTotal > 0 ? Math.round((grossProfit / salesTotal) * 100) : 0;
   return (
     <div className="page-grid">
+      {permissions.manageCatalog && <ShopSetupChecklist productCount={productCount} saleCount={setupSaleCount} expenseCount={setupExpenseCount} creditCount={setupCreditCount} seenGuides={seenGuides} permissions={permissions} onStart={onStartGuide} />}
       {nextStep && <section className="getting-started" aria-labelledby="getting-started-title">
         <div><span className="guide-icon">👋</span><div><p className="eyebrow">ON AVANCE ENSEMBLE</p><h2 id="getting-started-title">{nextStep === "stock" ? "1. Ajoutez votre premier produit" : "2. Enregistrez votre première vente"}</h2><p>{nextStep === "stock" ? "Indiquez son nom, son prix et la quantité disponible." : "Touchez les produits vendus, puis confirmez le paiement."}</p></div></div>
         <button onClick={() => onView(nextStep)}>{nextStep === "stock" ? "Ajouter un produit" : "Faire une vente"} →</button>
@@ -61,8 +68,8 @@ export function Dashboard({ salesTotal, purchaseCost, grossProfit, expensesTotal
         {permissions.viewStock && <button onClick={() => onView("stock")}>
           <span>＋</span>
           <div>
-            <b>Ajouter un produit</b>
-            <small>Nom, prix et quantité</small>
+            <b>{permissions.manageCatalog ? "Ajouter un produit" : "Consulter le stock"}</b>
+            <small>{permissions.manageCatalog ? "Nom, prix et quantité" : "Voir les quantités disponibles"}</small>
           </div>
           <em>→</em>
         </button>}

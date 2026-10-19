@@ -1,9 +1,9 @@
 # BARAFOR
 
-**Dernière MAJ : 2026-09-09 — audit pré-VPS**
+**Dernière MAJ : 2026-10-19 — prix négocié à la caisse et validation terrain**
 
 ## 🎯 Phase
-Stabilisation du pilote et préparation d'une migration contrôlée vers VPS.
+Finalisation du MVP, bêta terrain fermée et bascule contrôlée vers `baara.awema.cloud`. Le plan de référence est `MVP_FINALIZATION_ROADMAP.md`.
 
 ## ✅ Fait
 - [x] Parcours métier MVP présent : boutique, caisse, stock, dépenses, crédits, reçus, journal, clôture et sauvegarde.
@@ -30,19 +30,28 @@ Stabilisation du pilote et préparation d'une migration contrôlée vers VPS.
 - [x] Pages publiques produit et compteur de scans QR.
 - [x] Tableau de santé partageable, révocable et strictement en lecture seule.
 - [x] Messages WhatsApp/SMS/e-mail des testeurs documentés dans `BETA_TEST_MESSAGES.md`.
+- [x] Recette fonctionnelle complète exécutée : 66 tests automatisés réussis, présentation client autorisée et bêta fermée autorisée sous conditions.
+- [x] Runtime KVM4, conteneur, healthcheck et déploiement automatique préparés ; `https://barafort.awema.cloud/api/health` répond correctement.
+- [x] Compte `codescooper@gmail.com` remis à zéro pour rejouer le parcours de bout en bout sans modifier les autres boutiques.
+- [x] Phase 1 de finalisation terminée : cinq écarts UX corrigés, domaine canonique déclaré, 68 tests réussis, lint, typage et build valides.
+- [x] Audit des dépendances de production ramené à zéro vulnérabilité connue avec Next.js 16.4.0 et contraintes sûres sur `sharp` et `source-map-js`.
+- [x] Onboarding progressif ajouté : checklist de préparation, tutoriel à la première ouverture de chaque fonction, lecture vocale et bibliothèque de guides relançables depuis l’aide.
+- [x] Corrections manuelles de stock sécurisées pour le profil Caisse : motif obligatoire, plafond de 10 unités côté interface et serveur, auteur et valeurs avant/après conservés dans le journal. Les ventes normales restent autorisées au-delà de ce plafond.
+- [x] Contrôles qualité après sécurisation : 71 tests réussis, lint, typage et build de production valides.
+- [x] Prix négocié modifiable directement dans le panier sans changer le prix catalogue ; total, reçu QR et bénéfice utilisent le prix réellement vendu.
+- [x] Parcours validé sur navigateur, en régression visuelle mobile et sur ancien smartphone avec connexion 3G simulée.
 
 ## 🚧 En cours / À faire
-- [ ] Renseigner les trois secrets GeniusPay sandbox dans l’hébergement et tester un paiement complet.
-- [ ] Ajouter la récupération de mot de passe par e-mail avant l’ouverture commerciale large.
-- [ ] Ajouter des tests d'intégration automatisés des routes d’authentification.
-- [ ] Décider puis réaliser le portage Cloudflare Workers/D1 vers Node.js/PostgreSQL pour le VPS.
-- [ ] Tester la restauration des sauvegardes et la synchronisation sur deux appareils.
-- [ ] Mener un test terrain guidé avec 5 à 10 commerçants.
-- [ ] Choisir et configurer le domaine permanent utilisé par les QR avant toute impression réelle.
-- [ ] Tester physiquement les gabarits A4 et rouleau sur les imprimantes des commerçants.
+- [ ] Faire pointer `baara.awema.cloud` vers le KVM4, valider TLS et en faire l'origine canonique des QR.
+- [ ] Prouver sauvegarde, restauration et retour arrière sur une instance vierge.
+- [ ] Configurer l'e-mail transactionnel et tester les parcours réels d'activation et de récupération.
+- [ ] Configurer puis signer les recettes Google et GeniusPay sandbox.
+- [ ] Répéter l'import D1 vers le runtime SQLite du KVM4 et comparer toutes les données.
+- [ ] Tester physiquement les formats A4, rouleau 40 × 30 mm et reçu 58 mm.
+- [ ] Mener une bêta fermée avec 3 à 5 boutiques pendant sept jours.
 
 ## ⏭️ Prochaine action
-Configurer le domaine permanent BARAFOR, publier la bêta fermée avec invitations, puis inviter les 5 premiers commerçants en suivant `BETA_OPERATIONS.md`.
+Exécuter la phase 2 de `MVP_FINALIZATION_ROADMAP.md` : DNS de `baara.awema.cloud`, TLS, sauvegarde/restauration et contrôle du retour arrière.
 
 ## ⚠️ Risques
 - Les tests des routes d’authentification restent principalement manuels.

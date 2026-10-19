@@ -7,7 +7,7 @@ export const isStaffRole = (value: unknown): value is StaffRole => typeof value 
 export const roleLabels: Record<ShopRole, string> = { owner: "Propriétaire", manager: "Responsable", cashier: "Caisse", stock: "Stock", seller: "Vendeur·se", reception: "Réception / SAV", technician: "Technicien·ne" };
 export const roleDescriptions: Record<StaffRole, string> = {
   manager: "Pilote les opérations quotidiennes sans voir les prix d’achat ni les bénéfices.",
-  cashier: "Encaisse, enregistre les dépenses courantes et ajuste les quantités.",
+  cashier: "Encaisse, enregistre les dépenses courantes et corrige le stock avec un motif, dans une limite contrôlée.",
   stock: "Gère le catalogue, les quantités et les QR, sans accès à la caisse.",
   seller: "Vend et consulte les disponibilités, sans modifier le catalogue ni les chiffres sensibles.",
   reception: "Accueille les clients et prépare le suivi SAV/réparation, sans accès aux finances privées.",
