@@ -43,7 +43,8 @@ test('versioned real schema applies once and detects migration drift', async () 
     const windowsHash = createHash('sha256').update(firstSql.replace(/\r\n?/g, '\n').replace(/\n/g, '\r\n')).digest('hex');
     db.connection.prepare('UPDATE awema_schema_migrations SET sha256 = ? WHERE name = ?').run(windowsHash, firstName);
     migrate(db, resolve('drizzle'));
-    assert.equal(db.connection.prepare('SELECT sha256 FROM awema_schema_migrations WHERE name = ?').get(firstName)?.sha256, canonicalHash);
+    assert.equal(db.connection.prepare('SELECT sha256 FROM awema_schema_migrations WHERE name = ?').get(firstName)?.sha256, windowsHash);
+    assert.notEqual(windowsHash, canonicalHash);
     db.connection.exec("UPDATE awema_schema_migrations SET sha256='changed' WHERE name LIKE '0000_%'");
     assert.throws(() => migrate(db, resolve('drizzle')), /checksum mismatch/);
   } finally { db.close(); }

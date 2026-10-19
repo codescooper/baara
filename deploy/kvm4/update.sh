@@ -115,7 +115,15 @@ if [[ "${status:-}" != healthy ]]; then
 fi
 
 health_url="${PUBLIC_ORIGIN%/}/api/health"
-if ! curl --fail --silent --show-error --max-time 20 "$health_url" >/dev/null; then
+https_ready=false
+for _ in $(seq 1 30); do
+  if curl --fail --silent --max-time 10 "$health_url" >/dev/null; then
+    https_ready=true
+    break
+  fi
+  sleep 2
+done
+if [[ "$https_ready" != true ]]; then
   printf '%s\n' "$target" > "$FAILED_FILE"
   rollback
   fail "le contrôle HTTPS a échoué: $health_url"

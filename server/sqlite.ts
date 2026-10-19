@@ -98,11 +98,6 @@ export function migrate(db: LocalDatabase, directory: string) {
       if (previous) {
         const storedHash = String(previous.sha256);
         if (!hashes.compatible.has(storedHash)) throw new Error(`Migration checksum mismatch: ${tag}`);
-        // Les premières bases KVM4 ont été préparées depuis Windows. On remplace
-        // leur empreinte CRLF équivalente par l'empreinte LF canonique de Git.
-        if (storedHash !== hashes.canonical) {
-          db.connection.prepare('UPDATE awema_schema_migrations SET sha256 = ? WHERE name = ?').run(hashes.canonical, tag);
-        }
       } else {
         db.connection.exec(sql);
         db.connection.prepare('INSERT INTO awema_schema_migrations(name, sha256) VALUES (?, ?)').run(tag, hashes.canonical);
