@@ -1,18 +1,175 @@
-import { env } from "cloudflare:workers";
+import { env } from "../../../server/runtime.ts";
 import { getChatGPTUser } from "../../chatgpt-auth";
+import { getShopAccess, isShopAccessDenied, shopAccessDeniedResponse } from "../../lib/shop-access";
+import { appendAccessAudit } from "../../lib/access-audit";
+import type { JournalEvent, ShopPermissions } from "../../types";
 
-const allowed = new Set(["sale", "expense", "credit", "payment", "cancellation", "closure", "restore"]);
-export async function GET(request: Request) {
-  const user = await getChatGPTUser(); if (!user) return Response.json({ error:"Authentification requise" }, { status:401 });
-  const q = new URL(request.url).searchParams.get("q")?.trim().slice(0,80) || ""; const like = `%${q}%`;
-  const statement = q ? env.DB.prepare("SELECT id,event_type,label,amount,reference,metadata,created_at FROM transaction_events WHERE owner_id=? AND (label LIKE ? OR reference LIKE ?) ORDER BY id DESC LIMIT 100").bind(user.userId,like,like) : env.DB.prepare("SELECT id,event_type,label,amount,reference,metadata,created_at FROM transaction_events WHERE owner_id=? ORDER BY id DESC LIMIT 100").bind(user.userId);
-  const result = await statement.all(); return Response.json({ events:result.results });
+const ALLOWED_EVENTS = new Set([
+  "sale", "expense", "expense_update", "expense_delete", "credit", "payment",
+  "cancellation", "closure", "restore", "qr_print",
+]);
+
+const TEAM_ACTIONS: Record<string, { type: "team" | "access"; label: string }> = {
+  member_created: { type: "team", label: "Sous-compte créé" },
+  member_access_link_created: { type: "team", label: "Lien d’accès d’un membre créé" },
+  member_suspended: { type: "team", label: "Membre suspendu" },
+  member_reactivated: { type: "team", label: "Membre réactivé" },
+  role_changed: { type: "team", label: "Profil d’un membre modifié" },
+  permanent_permissions_changed: { type: "access", label: "Droits permanents modifiés" },
+  temporary_permission_granted: { type: "access", label: "Droit temporaire accordé" },
+  temporary_permission_denied: { type: "access", label: "Droit temporaire refusé" },
+  temporary_permission_revoked: { type: "access", label: "Droit temporaire retiré" },
+  temporary_privilege_used: { type: "access", label: "Droit temporaire utilisé" },
+};
+
+type TransactionRow = {
+  id: number; event_type: JournalEvent["event_type"]; label: string; amount: number;
+  reference: string; metadata: string | null; created_at: string; actor_email: string;
+  actor_name: string | null;
+};
+
+type AuditRow = {
+  id: string; action: string; permission_key: string | null; reason: string | null;
+  actor_email: string; created_at: string; actor_name: string | null;
+};
+
+type StoredSale = {
+  id: string; total: number; cancelled?: boolean;
+  items: Array<{ qty: number; cost?: number }>;
+};
+
+function parseObject(value: string | null): Record<string, unknown> {
+  try {
+    const parsed = value ? JSON.parse(value) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch { return {}; }
 }
+
+function validateEventType(type: unknown): type is string {
+  return typeof type === "string" && ALLOWED_EVENTS.has(type);
+}
+
+function validateLabel(label: unknown): label is string {
+  return typeof label === "string" && label.trim().length > 0 && label.length <= 160;
+}
+
+function validateAmount(amount: unknown): amount is number {
+  return typeof amount === "number" && Number.isFinite(amount);
+}
+
+export async function GET(request: Request) {
+  const user = await getChatGPTUser();
+  if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
+  const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
+  if (!access.permissions.viewDailyBalance)
+    return Response.json({ error: "Ce profil ne peut pas consulter le journal." }, { status: 403 });
+
+  const q = new URL(request.url).searchParams.get("q")?.trim().slice(0, 80).toLocaleLowerCase("fr") || "";
+  const transactions = await env.DB.prepare(
+    "SELECT t.id, t.event_type, t.label, t.amount, t.reference, t.metadata, t.created_at, t.owner_email AS actor_email, u.name AS actor_name FROM transaction_events t LEFT JOIN local_users u ON lower(u.email)=lower(t.owner_email) WHERE t.owner_id=? ORDER BY t.id DESC LIMIT 200",
+  ).bind(access.ownerId).all<TransactionRow>();
+
+  let sales = new Map<string, StoredSale>();
+  if (access.permissions.viewSensitiveFinance) {
+    const snapshotRow = await env.DB.prepare("SELECT payload FROM user_snapshots WHERE owner_id=?").bind(access.ownerId).first<{ payload: string }>();
+    try {
+      const snapshot = snapshotRow ? JSON.parse(snapshotRow.payload) as { sales?: StoredSale[] } : {};
+      sales = new Map((snapshot.sales || []).map((sale) => [sale.id, sale]));
+    } catch { sales = new Map(); }
+  }
+
+  const events: JournalEvent[] = transactions.results.map((row) => {
+    const raw = parseObject(row.metadata);
+    const saleId = typeof raw.saleId === "string" ? raw.saleId : row.label.startsWith("Vente ") ? row.label.slice(6) : "";
+    const sale = row.event_type === "sale" ? sales.get(saleId) : undefined;
+    const purchaseCost = sale ? Math.round(sale.items.reduce((sum, item) => sum + Math.max(0, Number(item.cost) || 0) * Math.max(0, Number(item.qty) || 0), 0)) : null;
+    const role = typeof raw.role === "string" ? raw.role : undefined;
+    return {
+      id: row.id,
+      event_type: row.event_type,
+      label: row.label,
+      amount: row.amount,
+      reference: row.reference,
+      created_at: row.created_at,
+      metadata: {
+        actorEmail: row.actor_email,
+        actorName: row.actor_name || row.actor_email,
+        actorRole: role,
+        method: typeof raw.method === "string" ? raw.method : undefined,
+        ...(access.permissions.viewSensitiveFinance && row.event_type === "sale" ? {
+          purchaseCost,
+          saleAmount: Math.round(sale?.total ?? row.amount),
+          grossProfit: purchaseCost === null ? null : Math.round((sale?.total ?? row.amount) - purchaseCost),
+        } : {}),
+      },
+    };
+  });
+
+  if (access.permissions.viewSensitiveFinance) {
+    const audits = await env.DB.prepare(
+      "SELECT a.id, a.action, a.permission_key, a.reason, a.actor_email, a.created_at, u.name AS actor_name FROM access_audit_events a LEFT JOIN local_users u ON u.id=a.actor_user_id WHERE a.owner_id=? ORDER BY a.created_at DESC LIMIT 300",
+    ).bind(access.ownerId).all<AuditRow>();
+    for (const row of audits.results) {
+      const mapped = row.action === "stock_adjusted" ? { type: "stock" as const, label: "Stock ajusté" }
+        : row.action === "catalog_updated" ? { type: "catalog" as const, label: "Catalogue modifié" }
+          : row.action === "qr_updated" ? { type: "qr" as const, label: "QR produit modifié" }
+            : TEAM_ACTIONS[row.action];
+      if (!mapped) continue;
+      events.push({
+        id: `audit-${row.id}`, event_type: mapped.type, label: row.reason || mapped.label,
+        amount: 0, reference: `AUD-${row.id.slice(0, 8).toUpperCase()}`, created_at: row.created_at,
+        metadata: { actorEmail: row.actor_email, actorName: row.actor_name || row.actor_email, detail: row.permission_key || undefined },
+      });
+    }
+  }
+
+  const filtered = events
+    .filter((event) => !q || [event.label, event.reference, event.metadata?.actorName, event.metadata?.actorEmail].some((value) => value?.toLocaleLowerCase("fr").includes(q)))
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .slice(0, 200);
+  return Response.json({ events: filtered }, { headers: { "Cache-Control": "private, no-store" } });
+}
+
 export async function POST(request: Request) {
-  const user = await getChatGPTUser(); if (!user) return Response.json({ error:"Authentification requise" }, { status:401 });
-  const body = await request.json() as { eventType?:string; label?:string; amount?:number; metadata?:unknown };
-  if (!body.eventType || !allowed.has(body.eventType) || !body.label?.trim() || !Number.isFinite(body.amount ?? 0)) return Response.json({ error:"Opération invalide" }, { status:400 });
-  const reference = `BR-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0,6).toUpperCase()}`; const metadata = JSON.stringify(body.metadata ?? {});
-  await env.DB.prepare("INSERT INTO transaction_events(owner_id,owner_email,event_type,label,amount,reference,metadata,created_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP)").bind(user.userId,user.email,body.eventType,body.label.trim().slice(0,160),Math.round(body.amount ?? 0),reference,metadata.slice(0,20000)).run();
-  return Response.json({ ok:true, reference }, { status:201 });
+  const user = await getChatGPTUser();
+  if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
+  const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
+  if (request.headers.get("x-barafor-shop") !== access.ownerId) return Response.json({ error: "La boutique active a changé. Rechargez la page.", code: "shop_scope_changed" }, { status: 412 });
+  let body: { eventType?: unknown; label?: unknown; amount?: unknown; metadata?: unknown };
+  try { body = await request.json(); } catch { return Response.json({ error: "JSON invalide" }, { status: 400 }); }
+  if (!validateEventType(body.eventType)) return Response.json({ error: "Type d'événement invalide" }, { status: 400 });
+
+  const requiredPermission: keyof ShopPermissions = body.eventType === "sale" ? "sell"
+    : body.eventType.startsWith("expense") ? "manageExpenses"
+      : body.eventType === "credit" || body.eventType === "payment" ? "manageCredits"
+        : body.eventType === "cancellation" ? "cancelSales"
+          : body.eventType === "closure" ? "closeDay"
+            : body.eventType === "qr_print" ? "manageQr"
+              : body.eventType === "stock" ? "adjustStock" : "backupRestore";
+  const allowed = body.eventType === "sale" ? access.permissions.sell
+    : body.eventType.startsWith("expense") ? access.permissions.manageExpenses
+      : body.eventType === "credit" || body.eventType === "payment" ? access.permissions.manageCredits
+        : body.eventType === "cancellation" ? access.permissions.cancelSales
+          : body.eventType === "closure" ? access.permissions.closeDay
+            : body.eventType === "qr_print" ? access.permissions.manageQr
+              : body.eventType === "stock" ? access.permissions.adjustStock
+              : body.eventType === "restore" ? access.permissions.backupRestore : false;
+  if (!allowed) return Response.json({ error: "Ce profil n’est pas autorisé à enregistrer cette opération." }, { status: 403 });
+  if (!validateLabel(body.label)) return Response.json({ error: "Libellé invalide" }, { status: 400 });
+  if (!validateAmount(body.amount)) return Response.json({ error: "Montant invalide" }, { status: 400 });
+
+  const reference = `BR-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+  const label = String(body.label).trim().slice(0, 160);
+  await env.DB.prepare("INSERT INTO transaction_events(owner_id, owner_email, event_type, label, amount, reference, metadata, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
+    .bind(access.ownerId, user.email, body.eventType, label, Math.round(body.amount), reference,
+      JSON.stringify({ ...(body.metadata && typeof body.metadata === "object" ? body.metadata : {}), performedBy: user.email, role: access.role }).slice(0, 20000)).run();
+
+  if (access.memberId) {
+    for (const grantId of access.activeGrantIds[requiredPermission] || []) {
+      await appendAccessAudit({ ownerId: access.ownerId, memberId: access.memberId, subjectUserId: user.userId, actorUserId: user.userId, actorEmail: user.email, action: "temporary_privilege_used", permissionKey: requiredPermission, grantId, after: { eventType: body.eventType, reference }, reason: label });
+    }
+  }
+  return Response.json({ ok: true, reference }, { status: 201 });
 }

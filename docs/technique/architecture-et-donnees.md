@@ -1,40 +1,25 @@
-# BAARA — architecture, données et risques techniques
+# BARAFOR — architecture et données
 
-## Architecture actuelle
+## Runtime
 
-L'interface est un composant client React dans `app/page.tsx`, servi par Vinext sur Cloudflare Workers via Sites. `app/globals.css` porte les styles. Le projet utilise Node.js >=22.13, React 19, Next 16, Vinext et Drizzle pour générer les migrations SQLite.
+Le dépôt utilise Next.js 16, React 19, TypeScript, Drizzle et un adaptateur de stockage compatible SQLite/D1. Le runtime VPS visé est Next.js standalone dans Docker, derrière Traefik sur KVM4 ; les données SQLite persistent hors conteneur. La configuration Sites historique référence D1 (`DB`) et R2 (`BUCKET`) dans `.openai/hosting.json`. PostgreSQL n'est pas le choix MVP actuel.
 
-Le site privé fournit l'identité via les en-têtes « Sign in with ChatGPT ». Les routes API appellent `getChatGPTUser()` et rejettent les appels non authentifiés. La base D1 déclarée `DB` dans `.openai/hosting.json` contient trois tables :
+## Emplacements à connaître
 
-- `user_snapshots` : un JSON d'état par `owner_id` ; boutique, produits, dépenses, ventes et crédits.
-- `transaction_events` : journal attribué au compte, avec type, référence, montant, métadonnées et horodatage.
-- `pilot_feedback` : messages des pilotes et statut de traitement.
+| Sujet | Code ou document |
+| --- | --- |
+| Interface et parcours | `app/page.tsx`, `app/boutique/`, `app/components/` |
+| Comptes et autorisations | `app/api/auth/`, `app/lib/local-auth.ts`, `app/lib/permissions.ts` |
+| Synchronisation et événements | `app/api/sync/`, `app/api/events/`, `app/lib/sync.ts` |
+| Schéma, migrations, runtime | `db/schema.ts`, `drizzle/`, `server/` |
+| Paiement | `app/lib/geniuspay.ts`, `app/api/billing/`, `app/api/webhooks/geniuspay/` |
+| Déploiement | `deploy/kvm4/`, `MIGRATION_BAARA_AWEMA_CLOUD.md` |
+| Tests | `tests/`, `e2e/`, `docs/testing/` |
 
-Le navigateur conserve aussi `baara-data:<e-mail>` dans `localStorage`. Après chargement, il récupère le snapshot distant puis renvoie l'état complet au serveur après une modification. Le service worker `public/sw.js` existe, mais le modèle de conflits et les garanties hors connexion n'ont pas été démontrés.
+Les sessions HttpOnly, mots de passe dérivés côté serveur, isolation par boutique et contrôle des rôles sont présents dans le code. Les flux hors ligne utilisent une file d'événements et un contrôle de version ; ne pas promettre l'absence de pertes ou de doublons sans essais multi-appareils et terrain. Les endpoints santé, sauvegarde et restauration doivent faire partie d'une recette d'exploitation.
 
-## API et contrôle d'accès
+## Vérifications avant production
 
-| Route | Méthodes | Autorisation |
-| --- | --- | --- |
-| `/api/sync` | GET, PUT | Compte authentifié ; lecture/écriture du snapshot du propriétaire. |
-| `/api/events` | GET, POST | Compte authentifié ; lecture de ses événements, insertion d'une preuve. |
-| `/api/feedback` | POST | Compte authentifié. |
-| `/api/feedback` | GET, PATCH | Adresse `codescooper@gmail.com` vérifiée côté serveur. |
+`npm ci`, `npm run check`, `npm run test:e2e`, puis `npm run db:migrate` dans l'environnement cible selon le guide. Node `>=24.16.0` est exigé par `package.json`. Ne jamais copier secrets ou données de commerçants dans Git. Vérifier sauvegardes/restaurations, migration D1 vers SQLite, isolation inter-boutiques, OAuth Google et webhook GeniusPay dans leurs environnements réels.
 
-L'interface du cockpit masque aussi son entrée aux autres utilisateurs, mais la protection décisive est celle de la route API.
-
-## Limites à corriger avant un pilote commercial
-
-1. **Écriture non atomique** : une vente modifie le snapshot et crée ensuite un événement séparé. L'un peut réussir et l'autre échouer. Une « preuve à synchroniser » est affichée, mais aucune file de reprise des événements n'est implémentée.
-2. **Concurrence** : le snapshot complet est remplacé à chaque PUT ; deux appareils peuvent écraser leurs changements respectifs. Il manque version, révision et résolution de conflits.
-3. **Hors ligne** : le cache local est relu après une réponse de `/api/sync` sans snapshot ; si l'API est inaccessible à la première ouverture, l'utilisateur peut rester sans ses données malgré le cache.
-4. **Journal** : le serveur crée une référence et horodate les événements, mais les contenus sont déclarés par le client ; il ne s'agit pas d'un registre inviolable ni d'une preuve de paiement externe. La liste est limitée aux 100 dernières lignes.
-5. **Annulation** : le stock est rétabli en retrouvant le produit par son nom, ce qui peut être ambigu si un nom change ou se répète.
-6. **Restauration** : contrôle de format minimal, sans validation complète du schéma ni résolution de conflits avec les données courantes.
-7. **Indicateurs** : le chiffre d'affaires additionne les ventes du snapshot sans filtrage par jour, malgré l'intitulé « aujourd'hui » ; le bénéfice est approximatif.
-8. **Tests** : `tests/rendered-html.test.mjs` vient du starter et attend encore l'ancien écran de chargement. Le script `npm test` n'est donc pas une recette pertinente du produit.
-9. **Sécurité du pilote** : le rôle propriétaire est lié à une adresse e-mail codée dans l'API. Il faut un modèle de rôles avant d'ouvrir une plateforme indépendante.
-
-## Migration VPS envisagée, non réalisée
-
-Le portage évoqué prévoit une base PostgreSQL, des comptes BAARA indépendants, une application conteneurisée, HTTPS et sauvegardes automatisées. Le dépôt actuel contient toujours les dépendances Sites, D1 et l'authentification ChatGPT ; aucun déploiement VPS n'est attesté. La migration nécessite aussi une stratégie de reprise des données D1 et une validation de sécurité avant ouverture externe.
+Source de vérité pour le lancement : [STATUS.md](../../STATUS.md) et [migration](../../MIGRATION_BAARA_AWEMA_CLOUD.md), pas les anciennes consignes locales conservées à titre historique.

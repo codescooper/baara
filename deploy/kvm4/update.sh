@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+APP_ROOT="${BARAFOR_APP_ROOT:-/opt/awema-barafort}"
+REPOSITORY="${BARAFOR_REPOSITORY:-$APP_ROOT/repository}"
+COMPOSE_FILE="$APP_ROOT/compose.yaml"
+DEPLOY_ENV="$APP_ROOT/deploy.env"
+PRODUCTION_ENV="$APP_ROOT/production.env"
+STATE_FILE="$APP_ROOT/deployed.sha"
+FAILED_FILE="$APP_ROOT/failed.sha"
+LOCK_FILE="/run/lock/awema-barafort-deploy.lock"
+REMOTE="${BARAFOR_GIT_REMOTE:-origin}"
+BRANCH="${BARAFOR_GIT_BRANCH:-main}"
+PUBLIC_ORIGIN="${BARAFOR_PUBLIC_ORIGIN:-https://barafort.awema.cloud}"
+GOOGLE_ENABLED="${NEXT_PUBLIC_GOOGLE_AUTH_ENABLED:-false}"
+
+log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
+fail() { log "ERREUR: $*" >&2; exit 1; }
+
+[[ "$(id -u)" -eq 0 ]] || fail "ce déploiement doit être exécuté par root"
+[[ -d "$REPOSITORY/.git" ]] || fail "dépôt absent: $REPOSITORY"
+[[ -f "$PRODUCTION_ENV" ]] || fail "configuration privée absente: $PRODUCTION_ENV"
+[[ -f "$COMPOSE_FILE" ]] || fail "compose absent: $COMPOSE_FILE"
+mkdir -p "$(dirname "$LOCK_FILE")"
+exec 9>"$LOCK_FILE"
+flock -n 9 || { log "un déploiement est déjà en cours"; exit 0; }
+
+cd "$REPOSITORY"
+git diff --quiet && git diff --cached --quiet || fail "le dépôt de production contient des modifications locales"
+git fetch --quiet --prune "$REMOTE" "$BRANCH"
+target="$(git rev-parse "$REMOTE/$BRANCH")"
+current="$(cat "$STATE_FILE" 2>/dev/null || true)"
+failed="$(cat "$FAILED_FILE" 2>/dev/null || true)"
+
+[[ "$target" != "$current" ]] || { log "déjà à jour: ${target:0:12}"; exit 0; }
+[[ "$target" != "$failed" ]] || { log "commit déjà refusé: ${target:0:12}"; exit 0; }
+if [[ -n "$current" ]] && ! git merge-base --is-ancestor "$current" "$target"; then
+  fail "mise à jour non linéaire refusée; intervention requise"
+fi
+
+git checkout --quiet --detach "$target"
+# The repository copy is refreshed after checkout, so the release always uses the
+# deployment logic and Compose definition versioned with the candidate commit.
+install -m 0644 deploy/kvm4/compose.yaml "$COMPOSE_FILE"
+
+image="awema-barafort:${target}"
+candidate="awema-barafort-candidate-${target:0:12}"
+cleanup() { docker rm -f "$candidate" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+
+log "construction de ${image}"
+docker build \
+  --build-arg "NEXT_PUBLIC_BAARA_PUBLIC_ORIGIN=$PUBLIC_ORIGIN" \
+  --build-arg "NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=$GOOGLE_ENABLED" \
+  --label "org.opencontainers.image.revision=$target" \
+  --label "org.opencontainers.image.source=https://github.com/codescooper/baara" \
+  -t "$image" .
+
+log "test du candidat isolé"
+docker run -d --name "$candidate" --network none \
+  --env-file "$PRODUCTION_ENV" \
+  -e BAARA_PUBLIC_ORIGIN="$PUBLIC_ORIGIN" \
+  --tmpfs /data:rw,noexec,nosuid,size=128m,uid=1000,gid=1000 \
+  "$image" >/dev/null
+for _ in $(seq 1 60); do
+  status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$candidate" 2>/dev/null || true)"
+  [[ "$status" == healthy ]] && break
+  [[ "$status" == exited || "$status" == dead || "$status" == unhealthy ]] && {
+    docker logs --tail 100 "$candidate" >&2 || true
+    printf '%s\n' "$target" > "$FAILED_FILE"
+    fail "le candidat n'est pas sain"
+  }
+  sleep 2
+done
+[[ "${status:-}" == healthy ]] || { printf '%s\n' "$target" > "$FAILED_FILE"; fail "délai de santé du candidat dépassé"; }
+cleanup
+trap - EXIT
+
+previous_image="$(docker inspect --format '{{.Config.Image}}' awema-barafort 2>/dev/null || true)"
+log "sauvegarde préalable"
+systemctl start awema-barafort-backup.service
+systemctl is-failed --quiet awema-barafort-backup.service && fail "la sauvegarde préalable a échoué"
+
+umask 077
+{
+  printf 'BARAFOR_IMAGE=%s\n' "$image"
+  printf 'BARAFOR_PUBLIC_ORIGIN=%s\n' "$PUBLIC_ORIGIN"
+} > "$DEPLOY_ENV.new"
+mv "$DEPLOY_ENV.new" "$DEPLOY_ENV"
+
+rollback() {
+  [[ -n "$previous_image" ]] || return 0
+  log "retour automatique vers $previous_image"
+  {
+    printf 'BARAFOR_IMAGE=%s\n' "$previous_image"
+    printf 'BARAFOR_PUBLIC_ORIGIN=%s\n' "$PUBLIC_ORIGIN"
+  } > "$DEPLOY_ENV.new"
+  mv "$DEPLOY_ENV.new" "$DEPLOY_ENV"
+  docker compose --env-file "$DEPLOY_ENV" -f "$COMPOSE_FILE" up -d --no-deps web || true
+}
+
+log "bascule de l'application"
+docker compose --env-file "$DEPLOY_ENV" -f "$COMPOSE_FILE" up -d --no-deps web
+for _ in $(seq 1 60); do
+  status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' awema-barafort 2>/dev/null || true)"
+  [[ "$status" == healthy ]] && break
+  [[ "$status" == exited || "$status" == dead || "$status" == unhealthy ]] && break
+  sleep 2
+done
+if [[ "${status:-}" != healthy ]]; then
+  docker logs --tail 100 awema-barafort >&2 || true
+  printf '%s\n' "$target" > "$FAILED_FILE"
+  rollback
+  fail "la nouvelle version n'est pas saine"
+fi
+
+health_url="${PUBLIC_ORIGIN%/}/api/health"
+https_ready=false
+for _ in $(seq 1 30); do
+  if curl --fail --silent --max-time 10 "$health_url" >/dev/null; then
+    https_ready=true
+    break
+  fi
+  sleep 2
+done
+if [[ "$https_ready" != true ]]; then
+  printf '%s\n' "$target" > "$FAILED_FILE"
+  rollback
+  fail "le contrôle HTTPS a échoué: $health_url"
+fi
+
+printf '%s\n' "$target" > "$STATE_FILE"
+rm -f "$FAILED_FILE"
+log "déploiement réussi: ${target:0:12}"

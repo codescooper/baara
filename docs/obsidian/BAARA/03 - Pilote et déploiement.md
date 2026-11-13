@@ -1,17 +1,9 @@
-# BAARA — pilote et déploiement
+# BARAFOR — pilote et déploiement
 
-[[BAARA - Plateforme de gestion commerciale|Fiche BAARA]]
+[[BAARA - Plateforme de gestion commerciale|Dossier technique]] · [[20 Projets/P002 - BARAFOR - Barrafort|Pilotage P002]]
 
-## Livré
+`STATUS.md` du 19 octobre 2026 rapporte un runtime et un déploiement automatisé KVM4 préparés et un healthcheck à `barafort.awema.cloud`. Ce constat est daté, non revérifié ici. `baara.awema.cloud` demeure la cible métier.
 
-Site privé : https://qr-shop-afrique.codescooper.chatgpt.site/. Code sur GitHub privé : https://github.com/codescooper/baara. L'accès propriétaire est `codescooper@gmail.com`.
+À terminer ou prouver : DNS/TLS, import des données D1, sauvegarde/restauration et rollback exercés, e-mail transactionnel, Google OAuth, GeniusPay sandbox, étiquettes imprimées physiquement, puis 3 à 5 commerces sur sept jours. La feuille de route autorise une présentation et envisage une bêta fermée sous conditions ; pas une ouverture commerciale.
 
-## Non livré
-
-Le VPS et l'authentification BAARA autonome n'ont pas été mis en place. L'essai d'invitation de `webmarketingagence@gmail.com` a été refusé par Sites parce que les invitations de visiteurs externes n'étaient pas activées. Aucun commerçant externe n'a été invité par ce travail.
-
-## Avant un pilote réel
-
-Tester deux comptes séparés, les ventes et annulations, la synchronisation sur deux appareils, la perte de réseau, les sauvegardes et le support ; corriger les anomalies ; définir l'hébergement, les comptes et les responsabilités de support. Cible envisagée : 3 à 5 boutiques et 100 opérations réelles, objectifs non atteints à ce jour.
-
-Source détaillée : https://github.com/codescooper/baara/blob/main/docs/exploitation/pilote-et-deploiement.md
+Sources : [exploitation](https://github.com/codescooper/baara/blob/main/docs/exploitation/pilote-et-deploiement.md), `STATUS.md`, `MIGRATION_BAARA_AWEMA_CLOUD.md`.

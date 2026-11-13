@@ -1,0 +1,48 @@
+name: awema-barafort
+
+services:
+  web:
+    image: ${BARAFOR_IMAGE:?BARAFOR_IMAGE is required}
+    container_name: awema-barafort
+    restart: unless-stopped
+    env_file:
+      - /opt/awema-barafort/production.env
+    environment:
+      BAARA_PUBLIC_ORIGIN: ${BARAFOR_PUBLIC_ORIGIN:-https://barafort.awema.cloud}
+    volumes:
+      - /opt/awema-barafort/data:/data
+    networks:
+      - coolify
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 200
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000
+      - /app/.next/cache:rw,nosuid,size=64m,uid=1000,gid=1000
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.routers.barafort.rule: Host(`barafort.awema.cloud`) || Host(`baara.awema.cloud`)
+      traefik.http.routers.barafort.entrypoints: https
+      traefik.http.routers.barafort.tls: "true"
+      traefik.http.routers.barafort.tls.certresolver: letsencrypt
+      traefik.http.services.barafort.loadbalancer.server.port: "3000"
+      traefik.http.routers.barafort-http.rule: Host(`barafort.awema.cloud`) || Host(`baara.awema.cloud`)
+      traefik.http.routers.barafort-http.entrypoints: http
+      traefik.http.routers.barafort-http.middlewares: barafort-https
+      traefik.http.middlewares.barafort-https.redirectscheme.scheme: https
+      traefik.http.middlewares.barafort-https.redirectscheme.permanent: "true"
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"
+
+networks:
+  coolify:
+    external: true

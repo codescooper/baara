@@ -1,32 +1,32 @@
-# BAARA — feuille de route de l’écosystème
+# BARAFOR — feuille de route de l’écosystème
 
 ## Principe directeur
 
-BAARA n’affiche jamais toute sa puissance au premier jour. Le commerçant commence avec un noyau quotidien, puis active les capacités utiles à son activité. Chaque module partage le même compte, le même catalogue, le même journal d’opérations et la même expérience hors connexion.
+BARAFOR n’affiche jamais toute sa puissance au premier jour. Le commerçant commence avec un noyau quotidien, puis active les capacités utiles à son activité. Chaque module partage le même compte, le même catalogue, le même journal d’opérations et la même expérience hors connexion.
 
 ## Cercle 1 — Gérer aujourd’hui
 
-**Baara Caisse, Baara Stock, Baara Dépenses, Baara Reçus et Baara Voix.** Objectif : rendre la vente, le stock, la dépense et le résumé quotidien fiables en moins de dix minutes d’installation.
+**Barafor Caisse, Barafor Stock, Barafor Dépenses, Barafor Reçus et Barafor Voix.** Objectif : rendre la vente, le stock, la dépense et le résumé quotidien fiables en moins de dix minutes d’installation.
 
 ## Cercle 2 — Vendre et fidéliser
 
-**Baara Pay, Baara Shop, Baara Fidélité et Baara Crédit.** Objectif : relier la boutique à ses clients, encaisser avec une preuve fiable et structurer les ventes à distance.
+**Barafor Pay, Barafor Shop, Barafor Fidélité et Barafor Crédit.** Objectif : relier la boutique à ses clients, encaisser avec une preuve fiable et structurer les ventes à distance.
 
 ## Cercle 3 — Développer et connecter
 
-**Baara Pro, Baara Livraison, Baara Connect et Baara Insights.** Objectif : gérer plusieurs employés ou boutiques, connecter les partenaires et transformer les données en recommandations explicables.
+**Barafor Pro, Barafor Livraison, Barafor Connect et Barafor Insights.** Objectif : gérer plusieurs employés ou boutiques, connecter les partenaires et transformer les données en recommandations explicables.
 
 ## Infrastructure commune
 
-- **Baara ID** : commerce, employé, client et appareil autorisé.
-- **Baara QR** : boutique, produit, service, commande, reçu et emplacement.
-- **Baara Sync** : opérations hors connexion, reprise et résolution des conflits.
-- **Baara Trust** : permissions, journal inviolable, limites et double validation.
-- **Baara Voice** : lecture, dictée, traduction et synthèse vocale, avec l’objectif de couvrir progressivement toutes les langues locales africaines.
+- **Barafor ID** : commerce, employé, client et appareil autorisé.
+- **Barafor QR** : boutique, produit, service, commande, reçu et emplacement.
+- **Barafor Sync** : opérations hors connexion, reprise et résolution des conflits.
+- **Barafor Trust** : permissions, journal inviolable, limites et double validation.
+- **Barafor Voice** : lecture, dictée, traduction et synthèse vocale, avec l’objectif de couvrir progressivement toutes les langues locales africaines.
 
-## Baara Langues — fonds open source
+## Barafor Langues — fonds open source
 
-Une part des revenus annuels de BAARA finance des projets open source utiles à la traduction, la transcription, la reconnaissance et la synthèse vocale dans les langues africaines. Le pourcentage, les bénéficiaires, les montants et les résultats sont publiés chaque année.
+Une part des revenus annuels de BARAFOR finance des projets open source utiles à la traduction, la transcription, la reconnaissance et la synthèse vocale dans les langues africaines. Le pourcentage, les bénéficiaires, les montants et les résultats sont publiés chaque année.
 
 Le fonds applique cinq principes :
 
@@ -38,7 +38,7 @@ Le fonds applique cinq principes :
 
 La couverture linguistique avance par vagues selon les pays de déploiement. Une langue n’est déclarée disponible qu’après des tests menés avec ses locuteurs et une mesure publique de la qualité.
 
-### Baara Traduction
+### Barafor Traduction
 
 Le module couvre deux directions complémentaires :
 
@@ -49,14 +49,14 @@ Le produit prévoit le texte, la voix, la lecture audio et, à terme, la traduct
 
 ## Réseau terrain
 
-L’écosystème comprend aussi les Agents Baara, le Kit Baara, les formateurs certifiés, l’assistance multilingue et les partenaires de paiement, de télécommunication, d’impression et de logistique.
+L’écosystème comprend aussi les Agents Barafor, le Kit Barafor, les formateurs certifiés, l’assistance multilingue et les partenaires de paiement, de télécommunication, d’impression et de logistique.
 
 ## Ordre de lancement
 
 1. Stabiliser Caisse, Stock, Dépenses, Reçus et hors connexion.
-2. Piloter Baara Crédit auprès des boutiques qui utilisent encore un cahier de dettes.
-3. Connecter Baara Pay avec un seul partenaire agréé dans le pays pilote.
-4. Ouvrir Baara Shop et Fidélité après validation du catalogue et des paiements.
+2. Piloter Barafor Crédit auprès des boutiques qui utilisent encore un cahier de dettes.
+3. Connecter Barafor Pay avec un seul partenaire agréé dans le pays pilote.
+4. Ouvrir Barafor Shop et Fidélité après validation du catalogue et des paiements.
 5. Ajouter Pro, Livraison et Connect lorsque les premiers réseaux multi-boutiques apparaissent.
 6. Activer Insights uniquement après obtention de données suffisantes et audit des recommandations.
 

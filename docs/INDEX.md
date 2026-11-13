@@ -1,22 +1,19 @@
-# Documentation et livrables BAARA
+# BARAFOR — index des livrables
 
-État de référence : **13 novembre 2026**. Ces notes décrivent le code au commit `ef60abb` et les livraisons rapportées dans la conversation. Elles ne constituent pas une validation terrain.
+Révision documentaire : 13 novembre 2026. Référence : code de `github/main` au commit `60f6279`, fusionné avec la documentation locale. Les états opérationnels cités proviennent surtout de `STATUS.md` (19 octobre 2026) ; ils ne sont pas une vérification en temps réel.
 
 | Dossier | Livrable | Usage |
 | --- | --- | --- |
-| `docs/produit/` | [Vue d'ensemble](produit/BAARA-vue-ensemble.md) | Vision, modules, réalisé et prévu |
-| `docs/technique/` | [Architecture et données](technique/architecture-et-donnees.md) | Reprise du développement et points de fiabilité |
-| `docs/exploitation/` | [Pilote et déploiement](exploitation/pilote-et-deploiement.md) | Recette, accès, exploitation et projet VPS |
-| `docs/presentation/` | [Brief porteur](presentation/brief-porteur.md) | Démonstration et messages à présenter |
+| `produit/` | [Produit et périmètre](produit/BAARA-vue-ensemble.md) | Fonctionnalités et vision |
+| `technique/` | [Architecture et données](technique/architecture-et-donnees.md) | Reprise technique |
+| `exploitation/` | [Pilote et déploiement](exploitation/pilote-et-deploiement.md) | Préparation KVM4 et bêta |
+| `presentation/` | [Brief porteur](presentation/brief-porteur.md) | Démonstration prudente |
+| `obsidian/` | [Notes Obsidian](obsidian/BAARA%20-%20Plateforme%20de%20gestion%20commerciale.md) | Copie du dossier de connaissances |
 
-Sources existantes à conserver : [plan MVP](../MVP_PLAN.md), [architecture de marque](../BRAND_ARCHITECTURE.md), [feuille de route](../ECOSYSTEM_ROADMAP.md). Le plan MVP initial contient des données et échéances de cadrage ; le code et le présent index priment pour l'état actuel.
+## Sources du dépôt
 
-## Repères vérifiables
+- [État du MVP](../STATUS.md), [feuille de finalisation](../MVP_FINALIZATION_ROADMAP.md), [migration KVM4](../MIGRATION_BAARA_AWEMA_CLOUD.md).
+- [Exploitation bêta](../BETA_OPERATIONS.md), [stratégie de tests](testing/critical-path-strategy.md), [contrôles terrain](testing/human-terrain-checklist.md).
+- [Architecture de marque](../BRAND_ARCHITECTURE.md), [écosystème](../ECOSYSTEM_ROADMAP.md), [plan initial historique](../MVP_PLAN.md).
 
-- Application : `app/page.tsx`, styles `app/globals.css`.
-- API : `app/api/sync/route.ts`, `app/api/events/route.ts`, `app/api/feedback/route.ts`.
-- Schéma et migrations : `db/schema.ts`, `drizzle/0000_*.sql` à `0002_*.sql`.
-- Configuration de l'hébergement actuel : `.openai/hosting.json`.
-- Identité serveur : `app/chatgpt-auth.ts`.
-- Dépôt GitHub privé : https://github.com/codescooper/baara.
-- Démonstration privée : https://qr-shop-afrique.codescooper.chatgpt.site/.
+Nomenclature : **BARAFOR** est la marque actuelle du README et de l'interface ; **BAARA** subsiste dans le dépôt, le nom de domaine cible et certains chemins historiques. La fiche Obsidian existante « P002 - BARAFOR - Barrafort » reste le dossier de pilotage.

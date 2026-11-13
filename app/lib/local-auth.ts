@@ -1,0 +1,144 @@
+import { env } from "../../server/runtime.ts";
+import {
+  hashPassword,
+  hashSessionToken,
+  randomHex,
+  secureEqual,
+} from "./auth-crypto";
+
+// A shop can remain open on a shared mobile device for several days. The
+// session stays revocable from logout/team suspension, while avoiding weekly
+// interruptions in the middle of an operation.
+const SESSION_DURATION_SECONDS = 60 * 60 * 24 * 30;
+
+export { hashPassword, randomHex, secureEqual };
+
+export const createSessionValues = async () => {
+  const token = randomHex(32);
+  return {
+    token,
+    tokenHash: await hashSessionToken(token),
+    expiresAt: new Date(
+      Date.now() + SESSION_DURATION_SECONDS * 1000,
+    ).toISOString(),
+  };
+};
+
+const secureCookie = () => process.env.NODE_ENV === "production" ? "; Secure" : "";
+
+export const localSessionCookie = (token: string) =>
+  `baara-session=${token}; HttpOnly; Path=/; SameSite=Strict; Max-Age=${SESSION_DURATION_SECONDS}${secureCookie()}`;
+
+export const expiredLocalSessionCookie = () =>
+  `baara-session=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0${secureCookie()}`;
+
+export const getLocalSessionUser = async (token: string) => {
+  const tokenHash = await hashSessionToken(token);
+  return env.DB.prepare(
+    "SELECT u.id, u.name, u.email FROM local_sessions s JOIN local_users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? LIMIT 1",
+  )
+    .bind(tokenHash, new Date().toISOString())
+    .first<{ id: string; name: string; email: string }>();
+};
+
+export const deleteLocalSession = async (token: string) => {
+  await env.DB.prepare("DELETE FROM local_sessions WHERE token_hash = ?")
+    .bind(await hashSessionToken(token))
+    .run();
+};
+
+export const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+
+// Public headers are untrusted unless an explicitly configured proxy replaces them, and
+// even then only the LAST hop may be used: a client-supplied X-Forwarded-For keeps its
+// leading entries while our own proxy appends the real address (VPS.md:13).
+export const clientAddressKey = (request: Request): string => {
+  if (process.env.BAARA_TRUST_PROXY_IP !== "true") return "untrusted-proxy";
+  const hops = (request.headers.get("x-forwarded-for") || "")
+    .split(",")
+    .map((hop) => hop.trim())
+    .filter(Boolean);
+  const hop = hops[hops.length - 1] || "";
+  return /^[0-9a-fA-F:.]{3,64}$/.test(hop) ? hop.toLowerCase() : "untrusted-proxy";
+};
+
+export type RateBucket = { scope: string; identity: string; limit: number };
+
+// Login counters are split: an (account, address) pair absorbs a burst against one
+// victim, and a much higher account-wide ceiling catches distributed attempts. A single
+// address can therefore no longer lock an account out for other addresses.
+export const loginRateBuckets = (request: Request, email: string): RateBucket[] => {
+  const account = normalizeEmail(email);
+  return [
+    { scope: "login-pair", identity: `${account}|${clientAddressKey(request)}`, limit: 5 },
+    { scope: "login-account", identity: account, limit: 20 },
+  ];
+};
+
+// Registration never counts a successful creation, so ten legitimate signups can no
+// longer freeze every later signup (AUDIT S1). The address bucket is only added when a
+// real address is known, otherwise one shared bucket would block the whole service.
+export const registrationRateBuckets = (request: Request, email: string): RateBucket[] => {
+  const account = normalizeEmail(email);
+  const address = clientAddressKey(request);
+  const buckets: RateBucket[] = [{ scope: "register-account", identity: account, limit: 5 }];
+  if (address !== "untrusted-proxy") buckets.push({ scope: "register-address", identity: address, limit: 20 });
+  return buckets;
+};
+
+const bucketKey = (bucket: RateBucket) => hashSessionToken(`${bucket.scope}|${bucket.identity}`);
+// SQLite CURRENT_TIMESTAMP is UTC without a zone marker: read it as UTC, not as host time.
+const windowStart = (value: string) => Date.parse(value.includes("T") ? value : value.replace(" ", "T") + "Z");
+
+export const isRateLimited = async (buckets: RateBucket[], now = Date.now()) => {
+  for (const bucket of buckets) {
+    const row = await env.DB.prepare("SELECT failures, window_started_at FROM auth_rate_limits WHERE key_hash = ? LIMIT 1").bind(await bucketKey(bucket)).first<{ failures: number; window_started_at: string }>();
+    if (!row || row.failures < bucket.limit) continue;
+    if (now - windowStart(row.window_started_at) < RATE_WINDOW_MS) return true;
+  }
+  return false;
+};
+
+export const recordRateFailures = async (buckets: RateBucket[]) => {
+  const cutoff = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
+  for (const bucket of buckets) {
+    await env.DB.prepare("INSERT INTO auth_rate_limits(key_hash, failures, window_started_at) VALUES(?, 1, CURRENT_TIMESTAMP) ON CONFLICT(key_hash) DO UPDATE SET failures = CASE WHEN datetime(window_started_at) < datetime(?) THEN 1 ELSE failures + 1 END, window_started_at = CASE WHEN datetime(window_started_at) < datetime(?) THEN CURRENT_TIMESTAMP ELSE window_started_at END").bind(await bucketKey(bucket), cutoff, cutoff).run();
+  }
+};
+
+export const clearRateFailures = async (buckets: RateBucket[]) => {
+  for (const bucket of buckets) {
+    await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash = ?").bind(await bucketKey(bucket)).run();
+  }
+};
+
+export const isAuthRateLimited = async (request: Request, email: string, limit = 5) => {
+  const buckets = loginRateBuckets(request, email);
+  return isRateLimited(buckets.map((bucket) => bucket.scope === "login-pair" ? { ...bucket, limit } : bucket));
+};
+
+export const recordAuthFailure = async (request: Request, email: string) => {
+  await recordRateFailures(loginRateBuckets(request, email));
+};
+
+export const clearAuthFailures = async (request: Request, email: string) => {
+  await clearRateFailures(loginRateBuckets(request, email));
+};
+
+export const isSameOrigin = (request: Request) => {
+  // Next may expose its internal http://localhost:3000 URL behind the HTTPS proxy.
+  // Only operator configuration defines the public origin, never forwarding headers.
+  const configured = process.env.BAARA_PUBLIC_ORIGIN?.trim();
+  let expected: string;
+  try {
+    if (!configured && process.env.NODE_ENV === "production") return false;
+    const target = new URL(configured || request.url);
+    if (!["http:", "https:"].includes(target.protocol) || target.username || target.password) return false;
+    expected = target.origin;
+  } catch { return false; }
+  const origin = request.headers.get("origin");
+  // Non-browser authenticated API clients may omit Origin; browsers must match exactly.
+  return origin === null || origin === expected;
+};

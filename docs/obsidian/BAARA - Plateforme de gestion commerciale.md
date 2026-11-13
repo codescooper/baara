@@ -1,35 +1,30 @@
 ---
-type: projet
+type: dossier-technique
 famille: "Produits numériques"
-statut: "Prototype privé publié — pilote externe à préparer"
 date_constat: 2026-11-13
-tags: [baara, commerce, produit-numerique, pilote]
+tags: [barafor, baara, commerce, pilote]
 ---
 
-# BAARA — plateforme de gestion commerciale
+# BARAFOR (ex-BAARA) — dossier technique
 
-[[00 - Accueil des activites|Accueil]] · [[10 Domaines/Produits numériques|Produits numériques]]
+[[20 Projets/P002 - BARAFOR - Barrafort|Fiche de pilotage P002]] · [[00 - Accueil des activites|Accueil]]
 
-> [!info] État vérifié au 13 novembre 2026
-> Une version privée Sites et un dépôt GitHub privé existent. Le VPS envisagé n'a pas été déployé. Les invitations externes Sites n'étaient pas activées lors de l'essai avec `webmarketingagence@gmail.com`.
+> [!info] Portée
+> Cette note complète P002 ; il s'agit du **même projet**, pas d'un second produit. Elle décrit le dépôt GitHub au commit `60f6279` et les statuts rapportés dans `STATUS.md` le 19 octobre 2026. Elle ne prouve pas l'état du service en temps réel.
 
-**Signature :** Votre activité, bien gérée.
+**Promesse :** Votre activité, bien gérée. BARAFOR est la marque actuelle ; BAARA persiste dans le dépôt et le domaine cible `baara.awema.cloud`.
 
-BAARA vise les petits commerces et prestataires africains : caisse, stock, dépenses, crédits clients, reçus et journal des opérations dans une application mobile. L'espace de démonstration est accessible au compte propriétaire autorisé : https://qr-shop-afrique.codescooper.chatgpt.site/.
-
-## Dossier de travail
+## Dossier
 
 - [[BAARA/01 - Produit et périmètre|Produit et périmètre]]
 - [[BAARA/02 - Architecture et limites|Architecture et limites]]
 - [[BAARA/03 - Pilote et déploiement|Pilote et déploiement]]
 - [[BAARA/04 - Présentation au porteur|Présentation au porteur]]
 
-## Livrables canoniques
+## Sources
 
-- Dépôt GitHub privé : https://github.com/codescooper/baara
-- Documentation du dépôt : `docs/INDEX.md`, puis dossiers `produit`, `technique`, `exploitation`, `presentation`.
-- Sources historiques : `MVP_PLAN.md`, `BRAND_ARCHITECTURE.md`, `ECOSYSTEM_ROADMAP.md`.
+- [Dépôt privé](https://github.com/codescooper/baara) et `docs/INDEX.md`
+- `STATUS.md`, `MVP_FINALIZATION_ROADMAP.md`, `MIGRATION_BAARA_AWEMA_CLOUD.md`
+- [Ancienne démonstration Sites](https://qr-shop-afrique.codescooper.chatgpt.site/) : accès et état à revérifier.
 
-## Prochaine décision
-
-Valider le périmètre du pilote, corriger la fiabilité des opérations et choisir une authentification ouverte aux commerçants externes. Ne pas confondre cette application avec [[20 Projets/P002 - BARAFOR - Barrafort|BARAFOR / Barrafort]], dossier distinct du coffre.
+**Décision à prendre :** organiser une bêta fermée et vérifier migration, sauvegarde/restauration et usages terrain avant toute commercialisation.

@@ -1,17 +1,9 @@
-# BAARA — architecture et limites
+# BARAFOR — architecture et limites
 
-[[BAARA - Plateforme de gestion commerciale|Fiche BAARA]]
+[[BAARA - Plateforme de gestion commerciale|Dossier technique]] · [[20 Projets/P002 - BARAFOR - Barrafort|Pilotage P002]]
 
-La version actuelle utilise React, Vinext, Cloudflare Workers via Sites, une base D1 et l'identité ChatGPT. `user_snapshots` contient l'état de chaque boutique, `transaction_events` le journal et `pilot_feedback` les messages. Un cache `localStorage` existe par adresse e-mail.
+Next.js 16/React 19 ; données SQLite compatible D1 derrière un adaptateur ; runtime Next standalone sous Docker/Traefik sur KVM4. Sites avec D1/R2 reste l'hébergement historique. Authentification autonome, sessions serveur, rôles, file hors ligne et détection de conflits sont dans le code. PostgreSQL est reporté hors MVP.
 
-## Risques prioritaires
+À valider en conditions réelles : multi-appareils et réseau instable, migration D1→SQLite, isolation des boutiques, restauration et rollback, OAuth Google, paiement GeniusPay. Les tests automatisés ne remplacent pas les essais commerçants.
 
-1. Vente et événement de journal écrits séparément : une preuve peut manquer.
-2. Remplacement du snapshot complet : risque d'écrasement entre appareils.
-3. Reprise hors ligne et file d'événements non garanties.
-4. Annulation du stock basée sur le nom du produit.
-5. Restauration JSON contrôlée seulement de façon minimale.
-6. Indicateurs « aujourd'hui » sans véritable filtrage quotidien, marge de 28 % et chiffres comparatifs illustratifs.
-7. Test automatisé principal encore issu du starter.
-
-Source détaillée : https://github.com/codescooper/baara/blob/main/docs/technique/architecture-et-donnees.md
+Source : [architecture](https://github.com/codescooper/baara/blob/main/docs/technique/architecture-et-donnees.md).

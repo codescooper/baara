@@ -1,0 +1,154 @@
+import type { Expense, Product, Receipt, ReceiptItem } from "../types";
+
+export const money = (value: number, currency = "FCFA") =>
+  `${new Intl.NumberFormat("fr-FR").format(value)} ${currency}`;
+
+export const generateReceiptId = () =>
+  `BA-${Date.now().toString(36).toUpperCase()}`;
+
+export const generateEventReference = () =>
+  `BR-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+
+export const formatDate = (date: Date = new Date()) =>
+  new Intl.DateTimeFormat("fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    day: "2-digit",
+    month: "short",
+  }).format(date);
+
+export const formatFullDate = (date: Date = new Date()) =>
+  new Intl.DateTimeFormat("fr-FR", { dateStyle: "full" }).format(date);
+
+export const formatEventDate = (iso: string) =>
+  new Intl.DateTimeFormat("fr-FR", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(/[zZ]|[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`));
+
+/** Calculate real profit using product cost data */
+export const calculateSalesCost = (
+  sales: { items: ReceiptItem[]; cancelled?: boolean }[]
+): number => Math.round(sales
+  .filter((sale) => !sale.cancelled)
+  .reduce(
+    (sum, sale) => sum + sale.items.reduce(
+      (itemSum, item) => itemSum + (item.cost ?? 0) * item.qty,
+      0,
+    ),
+    0,
+  ));
+
+export const calculateProfit = (
+  sales: { total: number; items: ReceiptItem[]; cancelled?: boolean }[],
+  expenses: { amount: number }[]
+): number => {
+  const totalRevenue = sales
+    .filter((s) => !s.cancelled)
+    .reduce((sum, s) => sum + s.total, 0);
+
+  const totalCost = calculateSalesCost(sales);
+
+  const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
+  return Math.round(totalRevenue - totalCost - totalExpenses);
+};
+
+/** Calculate sales count (non-cancelled) */
+export const countSales = (sales: { cancelled?: boolean }[]) =>
+  sales.filter((s) => !s.cancelled).length;
+
+/** Calculate average basket size */
+export const averageBasket = (sales: { total: number; cancelled?: boolean }[]) => {
+  const active = sales.filter((s) => !s.cancelled);
+  if (!active.length) return 0;
+  return Math.round(active.reduce((sum, s) => sum + s.total, 0) / active.length);
+};
+
+/** Get today's date key for filtering */
+export const localDateKey = (date: Date = new Date()) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+export const isToday = (createdAt?: string, now: Date = new Date()) => {
+  if (!createdAt) return false;
+  const date = new Date(createdAt);
+  return !Number.isNaN(date.getTime()) && localDateKey(date) === localDateKey(now);
+};
+
+export const todaysSales = (sales: Receipt[], now: Date = new Date()) =>
+  sales.filter((sale) => isToday(sale.createdAt, now));
+
+export const todaysExpenses = (expenses: Expense[], now: Date = new Date()) =>
+  expenses.filter((expense) => isToday(expense.createdAt, now));
+
+export const clampCartQuantity = (quantity: number, stock: number) =>
+  Math.min(Math.max(0, Math.floor(quantity)), Math.max(0, stock));
+
+export const decrementStock = (
+  products: Product[],
+  decrement: Record<number, number>
+) =>
+  products.map((product) =>
+    decrement[product.id]
+      ? { ...product, stock: product.stock - decrement[product.id] }
+      : product
+  );
+
+export const restoreSaleStock = (products: Product[], sale: Receipt) =>
+  products.map((product) => {
+    const sold = sale.items.find((item) =>
+      item.productId !== undefined
+        ? item.productId === product.id
+        : item.name === product.name
+    );
+    return sold ? { ...product, stock: product.stock + sold.qty } : product;
+  });
+
+export const normalizeSearch = (s: string) =>
+  s.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+export const speakSummary = (
+  sales: number,
+  expenses: number,
+  profit: number,
+  currency = "FCFA"
+) => {
+  const text = `Aujourd'hui, vous avez vendu ${sales} ${currency}. Vos dépenses sont de ${expenses} ${currency}. Votre résultat estimé est de ${profit} ${currency}.`;
+  if ("speechSynthesis" in window)
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+};
+
+export const EVENT_LABELS: Record<string, string> = {
+  sale: "Vente",
+  expense: "Dépense",
+  expense_update: "Dépense modifiée",
+  expense_delete: "Dépense supprimée",
+  credit: "Crédit",
+  payment: "Versement",
+  cancellation: "Annulation",
+  closure: "Clôture",
+  restore: "Restauration",
+  stock: "Stock",
+  catalog: "Catalogue",
+  qr: "QR code",
+  qr_print: "Impression QR",
+  team: "Équipe",
+  access: "Accès",
+};
+
+export const EXPENSE_CATEGORIES = [
+  "Transport",
+  "Achats",
+  "Loyer",
+  "Électricité",
+  "Entretien",
+  "Salaire",
+  "Autre",
+];
+
+export const PRODUCT_UNITS = ["pièce", "panier", "kg", "litre", "carton", "sac", "lot"];
+
+export const PAYMENT_METHODS = ["Espèces", "Mobile money", "Virement", "QR Code"];

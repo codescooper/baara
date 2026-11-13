@@ -1,35 +1,22 @@
-# BAARA — brief de présentation au porteur
+# BARAFOR — brief de présentation au porteur
 
-## Message d'ouverture
+**Promesse :** « Votre activité, bien gérée. » BARAFOR (nom actuel, historiquement BAARA) rassemble caisse, stock, dépenses, crédits, reçus et suivi de boutique pour les commerces et services africains.
 
-« BAARA, Votre activité, bien gérée : une application mobile de gestion quotidienne pour les commerces et services africains. Elle rassemble caisse, stock, dépenses, crédits clients et historique des opérations dans un espace simple. »
+## Démonstration de 10 à 15 minutes
 
-## Démonstration conseillée (10 à 15 minutes)
+1. Partir du problème concret : cahier, mémoire, connexion irrégulière.
+2. Dans une boutique de démonstration, créer un produit, effectuer une vente, ouvrir le reçu et constater le mouvement de stock.
+3. Montrer dépense, crédit, journal, QR et accès équipe selon le scénario disponible.
+4. Expliquer le mode hors ligne et la reprise de synchronisation comme capacités à tester en conditions réelles.
+5. Distinguer les fonctions actuelles de la vision : langues locales, traduction IA, paiement intégré et contribution open source.
+6. Obtenir l'accord sur un pilote fermé : 3 à 5 boutiques, pays, langue, responsable support, critères de succès et calendrier.
 
-1. **Problème (2 min)** : cahiers et outils dispersés, difficulté à connaître ses ventes et son stock, connexion irrégulière.
-2. **Parcours (5 min)** : créer une boutique de test, ajouter un produit, effectuer une vente, montrer le reçu et le stock diminué ; ajouter une dépense puis ouvrir le journal.
-3. **Gestion (2 min)** : montrer crédit et versement, export des données, annulation d'une vente et clôture.
-4. **Accompagnement (2 min)** : centre d'aide, support pilote et cockpit du propriétaire.
-5. **Vision (2 min)** : déclinaisons Baara Pay, Shop, Pro, Voix et Traduction ; fonds envisagé pour les langues africaines et les outils open source.
-6. **Décision attendue (2 min)** : valider un pilote fermé, ses utilisateurs, son pays de départ et les critères de succès.
+## Messages à ne pas sur-vendre
 
-## Ce qui est démontrable aujourd'hui
+- Une vente marquée mobile money n'est pas une transaction opérateur certifiée.
+- GeniusPay possède une intégration serveur, mais la sandbox et l'activation restent à valider.
+- Le module Langues est un prototype, non un traducteur africain universel.
+- Les tests automatisés et le runtime KVM4 ne prouvent ni adoption ni fiabilité terrain.
+- `baara.awema.cloud` est une cible de migration ; vérifier DNS, TLS et reprise des données avant de la présenter comme production.
 
-Une application privée existe sur https://qr-shop-afrique.codescooper.chatgpt.site/ et le code est dans un dépôt GitHub privé. La démonstration nécessite le compte propriétaire autorisé. Les fonctions de vente, stock, dépense, crédit, journal, sauvegarde et support sont présentes dans le code.
-
-## Formulations prudentes
-
-- Dire « mode de paiement déclaré » pour espèces et mobile money : aucun opérateur n'est connecté.
-- Dire « référence d'opération » plutôt que « preuve de paiement certifiée ».
-- Dire « traduction prototype à phrases de démonstration » et « voix du navigateur ».
-- Dire « indicateurs en cours de fiabilisation » : les comparaisons et la marge sont encore illustratives.
-- Dire « déploiement VPS envisagé » ; il n'a pas été effectué.
-
-## Décisions à obtenir du porteur
-
-- Qui sont les 3 à 5 premiers commerçants et quel est le commerce type ?
-- Quel pays, quelle devise et quelles langues lancer en premier ?
-- Quel budget, quel hébergement et quel responsable pour support et protection des données ?
-- Quels critères autorisent le passage du prototype au pilote puis au lancement public ?
-
-Le porteur devrait voir une démonstration avec des données de test clairement annoncées. Ne pas utiliser de données commerciales réelles avant la recette de synchronisation et d'accès externe.
+La version de référence est décrite dans [STATUS.md](../../STATUS.md) (19 octobre 2026), la [feuille de finalisation](../../MVP_FINALIZATION_ROADMAP.md) et le [guide de migration](../../MIGRATION_BAARA_AWEMA_CLOUD.md). Employer des données de démonstration, jamais des données réelles de commerçants.

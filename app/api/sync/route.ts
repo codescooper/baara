@@ -1,21 +1,239 @@
-import { env } from "cloudflare:workers";
+import { readBoundedBody } from "../../lib/upload-guard";
+import { withKeyLock } from "../../../server/locks.ts";
+import { isSameOrigin } from "../../lib/local-auth";
+import { env } from "../../../server/runtime.ts";
 import { getChatGPTUser } from "../../chatgpt-auth";
+import { isAdminUserId } from "../../lib/admin";
+import { getShopAccess, isShopAccessDenied, shopAccessDeniedResponse } from "../../lib/shop-access";
+import { appendAccessAudit } from "../../lib/access-audit";
+import type { ShopPermissions, ShopRole } from "../../types";
 
 const MAX_PAYLOAD = 750_000;
+type Snapshot = {
+  shop?: { name: string; currency: string };
+  products?: Array<{ id: number; name: string; emoji?: string; imageUrl?: string; price: number; cost?: number; stock?: number; min?: number; unit: string; qrId?: string }>;
+  sales?: Array<{ id: string; qrToken?: string; total: number; method: string; createdAt?: string; cancelled?: boolean; items: Array<{ productId?: number; name: string; qty: number; price: number; cost?: number }> }>;
+  expenses?: unknown[];
+  credits?: unknown[];
+  [key: string]: unknown;
+};
+
+const publicUser = (user: Awaited<ReturnType<typeof getChatGPTUser>> & {}, access: { ownerId: string; role: ShopRole; permissions: ShopPermissions }) => ({
+  shopId: access.ownerId,
+  email: user.email,
+  name: user.displayName,
+  provider: user.authProvider,
+  isAdmin: isAdminUserId(user.userId),
+  role: access.role,
+  permissions: access.permissions,
+});
+
+function snapshotForPermissions(snapshot: Snapshot, permissions: ShopPermissions): Snapshot {
+  const safe = {
+    ...snapshot,
+    products: snapshot.products?.map((product) => ({ ...product, cost: 0 })),
+    sales: snapshot.sales?.map((sale) => ({ ...sale, items: sale.items.map((item) => ({ ...item, cost: undefined })) })),
+  };
+  return {
+    ...safe,
+    sales: permissions.viewDailyBalance || permissions.cancelSales ? safe.sales : [],
+    expenses: permissions.manageExpenses || permissions.viewDailyBalance ? safe.expenses : [],
+    credits: permissions.manageCredits ? safe.credits : [],
+  };
+}
+
+function mergeStaffSnapshot(incoming: Snapshot, current: Snapshot, permissions: ShopPermissions): Snapshot {
+  const currentProducts = new Map((current.products || []).map((product) => [product.id, product]));
+  const currentSales = new Map((current.sales || []).map((sale) => [sale.id, sale]));
+  const incomingProducts = new Map((incoming.products || []).map((product) => [product.id, product]));
+  const productIds = permissions.manageCatalog ? [...incomingProducts.keys()] : [...currentProducts.keys()];
+  const products = productIds.flatMap((id) => {
+    const existing = currentProducts.get(id);
+    const candidate = incomingProducts.get(id);
+    if (!candidate) return existing ? [existing] : [];
+    if (!existing && !permissions.manageCatalog) return [];
+    const base = existing || candidate;
+    return [{
+      ...base,
+      ...(permissions.manageCatalog ? { name: candidate.name, emoji: candidate.emoji, imageUrl: candidate.imageUrl, price: candidate.price, min: candidate.min, unit: candidate.unit } : {}),
+      ...(permissions.manageQr ? { qrId: candidate.qrId } : {}),
+      ...((permissions.adjustStock || permissions.sell) ? { stock: candidate.stock } : {}),
+      cost: existing?.cost || 0,
+    }];
+  });
+  const productCosts = new Map(products.map((product) => [product.id, product.cost || 0]));
+  const newSales = permissions.sell ? (incoming.sales || []).filter((sale) => !currentSales.has(sale.id)).map((sale) => ({
+    ...sale,
+    cancelled: false,
+    items: sale.items.map((item) => ({ ...item, cost: item.productId ? productCosts.get(item.productId) || 0 : 0 })),
+  })) : [];
+  const sales = [
+    ...newSales,
+    ...(current.sales || []).map((sale) => {
+      const candidate = (incoming.sales || []).find((item) => item.id === sale.id);
+      return permissions.cancelSales && candidate ? { ...sale, cancelled: candidate.cancelled === true } : sale;
+    }),
+  ];
+  return {
+    ...current,
+    products,
+    sales,
+    expenses: permissions.manageExpenses ? incoming.expenses || current.expenses : current.expenses,
+    credits: permissions.manageCredits ? incoming.credits || current.credits : current.credits,
+  };
+}
+
+function cashierStockAdjustmentError(incoming: Snapshot, current: Snapshot): string | null {
+  const currentProducts = new Map((current.products || []).map((product) => [product.id, product]));
+  const currentSales = new Set((current.sales || []).map((sale) => sale.id));
+  const sold = new Map<number, number>();
+  for (const sale of incoming.sales || []) {
+    if (currentSales.has(sale.id) || sale.cancelled) continue;
+    for (const item of sale.items || []) {
+      if (!item.productId || !Number.isFinite(item.qty)) continue;
+      sold.set(item.productId, (sold.get(item.productId) || 0) + Math.max(0, Math.round(item.qty)));
+    }
+  }
+  for (const candidate of incoming.products || []) {
+    const existing = currentProducts.get(candidate.id);
+    if (!existing) continue;
+    const before = Number(existing.stock) || 0;
+    const after = Number(candidate.stock);
+    if (!Number.isFinite(after)) continue;
+    const expectedAfterSales = Math.max(0, before - (sold.get(candidate.id) || 0));
+    const manualDelta = Math.round(after - expectedAfterSales);
+    if (Math.abs(manualDelta) > 10) return `Le profil Caisse est limité à 10 unités par correction de stock pour ${existing.name}. Demandez au propriétaire ou au responsable.`;
+  }
+  return null;
+}
+
+function catalogStatements(ownerId: string, body: Snapshot) {
+  const statements = [env.DB.prepare("UPDATE product_qr_catalog SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE owner_id = ?").bind(ownerId)];
+  if (!body.shop) return statements;
+  for (const product of (body.products || []).slice(0, 500)) {
+    if (!Number.isInteger(product.id) || typeof product.name !== "string" || typeof product.price !== "number" || typeof product.unit !== "string" || !/^[0-9a-f-]{20,64}$/i.test(product.qrId || "")) continue;
+    // A changed QR must remove the old (owner,product) key before inserting the new one.
+    statements.push(env.DB.prepare("DELETE FROM product_qr_catalog WHERE owner_id = ? AND product_id = ? AND qr_id <> ?").bind(ownerId, product.id, product.qrId));
+    statements.push(env.DB.prepare("INSERT INTO product_qr_catalog(qr_id, owner_id, product_id, product_name, shop_name, price, currency, unit, active, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP) ON CONFLICT(qr_id) DO UPDATE SET product_name=excluded.product_name, shop_name=excluded.shop_name, price=excluded.price, currency=excluded.currency, unit=excluded.unit, active=1, updated_at=CURRENT_TIMESTAMP WHERE product_qr_catalog.owner_id=excluded.owner_id").bind(product.qrId, ownerId, product.id, product.name.slice(0,160), body.shop.name.slice(0,160), Math.max(0,Math.round(product.price)), body.shop.currency.slice(0,12), product.unit.slice(0,40)));
+  }
+  for (const receipt of (body.sales || []).slice(0, 1000)) {
+    if (typeof receipt.id !== "string" || !/^[0-9a-f-]{36}$/i.test(receipt.qrToken || "") || typeof receipt.total !== "number" || typeof receipt.method !== "string" || typeof receipt.createdAt !== "string" || !Array.isArray(receipt.items)) continue;
+    statements.push(env.DB.prepare("INSERT INTO receipt_qr_catalog(qr_token, owner_id, receipt_id, shop_name, currency, total, payment_method, items_json, cancelled, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(qr_token) DO UPDATE SET shop_name=excluded.shop_name, currency=excluded.currency, total=excluded.total, payment_method=excluded.payment_method, items_json=excluded.items_json, cancelled=excluded.cancelled, updated_at=CURRENT_TIMESTAMP WHERE receipt_qr_catalog.owner_id=excluded.owner_id").bind(receipt.qrToken,ownerId,receipt.id.slice(0,80),body.shop.name.slice(0,160),body.shop.currency.slice(0,12),Math.max(0,Math.round(receipt.total)),receipt.method.slice(0,40),JSON.stringify(receipt.items.slice(0,100).map(({name,qty,price})=>({name:name.slice(0,160),qty,price}))),receipt.cancelled?1:0,receipt.createdAt));
+  }
+  return statements;
+}
+
+async function auditProductChanges(
+  current: Snapshot,
+  next: Snapshot,
+  context: { ownerId: string; memberId?: string; role: ShopRole },
+  user: { userId: string; email: string; displayName: string },
+  savedAt: string,
+) {
+  const before = new Map((current.products || []).map((product) => [product.id, product]));
+  const after = new Map((next.products || []).map((product) => [product.id, product]));
+  const ids = new Set([...before.keys(), ...after.keys()]);
+  const stock: Array<{ product: string; before: number; after: number; delta: number }> = [];
+  const catalog: Array<{ product: string; change: string; fields?: string[] }> = [];
+  const qr: Array<{ product: string; change: string }> = [];
+
+  for (const id of ids) {
+    const previous = before.get(id);
+    const product = after.get(id);
+    if (!previous && product) {
+      catalog.push({ product: product.name, change: "ajout" });
+      if (product.qrId) qr.push({ product: product.name, change: "QR attribué" });
+      continue;
+    }
+    if (previous && !product) {
+      catalog.push({ product: previous.name, change: "suppression" });
+      continue;
+    }
+    if (!previous || !product) continue;
+    const oldStock = Number(previous.stock) || 0;
+    const newStock = Number(product.stock) || 0;
+    if (oldStock !== newStock) stock.push({ product: product.name, before: oldStock, after: newStock, delta: newStock - oldStock });
+    const fieldLabels: Array<[keyof typeof product, string]> = [
+      ["name", "nom"], ["price", "prix de vente"], ["cost", "prix d’achat"], ["unit", "unité"],
+      ["min", "seuil"], ["emoji", "visuel"], ["imageUrl", "photo"],
+    ];
+    const changed = fieldLabels.filter(([key]) => previous[key] !== product[key]).map(([, label]) => label);
+    if (changed.length) catalog.push({ product: product.name, change: "modification", fields: changed });
+    if (previous.qrId !== product.qrId) qr.push({ product: product.name, change: product.qrId ? "QR attribué ou renouvelé" : "QR retiré" });
+  }
+
+  const common = { ownerId: context.ownerId, memberId: context.memberId, subjectUserId: user.userId, actorUserId: user.userId, actorEmail: user.email };
+  if (stock.length) await appendAccessAudit({ ...common, action: "stock_adjusted", reason: `${stock.length} produit${stock.length > 1 ? "s" : ""} · stock ajusté`, after: stock.slice(0, 50), metadata: { role: context.role, actorName: user.displayName, savedAt } });
+  if (catalog.length) await appendAccessAudit({ ...common, action: "catalog_updated", reason: `${catalog.length} produit${catalog.length > 1 ? "s" : ""} · catalogue modifié`, after: catalog.slice(0, 50), metadata: { role: context.role, actorName: user.displayName, savedAt } });
+  if (qr.length) await appendAccessAudit({ ...common, action: "qr_updated", reason: `${qr.length} produit${qr.length > 1 ? "s" : ""} · QR modifié`, after: qr.slice(0, 50), metadata: { role: context.role, actorName: user.displayName, savedAt } });
+}
 
 export async function GET() {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
-  const row = await env.DB.prepare("SELECT payload, updated_at FROM user_snapshots WHERE owner_id = ?").bind(user.userId).first<{ payload: string; updated_at: string }>();
-  return Response.json({ user: { email: user.email, name: user.displayName }, snapshot: row ? JSON.parse(row.payload) : null, updatedAt: row?.updated_at ?? null });
+  const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
+  const row = await env.DB.prepare("SELECT payload, updated_at FROM user_snapshots WHERE owner_id = ?").bind(access.ownerId).first<{ payload: string; updated_at: string }>();
+  const snapshot = row ? JSON.parse(row.payload) as Snapshot : null;
+  return Response.json({
+    user: publicUser(user, access),
+    snapshot: snapshot && !access.permissions.viewSensitiveFinance ? snapshotForPermissions(snapshot, access.permissions) : snapshot,
+    updatedAt: row?.updated_at || null,
+  }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function PUT(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
-  const body = await request.json();
-  const payload = JSON.stringify(body);
+  const access = await getShopAccess(user);
+  if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
+  if (request.headers.get("x-barafor-shop") !== access.ownerId) return Response.json({ error: "La boutique active a changé. Rechargez la page ; votre copie locale reste conservée.", code: "shop_scope_changed" }, { status: 412 });
+  if (!isSameOrigin(request)) return Response.json({ error: "Requête refusée" }, { status: 403 });
+  const bounded = await readBoundedBody(request, MAX_PAYLOAD, 0);
+  if (bounded.status === "too-large") return Response.json({ error: "Données trop volumineuses" }, { status: 413 });
+  if (bounded.status !== "ok") return Response.json({ error: "Corps illisible" }, { status: 400 });
+  let incoming: Snapshot;
+  try { incoming = JSON.parse(new TextDecoder().decode(bounded.bytes)) as Snapshot; } catch { return Response.json({ error: "JSON invalide" }, { status: 400 }); }
+  if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return Response.json({ error: "Données invalides" }, { status: 400 });
+  return withKeyLock(`sync:${access.ownerId}`, async () => {
+  const existing = await env.DB.prepare("SELECT payload FROM user_snapshots WHERE owner_id = ?").bind(access.ownerId).first<{ payload: string }>();
+  const currentVersion = await env.DB.prepare("SELECT updated_at FROM user_snapshots WHERE owner_id = ?").bind(access.ownerId).first<{ updated_at: string }>();
+  const expectedVersion = request.headers.get("x-barafor-version");
+  // A write without a version is treated as a conflict too: the previous guard only ran
+  // when the client claimed a version, so a stale client could overwrite silently
+  // (AUDIT D1). The answer carries the server revision and state so the client can show
+  // an explicit choice instead of losing data.
+  if (currentVersion && expectedVersion !== currentVersion.updated_at) {
+    const current = existing ? JSON.parse(existing.payload) as Snapshot : null;
+    return Response.json({
+      error: expectedVersion
+        ? "La boutique a été modifiée sur un autre appareil. Choisissez la version à conserver."
+        : "Cet appareil doit d'abord charger la dernière version de la boutique. Aucune donnée n'a été écrasée.",
+      conflict: true,
+      updatedAt: currentVersion.updated_at,
+      snapshot: current && access.permissions.viewSensitiveFinance ? current : current ? snapshotForPermissions(current, access.permissions) : null,
+    }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
+  }
+  const current = existing ? JSON.parse(existing.payload) as Snapshot : {};
+  if (access.role === "cashier") {
+    const stockError = cashierStockAdjustmentError(incoming, current);
+    if (stockError) return Response.json({ error: stockError, code: "cashier_stock_limit" }, { status: 422 });
+  }
+  const next = access.role === "owner" ? incoming : mergeStaffSnapshot(incoming, current, access.permissions);
+  const payload = JSON.stringify(next);
   if (payload.length > MAX_PAYLOAD) return Response.json({ error: "Données trop volumineuses" }, { status: 413 });
-  await env.DB.prepare("INSERT INTO user_snapshots (owner_id, owner_email, payload, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(owner_id) DO UPDATE SET owner_email = excluded.owner_email, payload = excluded.payload, updated_at = CURRENT_TIMESTAMP").bind(user.userId, user.email, payload).run();
-  return Response.json({ ok: true, updatedAt: new Date().toISOString() });
+  const savedAt = new Date(Math.max(Date.now(), Date.parse(currentVersion?.updated_at || "") + 1 || 0)).toISOString();
+  await env.DB.batch([env.DB.prepare(
+    "INSERT INTO user_snapshots(owner_id, owner_email, payload, updated_at) VALUES(?, ?, ?, ?) ON CONFLICT(owner_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at",
+  ).bind(access.ownerId, access.ownerEmail, payload, savedAt), ...catalogStatements(access.ownerId, next)]);
+  await auditProductChanges(current, next, access, user, savedAt);
+  if (access.memberId && JSON.stringify(current.products || []) !== JSON.stringify(next.products || [])) {
+    for (const permissionKey of ["adjustStock", "manageCatalog", "manageQr"] as const) {
+      for (const grantId of access.activeGrantIds[permissionKey] || []) {
+        await appendAccessAudit({ ownerId: access.ownerId, memberId: access.memberId, subjectUserId: user.userId, actorUserId: user.userId, actorEmail: user.email, action: "temporary_privilege_used", permissionKey, grantId, after: { area: "products", savedAt }, reason: "Modification synchronisée du stock ou du catalogue" });
+      }
+    }
+  }
+  return Response.json({ ok: true, updatedAt: savedAt });
+  });
 }

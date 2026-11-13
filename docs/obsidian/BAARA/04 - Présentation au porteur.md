@@ -1,16 +1,11 @@
-# BAARA — présentation au porteur
+# BARAFOR — présentation au porteur
 
-[[BAARA - Plateforme de gestion commerciale|Fiche BAARA]]
+[[BAARA - Plateforme de gestion commerciale|Dossier technique]] · [[20 Projets/P002 - BARAFOR - Barrafort|Pilotage P002]]
 
-## Fil conducteur en 10 à 15 minutes
+Démonstration : besoin du commerçant → boutique de test → produit → vente → reçu et stock → dépense/crédit/journal → accompagnement → conditions d'un pilote fermé. Employer des données fictives.
 
-1. Problème : informations dispersées entre cahier, téléphone et caisse.
-2. Démonstration : boutique de test, produit, vente, reçu, stock, dépense, journal.
-3. Gestion : crédit, versement, sauvegarde, annulation, clôture.
-4. Accompagnement : aide, support, suivi des retours.
-5. Vision : modules futurs et engagement envisagé pour les langues africaines.
-6. Décision : choisir pays pilote, commerçants, budget, hébergement et critères de réussite.
+Ne pas annoncer comme acquis : paiement opérateur, traduction IA dans toutes les langues locales, fiabilité terrain hors ligne, bascule DNS finale ou ouverture commerciale.
 
-Présenter les paiements comme déclaratifs, la traduction comme prototype, les références comme traces applicatives et le VPS comme projet. Utiliser des données de test annoncées.
+Décisions demandées : pays et langue de départ, 3 à 5 boutiques pilotes, responsable support, critères de succès et validation des opérations de sauvegarde.
 
-Brief détaillé : https://github.com/codescooper/baara/blob/main/docs/presentation/brief-porteur.md
+[Brief détaillé](https://github.com/codescooper/baara/blob/main/docs/presentation/brief-porteur.md).
