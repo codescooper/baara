@@ -7,6 +7,8 @@ import { ProductMediaPicker, type ProductMediaMode } from "./ProductMediaPicker"
 import { ProductVisual } from "./ProductVisual";
 import { deleteProductImage, uploadProductImage } from "../lib/product-images";
 
+const stockUnit = (unit: string, quantity: number) => quantity > 1 && PRODUCT_UNITS.includes(unit) && unit !== "kg" ? unit + "s" : unit;
+
 type Props = {
   products: Product[];
   setProducts: React.Dispatch<React.SetStateAction<Product[]>>;
@@ -50,7 +52,7 @@ export function Stock({ products, setProducts, currency, onOpenQr, showCost, can
       <section className="panel table-panel">
         <div className="section-title">
           <div>
-            <p className="eyebrow">{products.length} PRODUITS</p>
+            <p className="eyebrow">{products.length} {products.length === 1 ? "PRODUIT" : "PRODUITS"}</p>
             <h2>Inventaire de la boutique</h2>
           </div>
           <div className="header-buttons">
@@ -74,22 +76,25 @@ export function Stock({ products, setProducts, currency, onOpenQr, showCost, can
                   {showCost && p.cost > 0 && ` · Coût: ${money(p.cost, currency)}`}
                 </small>
               </div>
-              <span className={p.stock <= p.min ? "warning badge" : "success badge"}>
-                {p.stock <= p.min ? "Stock faible" : "En stock"}
-              </span>
-              <strong>
-                {p.stock} {p.unit}
-              </strong>
+              <div className="stock-availability">
+                <span className={p.stock <= p.min ? "warning badge" : "success badge"}>
+                  {p.stock <= p.min ? "Stock faible" : "En stock"}
+                </span>
+                <strong>{p.stock} {stockUnit(p.unit, p.stock)}</strong>
+              </div>
               <div className="stock-actions">
                 {canAdjustStock && <button
+                  type="button"
+                  className="stock-adjust-button"
                   aria-label={`Ajuster le stock de ${p.name}`}
                   onClick={() => setAdjusting(p)}
                 >
-                  ± Ajuster
+                  <span aria-hidden="true">±</span><span>Ajuster</span>
                 </button>}
                 {canManageCatalog && <button
                   aria-label={`Modifier ${p.name}`}
                   className="edit-btn"
+                  type="button"
                   onClick={() => setEditing(p)}
                 >
                   ✎
@@ -97,6 +102,7 @@ export function Stock({ products, setProducts, currency, onOpenQr, showCost, can
                 {canManageCatalog && <button
                   aria-label={`Supprimer ${p.name}`}
                   className="delete-btn"
+                  type="button"
                   onClick={() => deleteProduct(p.id)}
                 >
                   ×

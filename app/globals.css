@@ -52,7 +52,7 @@ button { cursor:pointer; }
 .delete-btn{color:#ae493b;border-color:#f1d0c8}
 .delete-btn:hover{background:#fee9e5}
 .stock-table article{position:relative}
-@media(max-width:760px){.stock-actions{grid-column:2/-1}.row-actions{grid-column:2/-1}}
+@media(max-width:760px){.row-actions{grid-column:2/-1}}
 
 /* === Error boundary === */
 .error-boundary{min-height:100vh;display:grid;place-items:center;padding:24px;background:#f7f8f5}
@@ -118,10 +118,16 @@ button { cursor:pointer; }
 /* === Responsive stock and product pictures === */
 .table-panel,.stock-table,.stock-table article,.product-name{min-width:0}
 .table-panel{overflow:hidden}
-.stock-table article{grid-template-columns:50px minmax(130px,1fr) minmax(88px,100px) minmax(78px,110px) minmax(136px,auto)}
+.stock-table article{grid-template-columns:50px minmax(0,1fr) minmax(0,15rem) auto;grid-template-areas:"visual product availability actions"}
+.stock-table article>.product-emoji{grid-area:visual}
+.stock-table article>.product-name{grid-area:product}
+.stock-availability{grid-area:availability;display:flex;gap:.45rem .7rem;align-items:center;flex-wrap:wrap;min-width:0}
+.stock-availability strong{font-size:.88rem;overflow-wrap:anywhere}
+.stock-availability .badge{width:max-content;max-width:100%;white-space:normal}
 .product-name b,.product-name small{overflow-wrap:anywhere}
-.stock-actions{justify-content:flex-end;min-width:0}
-.stock-actions button{width:42px;height:42px;flex:0 0 42px;border:1px solid var(--line);background:#fff;border-radius:9px;font-weight:900;color:var(--green)}
+.stock-actions{grid-area:actions;justify-content:flex-end;min-width:0;max-width:100%;flex-wrap:wrap;gap:.375rem}
+.stock-actions button{display:inline-flex;align-items:center;justify-content:center;width:44px;min-height:44px;flex:0 0 44px;padding:0;border:1px solid var(--line);background:#fff;border-radius:9px;font-weight:900;color:var(--green)}
+.stock-actions .stock-adjust-button{width:auto;min-width:44px;max-width:100%;flex:0 1 auto;padding:.45rem .65rem;gap:.32rem;white-space:nowrap;font-size:.875rem;line-height:1.15}
 .stock-actions .delete-btn{color:#b34332;border-color:#f0c1b9}
 .header-buttons{flex-wrap:wrap;justify-content:flex-end}
 .product-emoji.has-photo,.product-card-visual.has-photo,.cart-product-visual.has-photo,.qr-product-visual.has-photo{overflow:hidden;padding:0}
@@ -151,14 +157,14 @@ button { cursor:pointer; }
 .media-error{padding:10px 12px;background:#fff1ee;border:1px solid #efc0b7;border-radius:9px;color:#9d3628;font-size:.82rem;font-weight:700}
 
 @media(max-width:1120px){
-  .stock-table article{grid-template-columns:46px minmax(0,1fr) minmax(136px,auto);gap:10px}
-  .stock-table .badge,.stock-table article>strong{display:none}
+  .stock-table article{grid-template-columns:46px minmax(0,1fr) auto;grid-template-areas:"visual product actions" "visual availability actions";gap:.4rem .7rem}
+  .stock-table .stock-availability .badge{display:inline-flex}
   .stock-actions{justify-self:end}
   .table-panel .section-title{align-items:flex-start;flex-wrap:wrap}
 }
 @media(max-width:760px){
-  .stock-table article{grid-template-columns:44px minmax(0,1fr);align-items:start}
-  .stock-actions{grid-column:2;justify-self:start;margin-top:5px}
+  .stock-table article{grid-template-columns:44px minmax(0,1fr);grid-template-areas:"visual product" "visual availability" ". actions";align-items:start}
+  .stock-actions{justify-self:start;justify-content:flex-start;margin-top:5px}
   .table-panel{padding:18px}
   .table-panel .header-buttons{width:100%;display:grid;grid-template-columns:1fr 1fr}
   .table-panel .header-buttons .solid-button{grid-column:1/-1;grid-row:1}
