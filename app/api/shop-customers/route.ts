@@ -2,6 +2,7 @@ import {env} from "../../../server/runtime.ts";
 import {getChatGPTUser} from "../../chatgpt-auth";
 import {getShopAccess,isShopAccessDenied} from "../../lib/shop-access";
 import {customers,createCustomer,verifyCustomer,issueSaleProof,claimSale,linkRepair,CustomerProblem} from "../../lib/customer-ledger";
+import {issueCustomerActivation} from "../../lib/customer-accounts";
 import {readAction,privateJson} from "../../lib/platform-backoffice";
 export const dynamic="force-dynamic";
 const deny=()=>privateJson({error:"Accès réservé à cette boutique."},403);
@@ -29,6 +30,7 @@ export async function POST(request:Request){
       return privateJson({proof:issueSaleProof(env.DB,access.owner,access.user,body.receipt)});
     }
     if(!access.manage)return deny();
+    if(body.action==="activation")return privateJson(await issueCustomerActivation(env.DB,access.owner,access.user,body.customer,body.attested));
     if(body.action==="create")return privateJson({id:createCustomer(env.DB,access.owner,access.user,body.name,body.contact)},201);
     if(body.action==="verify")verifyCustomer(env.DB,access.owner,access.user,body.customer,body.attested);
     else if(body.action==="claim")claimSale(env.DB,access.owner,access.user,body.customer,body.proof);

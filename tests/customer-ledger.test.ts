@@ -42,3 +42,32 @@ test("registre : attribution croisée refusée, justificatif privé à usage uni
     assert.equal(db.connection.prepare("SELECT count(*) n FROM customer_activity_audit WHERE action='sale_claimed'").get()?.n,1);
   }finally{db.close();}
 });
+
+test("compte client : activation privée, usage unique et session sans portée boutique",async()=>{
+  const db=new LocalDatabase(":memory:");
+  const {activateCustomer,issueCustomerActivation,loginCustomer,getCustomerSession,disconnectCustomer,customerPurchases}=await import("../app/lib/customer-accounts.ts");
+  try{
+    migrate(db,"drizzle");
+    const customer=createCustomer(db,"a","owner-a","Client","client@example.test");
+    await assert.rejects(issueCustomerActivation(db,"a","owner-a",customer,true));
+    verifyCustomer(db,"a","owner-a",customer,true);
+    await assert.rejects(issueCustomerActivation(db,"b","owner-b",customer,true));
+    const one=await issueCustomerActivation(db,"a","owner-a",customer,true);
+    const two=await issueCustomerActivation(db,"a","owner-a",customer,true);
+    await assert.rejects(activateCustomer(db,customer,one.code,"mot-de-passe-fictif"));
+    assert.notEqual(db.connection.prepare("SELECT activation_hash FROM customer_accounts WHERE customer_id=?").get(customer)?.activation_hash,two.code);
+    const session=await activateCustomer(db,customer,two.code,"mot-de-passe-fictif");
+    assert.equal((await getCustomerSession(db,session))?.owner_id,"a");
+    assert.equal((await getCustomerSession(db,session))?.customer_id,customer);
+    await assert.rejects(activateCustomer(db,customer,two.code,"mot-de-passe-fictif"));
+    await assert.rejects(issueCustomerActivation(db,"a","owner-a",customer,true));
+    await assert.rejects(loginCustomer(db,customer,"mauvais-mot-de-passe"));
+    await disconnectCustomer(db,session);
+    assert.equal(await getCustomerSession(db,session),null);
+    assert.equal((await customerPurchases(db,"b",customer)).results.length,0);
+    const after=await loginCustomer(db,customer,"mot-de-passe-fictif");
+    assert.match(after,/^[A-Za-z0-9_-]{43}$/);
+    assert.equal(db.connection.prepare("SELECT count(*) n FROM local_sessions").get()?.n,0);
+    assert.equal(db.connection.prepare("SELECT count(*) n FROM local_users").get()?.n,0);
+  }finally{db.close();}
+});

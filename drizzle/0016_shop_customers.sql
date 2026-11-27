@@ -47,3 +47,22 @@ CREATE TRIGGER customer_link_repair AFTER INSERT ON bej_repairs BEGIN
   INSERT OR IGNORE INTO shop_customers(owner_id,id,name,status) VALUES(NEW.owner,'guest','Client de passage','anonymous');
   INSERT OR IGNORE INTO customer_activity(owner_id,kind,record_id) VALUES(NEW.owner,'repair',NEW.id);
 END;
+
+CREATE TABLE customer_accounts (
+  owner_id TEXT NOT NULL,
+  customer_id TEXT PRIMARY KEY NOT NULL,
+  pass_hash TEXT,
+  salt TEXT,
+  activation_hash TEXT UNIQUE,
+  activation_expires_at TEXT,
+  UNIQUE(owner_id,customer_id),
+  FOREIGN KEY(owner_id,customer_id) REFERENCES shop_customers(owner_id,id)
+);
+CREATE TABLE customer_sessions (
+  token_hash TEXT PRIMARY KEY NOT NULL,
+  owner_id TEXT NOT NULL,
+  customer_id TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  FOREIGN KEY(owner_id,customer_id) REFERENCES customer_accounts(owner_id,customer_id)
+);
+CREATE INDEX customer_account_sessions ON customer_sessions(owner_id,customer_id);
