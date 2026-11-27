@@ -99,6 +99,13 @@
       "when": 1795786200000,
       "tag": "0013_electronics_workshops",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1795788800000,
+      "tag": "0014_platform_backoffice",
+      "breakpoints": true
     }
   ]
 }

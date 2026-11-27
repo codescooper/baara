@@ -21,6 +21,7 @@ const env = {
   BAARA_BILLING_ENFORCED: "false",
   BAARA_PAYMENTS_ENABLED: "true",
   BAARA_BETA_INVITES_REQUIRED: "false",
+  BAARA_ADMIN_USER_IDS: "barafor-e2e-platform-admin",
   NEXT_PUBLIC_BAARA_BETA_MODE: "false",
   NEXT_PUBLIC_BAARA_E2E: "true",
   BAARA_PUBLIC_ORIGIN: "http://127.0.0.1:3100",
@@ -39,6 +40,17 @@ const migration = spawnSync(process.execPath, ["--experimental-strip-types", "sc
   stdio: "inherit",
 });
 if (migration.status !== 0) process.exit(migration.status ?? 1);
+
+
+const fixture=spawnSync(process.execPath,["--experimental-strip-types","--input-type=module","-e",`
+  import {env} from "./server/runtime.ts";
+  import {hashPassword,randomHex} from "./app/lib/auth-crypto.ts";
+  const salt=randomHex(16);
+  await env.DB.prepare("INSERT INTO local_users(id,name,email,password_hash,password_salt) VALUES(?,?,?,?,?)")
+    .bind("barafor-e2e-platform-admin","Administration test","platform-admin@barafor.test",await hashPassword("Barafor-E2E-2026!",salt),salt).run();
+  env.DB.close();
+`],{cwd:root,env,stdio:"inherit"});
+if(fixture.status!==0)process.exit(fixture.status??1);
 
 const nextBin = join(root, "node_modules", "next", "dist", "bin", "next");
 const server = spawn(process.execPath, [nextBin, "dev", "--hostname", "127.0.0.1", "--port", "3100"], {

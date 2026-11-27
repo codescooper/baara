@@ -15,7 +15,7 @@ async function resetPassword(request: Request) {
 
   const codeHash = await hashResetCode(code);
   const [account, reset] = await Promise.all([
-    env.DB.prepare("SELECT id FROM local_users WHERE email = ? LIMIT 1").bind(email).first<{ id: string }>(),
+    env.DB.prepare("SELECT id FROM local_users u WHERE email = ? AND NOT EXISTS(SELECT 1 FROM platform_suspensions b WHERE b.user_id=u.id) LIMIT 1").bind(email).first<{ id: string }>(),
     env.DB.prepare("SELECT code_hash FROM password_reset_codes WHERE code_hash = ? AND email = ? AND used_at IS NULL AND expires_at > CURRENT_TIMESTAMP LIMIT 1").bind(codeHash, email).first<{ code_hash: string }>(),
   ]);
   const emergencyEmail = normalizeEmail(process.env.BAARA_BOOTSTRAP_ADMIN_EMAIL || "");

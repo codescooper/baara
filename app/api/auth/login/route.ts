@@ -43,7 +43,7 @@ async function login(request: Request) {
   // failed attempts keep their account ceiling and uniform 429 response.
   if (limited && clientAddressKey(request) !== "untrusted-proxy") return tooManyAttempts();
   const user = await env.DB.prepare(
-    "SELECT id, password_hash, password_salt FROM local_users WHERE email = ? LIMIT 1",
+    "SELECT id, password_hash, password_salt FROM local_users u WHERE email = ? AND NOT EXISTS(SELECT 1 FROM platform_suspensions b WHERE b.user_id=u.id) LIMIT 1",
   )
     .bind(email)
     .first<{ id: string; password_hash: string; password_salt: string }>();
