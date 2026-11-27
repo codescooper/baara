@@ -222,7 +222,6 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
               <Link href="/atelier">Ouvrir l’atelier de réparation</Link>
             </section>
           )}
-          {view==="accueil" && state.role==="owner" && <p><Link href="/support-boutique">Assistance boutique</Link></p>}
           {view === "accueil" && (
             <Dashboard
               salesTotal={salesTotal}
@@ -308,7 +307,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
               canCancelSales={state.permissions.cancelSales}
             />
           )}
-          {view === "aide" && <HelpCenter initialCategory={helpCategory} guideViews={guideViews} onOpenGuide={openGuide} />}
+          {view === "aide" && <>{state.role==="owner"&&<p><Link href="/support-boutique">Assistance boutique</Link></p>}<HelpCenter initialCategory={helpCategory} guideViews={guideViews} onOpenGuide={openGuide} /></>}
           {view === "equipe" && state.permissions.manageTeam && <TeamManagement />}
           {view === "pilotage" && <section className="panel"><h2>Administration Barrafort</h2><Link href="/administration">Ouvrir le portail Administration</Link></section>}
           {view === "ecosysteme" && <Ecosystem onOpen={setView} />}
