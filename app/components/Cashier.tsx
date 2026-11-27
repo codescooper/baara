@@ -107,15 +107,20 @@ export function Cashier({ products, cart, salePrices, total, onAdd, onChange, on
             <button
               key={p.id}
               className="product-card"
+              type="button"
               onClick={() => onAdd(p.id)}
               disabled={!p.stock}
               aria-label={`${p.name}, ${money(p.price, currency)}, ${p.stock} en stock. Ajouter au panier`}
             >
               <ProductVisual product={p} className="product-card-visual" />
-              <b>{p.name}</b>
-              <small>{p.stock} en stock</small>
-              <strong>{money(p.price, currency)}</strong>
-              <i>＋</i>
+              <span className="product-card-details">
+                <b title={p.name}>{p.name}</b>
+                <small>{p.stock} en stock</small>
+                <span className="product-card-footer">
+                  <strong>{money(p.price, currency)}</strong>
+                  <i aria-hidden="true">＋</i>
+                </span>
+              </span>
             </button>
           ))}
           {!filtered.length && (
