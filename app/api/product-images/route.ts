@@ -46,7 +46,10 @@ export async function POST(request: Request) {
     }, { httpMetadata: { contentType: photo.type } });
   } catch (error) {
     if ((error as Error).message === 'shop_storage_quota') return Response.json({ error: 'Quota de photos atteint. Supprimez des photos inutilisées avant un nouvel ajout.', code: 'shop_storage_quota' }, { status: 413 });
-    throw error;
+    const code = (error as NodeJS.ErrnoException)?.code;
+    const diagnostic = code && /^(EACCES|EPERM|EROFS|ENOSPC|EDQUOT|ENOENT|EIO)$/.test(code) ? code : 'INTEGRITY_OR_CONFIGURATION';
+    console.error('BARAFORT product image upload failed', diagnostic);
+    return Response.json({ error: 'Stockage des photos indisponible. Réessayez dans un instant.', code: 'image_storage_unavailable' }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } });
   }
   return Response.json({ imageUrl: `/api/product-images/${id}` }, { status: 201 });
 }

@@ -7,7 +7,13 @@ REPOSITORY_URL="${BARAFOR_REPOSITORY_URL:-https://github.com/codescooper/baara.g
 
 [[ "$(id -u)" -eq 0 ]] || { echo "Exécutez ce script avec root." >&2; exit 1; }
 [[ -f "$APP_ROOT/production.env" ]] || { echo "Configuration privée absente: $APP_ROOT/production.env" >&2; exit 1; }
-mkdir -p "$APP_ROOT" "$APP_ROOT/data"
+mkdir -p "$APP_ROOT"
+# Provision an empty data root only on a new installation. Do not rewrite
+# ownership of a restored volume or follow a symlink.
+if [[ ! -e "$APP_ROOT/data" && ! -L "$APP_ROOT/data" ]]; then
+  mkdir -m 0700 -- "$APP_ROOT/data"
+  chown --no-dereference 1000:1000 -- "$APP_ROOT/data"
+fi
 if [[ ! -d "$REPOSITORY/.git" ]]; then
   git clone --branch main --single-branch "$REPOSITORY_URL" "$REPOSITORY"
 fi
