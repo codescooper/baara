@@ -112,6 +112,9 @@ export type JournalEvent = {
     saleAmount?: number;
     grossProfit?: number | null;
     detail?: string;
+    expenseOccurredOn?: string;
+    expenseRecordedAt?: string;
+    expenseCurrency?: string;
   };
 };
 

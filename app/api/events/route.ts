@@ -1,3 +1,4 @@
+import {legacyExpenseDraftId} from "../../../server/backdated-expense-id";
 import { env } from "../../../server/runtime.ts";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { getShopAccess, isShopAccessDenied, shopAccessDeniedResponse } from "../../lib/shop-access";
@@ -25,7 +26,7 @@ const TEAM_ACTIONS: Record<string, { type: "team" | "access"; label: string }> =
 type TransactionRow = {
   id: number; event_type: JournalEvent["event_type"]; label: string; amount: number;
   reference: string; metadata: string | null; created_at: string; actor_email: string;
-  actor_name: string | null;
+  actor_name: string | null; expense_occurred_on: string | null; expense_recorded_at: string | null; expense_currency: string | null;
 };
 
 type AuditRow = {
@@ -67,7 +68,7 @@ export async function GET(request: Request) {
 
   const q = new URL(request.url).searchParams.get("q")?.trim().slice(0, 80).toLocaleLowerCase("fr") || "";
   const transactions = await env.DB.prepare(
-    "SELECT t.id, t.event_type, t.label, t.amount, t.reference, t.metadata, t.created_at, t.owner_email AS actor_email, u.name AS actor_name FROM transaction_events t LEFT JOIN local_users u ON lower(u.email)=lower(t.owner_email) WHERE t.owner_id=? ORDER BY t.id DESC LIMIT 200",
+    "SELECT t.id, t.event_type, t.label, t.amount, t.reference, t.metadata, t.created_at, t.owner_email AS actor_email, u.name AS actor_name, d.occurred_on AS expense_occurred_on, d.recorded_at AS expense_recorded_at, d.currency AS expense_currency FROM transaction_events t LEFT JOIN local_users u ON lower(u.email)=lower(t.owner_email) LEFT JOIN backdated_expenses d ON t.owner_id=d.owner_id AND t.reference=('backdated-expense:'||d.id) AND d.status='approved' WHERE t.owner_id=? ORDER BY t.id DESC LIMIT 200",
   ).bind(access.ownerId).all<TransactionRow>();
 
   let sales = new Map<string, StoredSale>();
@@ -93,6 +94,7 @@ export async function GET(request: Request) {
       reference: row.reference,
       created_at: row.created_at,
       metadata: {
+        ...(row.expense_occurred_on && row.expense_recorded_at && row.expense_currency ? {expenseOccurredOn:row.expense_occurred_on,expenseRecordedAt:row.expense_recorded_at,expenseCurrency:row.expense_currency} : {}),
         actorEmail: row.actor_email,
         actorName: row.actor_name || row.actor_email,
         actorRole: role,
@@ -159,6 +161,14 @@ export async function POST(request: Request) {
   if (!allowed) return Response.json({ error: "Ce profil n’est pas autorisé à enregistrer cette opération." }, { status: 403 });
   if (!validateLabel(body.label)) return Response.json({ error: "Libellé invalide" }, { status: 400 });
   if (!validateAmount(body.amount)) return Response.json({ error: "Montant invalide" }, { status: 400 });
+
+  const metadata = body.metadata && typeof body.metadata === "object" ? body.metadata : {};
+  const expenseId = "expenseId" in metadata ? metadata.expenseId : undefined;
+  if (body.eventType.startsWith("expense") && typeof expenseId === "number" && Number.isSafeInteger(expenseId)) {
+    const recovered = await env.DB.prepare("SELECT id FROM backdated_expenses WHERE id=? AND owner_id=?")
+      .bind(legacyExpenseDraftId(access.ownerId, expenseId), access.ownerId).first();
+    if (recovered) return Response.json({ok:true, discarded:true}, {status:200});
+  }
 
   const reference = `BR-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
   const label = String(body.label).trim().slice(0, 160);

@@ -241,6 +241,9 @@ button { cursor:pointer; }
 @media(max-width:850px){.setup-task-list{grid-template-columns:1fr}.guide-library>div{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){.setup-checklist{padding:17px}.setup-checklist-head>strong{min-width:54px;height:54px}.setup-task-list article{grid-template-columns:34px minmax(0,1fr)}.setup-task-list article button{grid-column:2;justify-self:start;padding:7px 0}.feature-guide-backdrop{padding:10px}.feature-guide{padding:22px 17px;border-radius:19px}.feature-guide-heading>span{flex-basis:45px;height:45px}.feature-guide-heading h2{font-size:1.4rem}.feature-guide-step{min-height:180px;padding:20px}.feature-guide-actions{display:grid;grid-template-columns:1fr 1fr}.feature-guide-actions .text-button{grid-column:1/-1;justify-self:start;margin:0}.feature-guide-actions .confirm{width:100%}.guide-library>div{grid-template-columns:1fr}}
 
+.backdated-entry { margin-block: .65rem; border-inline-start: .3rem solid #a36919; padding: .7rem 1rem; background: #fff7df; color: #332603; overflow-wrap: anywhere; }
+.backdated-entry p { margin-block: .3rem; }
+
 /* Keep controls in their own columns at narrow desktop widths. */
 .workspace{grid-row:1;min-width:0}
 .qr-module{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr)}

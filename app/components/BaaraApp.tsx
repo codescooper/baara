@@ -161,11 +161,13 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
   };
 
   const handleAddExpense = (item: Omit<Expense, "id" | "createdAt">) => {
+    const createdAt = new Date().toISOString();
+    const expenseId = Date.parse(createdAt);
     state.updateExpenses((list) => [
-      { ...item, id: Date.now(), createdAt: new Date().toISOString() },
+      { ...item, id: expenseId, createdAt },
       ...list,
     ]);
-    recordAppEvent("expense", item.label, item.amount, { category: item.category });
+    recordAppEvent("expense", item.label, item.amount, { category: item.category, expenseId });
     showToast("Dépense enregistrée");
   };
 
@@ -270,9 +272,11 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
           )}
           {view === "qr" && state.permissions.manageQr && <QrLabels products={state.products} shop={state.shop} onPrint={(format, count) => recordAppEvent("qr_print", `Impression de ${count} QR · ${format === "a4" ? "A4" : "rouleau"}`, 0, { format, count })} />}
           {view === "partage" && state.permissions.manageShare && <ShareCenter />}
+          {state.expenseDraftNotice && view !== "depenses" && state.permissions.manageExpenses && <p role="status">Des dépenses passées ont été mises en brouillon sans bloquer les autres opérations. <button type="button" onClick={()=>setView("depenses")}>Voir dans Dépenses</button></p>}
           {view === "depenses" && state.permissions.manageExpenses && (
             <Expenses
               items={todayExpenses}
+              scope={state.identityKey}
               setItems={state.updateExpenses}
               onAdd={handleAddExpense}
               onEvent={recordAppEvent}
