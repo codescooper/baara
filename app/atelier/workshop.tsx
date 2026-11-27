@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import {useEffect,useRef,useState,type FormEvent} from "react";
+import { DevicePicker, MatchingParts, ManualModel, PartsEditor, emptyParts, type PartsData } from "./parts";
 import {labels,moves,type Repair,type Status} from "../lib/bej-repairs";
 
 
@@ -15,9 +16,11 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
   const money=(x:number)=>x.toLocaleString("fr-FR")+" "+currency;
   const [records,setRecords]=useState<Repair[]>([]),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false);
   const [notice,setNotice]=useState(""),[error,setError]=useState(""),[search,setSearch]=useState(""),[filter,setFilter]=useState("");
+  const [partsData,setPartsData] = useState<PartsData>(emptyParts);
+  const [deviceModel,setDeviceModel] = useState("");
   const [printing,setPrinting]=useState<Repair|null>(null);
   const lock=useRef(false), tasks=useRef(new Map<string,string>());
-  useEffect(()=>{let mounted=true;api().then(d=>{if(mounted) setRecords(d.repairs)}).catch(e=>{if(mounted)setError(e.message)}).finally(()=>{if(mounted)setLoaded(true)});return()=>{mounted=false}},[]);
+  useEffect(()=>{let mounted=true;api().then(d=>{if(mounted) {setRecords(d.repairs);setPartsData(d);}}).catch(e=>{if(mounted)setError(e.message)}).finally(()=>{if(mounted)setLoaded(true)});return()=>{mounted=false}},[]);
   useEffect(()=>{if(!printing)return; const frame=window.requestAnimationFrame(()=>{window.print();setPrinting(null)});return()=>window.cancelAnimationFrame(frame)},[printing]);
   function key(payload:object) {
     const value=JSON.stringify(payload);
@@ -31,8 +34,8 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
   }
   const replace = (r:Repair) => setRecords(old=>[r,...old.filter(x=>x.id!==r.id)]);
   function create(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();const form=event.currentTarget;const payload=Object.fromEntries(new FormData(form));const request=key(payload);
-    void run(async()=>{const d=await api({action:"depot",...payload,id:request.id});replace(d.repair);tasks.current.delete(request.value);form.reset();setNotice("Dépôt enregistré. Le code client est disponible.")});
+    event.preventDefault();const form=event.currentTarget;const payload={...Object.fromEntries(new FormData(form)),deviceModel};const request=key(payload);
+    void run(async()=>{const d=await api({action:"depot",...payload,id:request.id});replace(d.repair);tasks.current.delete(request.value);form.reset();setDeviceModel("");setNotice("Dépôt enregistré. Le code client est disponible.")});
   }
   function update(event:FormEvent<HTMLFormElement>,r:Repair){
     event.preventDefault();const form=event.currentTarget;const fields=new FormData(form);
@@ -44,15 +47,21 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
   return <>
     <p>Ne saisissez ni mot de passe ni code de déverrouillage. Utilisez une référence client, pas ses coordonnées.</p>
     {error&&<p role="alert" className="bej-alert">{error}</p>}{notice&&<p role="status" className="bej-status">{notice}</p>}
+    <PartsEditor data={partsData} busy={busy||!loaded} onSave={part=>void run(async()=>{setPartsData(await api({action:"save-part",...part}));setNotice("Compatibilités et rangement enregistrés.");})}/>
     <div className="bej-work">
+      <section>
       <form className="bej-form" onSubmit={create}><h2>Nouveau dépôt</h2>
-        <label>Appareil<input name="device" required minLength={2} maxLength={100} placeholder="Ex. Smartphone test"/></label>
+        <DevicePicker catalog={partsData.models} value={deviceModel} onChange={setDeviceModel}/>
+        <label>{deviceModel ? "Précision sur l’appareil (facultatif)" : "Appareil"}<input name="device" required={!deviceModel} minLength={deviceModel ? undefined : 2} maxLength={100} placeholder="Ex. Smartphone test"/></label>
+        <MatchingParts data={partsData} modelId={deviceModel}/>
         <label>Référence client<input name="customer" required minLength={2} maxLength={100} placeholder="Ex. CLIENT-TEST-01"/></label>
         <label>Référence appareil (facultatif)<input name="reference" maxLength={70} placeholder="Ex. SERIE-TEST-01"/></label>
         <label>Panne et état au dépôt<textarea name="issue" required minLength={3} maxLength={300} placeholder="Ex. écran fissuré, appareil sans chargeur"/></label>
         <button disabled={busy||!loaded}>Enregistrer le dépôt</button>
       </form>
-      <section><h2>Dossiers atelier</h2><div className="bej-form"><label>Rechercher<input value={search} onChange={e=>setSearch(e.target.value)} /></label><label>Filtrer par statut<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">Tous</option>{Object.entries(labels).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label><button disabled={busy} onClick={()=>void run(async()=>{const d=await api();setRecords(d.repairs);setNotice("Dossiers actualisés.")})}>Actualiser</button></div>
+      <ManualModel busy={busy||!loaded} onSave={(brand,model,id)=>void run(async()=>{setPartsData(await api({action:"add-model",brand,model}));setDeviceModel(id);setNotice("Modèle ajouté au catalogue de cette boutique.");})}/>
+      </section>
+      <section><h2>Dossiers atelier</h2><div className="bej-form"><label>Rechercher<input value={search} onChange={e=>setSearch(e.target.value)} /></label><label>Filtrer par statut<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">Tous</option>{Object.entries(labels).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label><button disabled={busy} onClick={()=>void run(async()=>{const d=await api();setRecords(d.repairs);setPartsData(d);setNotice("Dossiers et stock actualisés.")})}>Actualiser</button></div>
         <p role="status">{!loaded?"Chargement…":visible.length+" dossier(s)"}</p>
         {visible.map(r=><article key={r.id} className="bej-ticket">
           <h3>{r.device}</h3><p className="bej-status">{labels[r.status]}</p><p>{r.customer}{r.reference&&" · "+r.reference}</p><p>{r.issue}</p>
@@ -60,6 +69,7 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
           <p>Référence du bon : <code>{r.id}</code> · <Link href="/clients-boutique">Registre clients</Link></p>
           <button className="bej-secondary" onClick={()=>setPrinting(r)}>Imprimer le bon de dépôt</button>
           {r.quote!==null&&<p>Devis : {money(r.quote)}</p>}{r.status==="restitue"&&<p>Règlement déclaré : {money(r.paid)} · non intégré à la caisse</p>}
+          {r.deviceModel && <MatchingParts data={partsData} modelId={r.deviceModel.id}/>}
           {moves[r.status].length>0&&<Transition key={r.rev} r={r} currency={currency} busy={busy} submit={update}/>}
           <details><summary>Historique ({r.events.length})</summary><ul>{r.events.map(e=><li key={e.command}>{date(e.at)} · {labels[e.status]} · {e.actor}{e.note&&" : "+e.note}</li>)}</ul></details>
         </article>)}
