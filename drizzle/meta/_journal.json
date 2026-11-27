@@ -106,6 +106,13 @@
       "when": 1795788800000,
       "tag": "0014_platform_backoffice",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1795789200000,
+      "tag": "0016_shop_customers",
+      "breakpoints": true
     }
   ]
 }

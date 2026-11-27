@@ -26,5 +26,6 @@ test("références visuelles mobiles des écrans critiques", async ({ page }) =>
 
   const receipt = await sellProduct(page, "Savon visuel", 1200, true);
   await prepareStableVisuals(page);
-  await expect(page).toHaveScreenshot("04-recu.png", { fullPage: true, mask: [receipt.locator(".receipt-ticket-id"), receipt.locator(".receipt-qr img")] });
+  await expect(page.locator(".toast")).toBeHidden();
+  await expect(page).toHaveScreenshot("04-recu.png", { fullPage: true, mask: [page.locator(".topbar .eyebrow"), receipt.locator(".receipt-ticket-id"), receipt.locator(".receipt-qr img")] });
 });
