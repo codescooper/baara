@@ -15,7 +15,9 @@ test("caisse et registre : un reçu ne se rattache qu’une fois avec son code p
   await page.getByLabel("Nom",{exact:true}).fill("Client fictif");
   await page.getByLabel("E-mail ou téléphone international").fill("fiche@barafor.test");
   await page.getByRole("button",{name:"Créer la fiche client"}).click();
-  await page.getByRole("button",{name:"Ouvrir la fiche de Client fictif"}).click();
+  const openCustomer=page.getByRole("button",{name:"Ouvrir la fiche de Client fictif"});
+  await expect(openCustomer).toBeVisible();
+  await openCustomer.click();
   await page.getByRole("checkbox",{name:/J’ai vérifié en personne/}).check();
   await page.getByRole("button",{name:"Marquer le client vérifié"}).click();
   await expect(page.getByText(/Vérifié en personne/)).toBeVisible();

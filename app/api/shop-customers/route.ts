@@ -13,12 +13,15 @@ async function scope(){
   if(isShopAccessDenied(access))return null;
   return {owner:access.ownerId,user:user.userId,manage:access.role==="owner",sell:access.permissions.sell};
 }
-async function hasPersistedShop(owner:string){
-  return Boolean(await env.DB.prepare("SELECT 1 FROM user_snapshots WHERE owner_id=? AND json_type(payload,'$.shop')='object'").bind(owner).first());
+async function hasShopData(owner:string){
+  // The first sale or repair is persisted independently of the debounced UI snapshot.
+  return Boolean(await env.DB.prepare(`SELECT 1 WHERE EXISTS (
+    SELECT 1 FROM user_snapshots WHERE owner_id=? AND json_type(payload,'$.shop')='object'
+  ) OR EXISTS (SELECT 1 FROM customer_activity WHERE owner_id=?)`).bind(owner,owner).first());
 }
 export async function GET(request:Request){
   const access=await scope();
-  if(!access?.manage||!await hasPersistedShop(access.owner))return deny();
+  if(!access?.manage||!await hasShopData(access.owner))return deny();
   const q=new URL(request.url).searchParams.get("q")?.trim().slice(0,100)||"";
   return privateJson({customers:customers(env.DB,access.owner,q)});
 }
@@ -33,7 +36,7 @@ export async function POST(request:Request){
       if(!access.sell||request.headers.get("x-barafor-shop")!==access.owner)return deny();
       return privateJson({proof:issueSaleProof(env.DB,access.owner,access.user,body.receipt)});
     }
-    if(!access.manage||!await hasPersistedShop(access.owner))return deny();
+    if(!access.manage||!await hasShopData(access.owner))return deny();
     if(body.action==="activation")return privateJson(await issueCustomerActivation(env.DB,access.owner,access.user,body.customer,body.attested));
     if(body.action==="create")return privateJson({id:createCustomer(env.DB,access.owner,access.user,body.name,body.contact)},201);
     if(body.action==="verify")verifyCustomer(env.DB,access.owner,access.user,body.customer,body.attested);
