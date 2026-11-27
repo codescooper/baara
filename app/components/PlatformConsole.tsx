@@ -29,7 +29,7 @@ export function PlatformConsole(){
     if(tab==="retours"||tab==="depenses")return;
     const controller=new AbortController();
     const url=tab==="invitations"?"/api/beta-invites":"/api/administration?"+new URLSearchParams({section:tab,q:query,page:String(page)});
-    api<Payload>(url,"GET",undefined,controller.signal).then(setData).catch(e=>{if(!controller.signal.aborted)setError(message(e));});
+    api<Payload>(url,"GET",undefined,controller.signal).then(value=>{if(!controller.signal.aborted)setData(value);}).catch(e=>{if(!controller.signal.aborted)setError(message(e));});
     return()=>controller.abort();
   },[tab,query,page,refresh]);
   function reset(){setData(null);setError("");setNotice("");setCode(null);setChosen(null);}
@@ -44,6 +44,12 @@ export function PlatformConsole(){
   }
   const filter=(ev:FormEvent)=>{ev.preventDefault();setError("");setData(null);setChosen(null);setPage(0);setQuery(keyword.trim());reload();};
   const rows=data?.rows||[];
+  const sensitiveResult=code&&<div className="platform-result" role="status">
+    <h3>{tab==="invitations"?"Code d'invitation":"Code de récupération"}</h3>
+    <p><strong>{code.email}</strong><br/><code>{code.code}</code></p>
+    <p>Copie le code maintenant. Il n&apos;apparaîtra plus dans la liste.</p>
+    <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(code.code);setNotice("Code copié.");}catch{setNotice("Sélectionne et copie le code à l'écran.");}}}>Copier le code</button>
+  </div>;
   return <>
     <nav aria-label="Administration">{(Object.keys(tabs) as Section[]).map(x=><button key={x} type="button" disabled={busy} aria-pressed={tab===x} onClick={()=>select(x)}>{tabs[x]}</button>)}</nav>
     {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
@@ -54,7 +60,8 @@ export function PlatformConsole(){
       <article><strong>{data.shops?.n}</strong>Boutiques configurées, au total</article><article><strong>{data.accounts?.n}</strong>Comptes, au total</article><article><strong>{data.events?.active}</strong>Boutiques actives, 7 jours</article><article><strong>{data.events?.n}</strong>Opérations, 7 jours</article>
     </div><h3>Opérations par type sur 7 jours</h3>{data.types?.length?<ul>{data.types.map(t=><li key={t.type}>{eventLabels[t.type]||t.type} : {t.n}</li>)}</ul>:<p>Aucune opération.</p>}</section>
     <section><h2>Journal des interventions</h2><p>40 dernières actions d’administration.</p>{data.audit?.length?<ul>{data.audit.map((a,i)=><li key={i}>{date(a.date)} · {a.action} · {a.actor||"Compte inconnu"} → {a.target||"Invitation"}{a.reason&&" · "+a.reason}</li>)}</ul>:<p>Aucune intervention enregistrée.</p>}</section></>}
-    {(tab==="boutiques"||tab==="comptes")&&<section><h2>{tabs[tab]}</h2><form className="ops" onSubmit={filter}><label>Rechercher par nom ou e-mail <input value={keyword} onChange={e=>setKeyword(e.target.value)} maxLength={100}/></label><button>Rechercher</button></form>
+    {(tab==="boutiques"||tab==="comptes")&&<section><h2>{tabs[tab]}</h2><form className="platform-field-action" onSubmit={filter}><label>Rechercher par nom ou e-mail <input value={keyword} onChange={e=>setKeyword(e.target.value)} maxLength={100}/></label><button disabled={busy} type="submit">Rechercher</button></form>
+      {tab==="comptes"&&sensitiveResult}
       {data&&!rows.length&&<p>Aucun résultat.</p>}
       {rows.map(x=><article className="record" key={x.id}><strong>{x.name}</strong><div>{x.email}</div>
         {tab==="boutiques"?<><div>{x.activity} · Mise à jour : {date(x.updated)}</div><button type="button" onClick={()=>setChosen(x)}>Proposer une correction</button></>:
@@ -63,7 +70,7 @@ export function PlatformConsole(){
         {!x.suspended&&!x.admin&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm("Créer un code à remettre seulement après vérification de l’identité ?"))void change("/api/password-resets","POST",{email:x.email},"Code de récupération créé, valable 30 minutes.");}}>Créer un code de récupération</button>}</>}
       </article>)}
       <div className="ops"><button disabled={!page||busy} onClick={()=>{setData(null);setChosen(null);setPage(n=>n-1);}}>Précédent</button><span>Page {page+1}</span><button disabled={rows.length<40||busy} onClick={()=>{setData(null);setChosen(null);setPage(n=>n+1);}}>Suivant</button></div>
-      {chosen&&<form key={chosen.id} className="record" onSubmit={e=>{
+      {chosen&&<form key={chosen.id} className="record platform-review" onSubmit={e=>{
         e.preventDefault();
         const f=new FormData(e.currentTarget),reason=String(f.get("reason")||"");
         if(tab==="boutiques")void change("/api/administration/support","POST",{action:"request",owner:chosen.id,name:f.get("name"),reason},"Proposition enregistrée. Le commerçant peut l’autoriser dans Assistance boutique.");
@@ -74,13 +81,13 @@ export function PlatformConsole(){
     </section>}
     {tab==="boutiques"&&<SupportCases key={refresh}/>}
     {tab==="invitations"&&<section><h2>Invitations</h2><p>Les codes sont nominatifs, à usage unique et valables 14 jours.</p>
-      <form className="ops" onSubmit={e=>{e.preventDefault();void change("/api/beta-invites","POST",{email:new FormData(e.currentTarget).get("email")},"Invitation créée. Aucun message envoyé.");}}><label>E-mail du testeur<input name="email" type="email" maxLength={160} required/></label><button disabled={busy}>Créer l’invitation</button></form>
+      <form className="platform-field-action" onSubmit={e=>{e.preventDefault();void change("/api/beta-invites","POST",{email:new FormData(e.currentTarget).get("email")},"Invitation créée. Aucun message envoyé.");}}><label>E-mail du testeur<input name="email" type="email" autoComplete="email" maxLength={160} required/></label><button disabled={busy}>Créer l’invitation</button></form>
+      {sensitiveResult}
       <h3>100 dernières invitations</h3>{data?.invites?.length===0&&<p>Aucune invitation.</p>}
-      {data?.invites?.map(x=><article className="record" key={x.id}><strong>{x.email}</strong> · {states[x.status]||x.status} · {date(x.expires_at)}
-        {x.status==="unused"&&<div><button type="button" disabled={busy} onClick={()=>{if(window.confirm("Révoquer cette invitation inutilisée ?"))void change("/api/beta-invites","DELETE",{id:x.id},"Invitation révoquée.");}}>Révoquer</button></div>}
+      {data?.invites?.map(x=><article className="record platform-list-entry" key={x.id}><strong>{x.email}</strong><p className="platform-meta">{states[x.status]||x.status} · Expiration : {date(x.expires_at)}</p>
+        {x.status==="unused"&&<div className="ops"><button type="button" disabled={busy} onClick={()=>{if(window.confirm("Révoquer cette invitation inutilisée ?"))void change("/api/beta-invites","DELETE",{id:x.id},"Invitation révoquée.");}}>Révoquer</button></div>}
       </article>)}</section>}
-    {code&&<section aria-live="polite"><h2>{tab==="invitations"?"Code d’invitation":"Code de récupération"}</h2><p>{code.email} : <strong>{code.code}</strong></p>
-      <p>Copie le code maintenant. Il n’apparaîtra plus dans la liste.</p><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(code.code);setNotice("Code copié.");}catch{setNotice("Sélectionne et copie le code à l’écran.");}}}>Copier le code</button></section>}
+
   </>;
 }
 

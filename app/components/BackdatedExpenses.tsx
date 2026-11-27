@@ -73,7 +73,7 @@ export function BackdatedExpenses({admin=false,scope=""}:{admin?:boolean;scope?:
           void mutate("POST",{id:row.id,submitDraft:true,reason:f.get("draftReason")});
         }}><label>Motif de saisie tardive pour {row.label}<input name="draftReason" minLength={8} maxLength={220} required/></label>
           <button className="solid-button" type="submit" disabled={busy}>Soumettre ce brouillon</button></form>}
-        {admin&&row.status==="pending"&&<form onSubmit={e=>{
+        {admin&&row.status==="pending"&&<form className="platform-review" onSubmit={e=>{
           e.preventDefault();const f=new FormData(e.currentTarget);
           void mutate("PATCH",{id:row.id,decision:f.get("decision"),note:f.get("note")});
         }}><label>Motif de décision pour {row.label}<input name="note" maxLength={220} minLength={8} required/></label>
