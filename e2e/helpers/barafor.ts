@@ -30,7 +30,7 @@ export async function dismissGuide(page: Page) {
   }
 }
 
-export async function registerAndCreateShop(page: Page, email: string, shopName: string) {
+export async function registerAndCreateShop(page: Page, email: string, shopName: string, model?: string) {
   await prepareE2EPage(page);
   await page.goto("/connexion?mode=register");
   await waitForLocalPreviewReset(page);
@@ -44,6 +44,7 @@ export async function registerAndCreateShop(page: Page, email: string, shopName:
 
   await expect(page.getByRole("heading", { name: "Commençons par votre boutique" })).toBeVisible();
   await page.getByLabel("Nom de la boutique").fill(shopName);
+  if (model) await page.getByLabel("Modèle d’établissement").selectOption({ label: model });
   await page.getByRole("button", { name: "Continuer →" }).click();
   await page.getByRole("button", { name: "Créer ma boutique →" }).click();
   await expect(page.getByRole("heading", { name: new RegExp(`Bonjour.*${shopName}`) })).toBeVisible();

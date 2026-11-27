@@ -36,3 +36,44 @@ test("inscription, boutique, panier, paiement, reçu, reconnexion et GeniusPay",
   await page.getByRole("button", { name: "Se connecter" }).click();
   await expect(page.locator(".auth-error")).toContainText(/incorrect|Connexion impossible/);
 });
+
+test("modèle électronique persistant, dépôt et suivi, autres boutiques inchangées", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const email = "atelier-electronique@barafor.test";
+  await registerAndCreateShop(page, email, "Atelier fictif", "Atelier de réparation et vente électronique");
+  const workshop = page.getByRole("link", { name: "Ouvrir l’atelier de réparation" });
+  await expect(workshop).toBeVisible();
+  await expect.poll(async () => {
+    const data = await (await page.request.get("/api/sync")).json();
+    return data.snapshot?.shop?.activity;
+  }).toBe("Vente et réparation électronique");
+  await page.reload();
+  await expect(workshop).toBeVisible();
+  await workshop.click();
+  await expect(page.getByRole("heading", { name: "Nouveau dépôt" })).toBeVisible();
+  await page.locator('input[name="device"]').fill("Smartphone test");
+  await page.locator('input[name="customer"]').fill("REF-TEST");
+  await page.locator('textarea[name="issue"]').fill("Écran à vérifier");
+  await page.getByRole("button", { name: "Enregistrer le dépôt" }).click();
+  await expect(page.getByText("Dépôt enregistré. Le code client est disponible.")).toBeVisible();
+  const token = (await page.locator("article code").textContent())!;
+  const visitor = await browser.newContext();
+  const follow = await visitor.newPage();
+  await follow.goto(new URL("/suivi", page.url()).toString());
+  await follow.locator('input[name="token"]').fill(token);
+  await follow.locator("form button[type=submit]").click();
+  await expect(follow.locator(".bej-result")).toContainText("Appareil reçu");
+  await expect(follow.getByText("REF-TEST")).toHaveCount(0);
+  const storefront = await visitor.newPage();
+  await registerAndCreateShop(storefront, "commerce-modele@barafor.test", "Commerce fictif");
+  await expect(storefront.getByRole("link", { name: "Ouvrir l’atelier de réparation" })).toHaveCount(0);
+  const denied = await storefront.request.get("/api/bej-reparations");
+  expect(denied.status()).toBe(403);
+  const unrelated = await browser.newContext();
+  const other = await unrelated.newPage();
+  await registerAndCreateShop(other, "deuxieme-atelier@barafor.test", "Second atelier", "Atelier de réparation et vente électronique");
+  await expect.poll(async () => (await other.request.get("/api/bej-reparations")).status()).toBe(200);
+  expect(await (await other.request.get("/api/bej-reparations")).json()).toEqual({ repairs: [] });
+  await unrelated.close();
+  await visitor.close();
+});

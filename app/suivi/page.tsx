@@ -1,0 +1,21 @@
+"use client";
+import Link from "next/link";
+import {useState,type FormEvent} from "react";
+import "../bej.css";
+export default function Suivi(){
+  const [result,setResult]=useState<{status:string;updated:string}|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  async function check(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();if(busy)return;const token=String(new FormData(e.currentTarget).get("token")).trim().toLowerCase();setBusy(true);setResult(null);setError("");
+    try{
+      const response=await fetch("/api/bej-reparations",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"suivi",token})});
+      const data=await response.json();
+      if(!response.ok){setError(data.error);return;} setResult(data);
+    }catch{setError("Impossible de vérifier le dossier. Réessaie quand la connexion est rétablie.");}finally{setBusy(false);}
+  }
+  return <main className="bej"><header className="bej-nav"><Link className="bej-logo" href="/"><span>B</span> BARAFOR</Link><Link href="/">Retour au site</Link></header>
+    <p className="bej-kicker" style={{marginTop:25}}>SUIVI CLIENT</p><h1>Où en est mon appareil ?</h1>
+    <form className="bej-form" onSubmit={check}><label>Code de suivi du bon de dépôt<input name="token" required minLength={32} maxLength={32} autoCapitalize="none" spellCheck={false} autoComplete="off"/></label><button type="submit" disabled={busy}>{busy?"Vérification…":"Voir l’avancement"}</button></form>
+    {error&&<p role="alert" className="bej-alert">{error}</p>}
+    {result&&<section className="bej-result" aria-live="polite"><h2>{result.status}</h2><p>Mis à jour le {new Date(result.updated).toLocaleString("fr-FR",{timeZone:"Africa/Abidjan"})}.</p></section>}
+  </main>
+}

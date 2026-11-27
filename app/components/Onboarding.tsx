@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { electronicsActivity, existingActivities, isElectronicsWorkshop } from "../lib/establishment-models";
 
 type Props = {
   onComplete: (shop: {
@@ -66,12 +67,23 @@ export function Onboarding({ onComplete, identity }: Props) {
         </label>
 
         <label>
-          Que faites-vous dans cette boutique ?
-          <select value={activity} onChange={(e) => setActivity(e.target.value)}>
-            <option>Commerce</option><option>Restauration</option><option>Services</option><option>Artisanat</option><option>Agriculture</option><option>Éducation</option>
+          Modèle d’établissement
+          <select value={activity} onChange={(e) => setActivity(e.target.value)} aria-describedby="establishment-model-details">
+            <optgroup label="Modèles spécialisés">
+              <option value={electronicsActivity}>Atelier de réparation et vente électronique</option>
+            </optgroup>
+            <optgroup label="Gestion standard">
+              {existingActivities.map(value => <option key={value} value={value}>{value}</option>)}
+            </optgroup>
           </select>
+          <small id="establishment-model-details">
+            {isElectronicsWorkshop(activity)
+              ? "Caisse et stock, avec dossiers de réparation, bons de dépôt et suivi client par code."
+              : "Caisse, stock et gestion habituelle. Aucun module d’atelier n’est activé."}
+          </small>
         </label></> : <>
 
+        <p>Modèle choisi : <strong>{isElectronicsWorkshop(activity) ? "Atelier de réparation et vente électronique" : activity}</strong></p>
         <div className="form-row">
           <label>
             Pays
