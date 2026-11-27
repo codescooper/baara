@@ -6,7 +6,7 @@ test("caisse et registre : un reçu ne se rattache qu’une fois avec son code p
   await registerAndCreateShop(page,"registre-client@barafor.test","Boutique Registre");
   await addProduct(page);
   const receipt=await sellProduct(page,"Cacao test");
-  await receipt.getByText("Rattachement client (optionnel)",{exact:true}).click();
+  await receipt.getByRole("button",{name:"Code client"}).click();
   await receipt.getByRole("button",{name:"Créer un code privé"}).click();
   await expect(receipt.locator("code")).toHaveText(/^[A-Za-z0-9_-]{32}$/);
   const proof=(await receipt.locator("code").textContent())!;

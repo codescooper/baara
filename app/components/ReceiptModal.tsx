@@ -10,6 +10,8 @@ type Props = { receipt: Receipt; shop: Shop; onClose: () => void; onIssueClaim?:
 
 export function ReceiptModal({ receipt, shop, onClose, onIssueClaim }: Props) {
   const [claim,setClaim]=useState(""),[issuing,setIssuing]=useState(false),[claimError,setClaimError]=useState("");
+  const [claimOpen, setClaimOpen] = useState(false);
+  const canIssueClaim = Boolean(onIssueClaim && receipt.qrToken && !receipt.cancelled);
   const [text, setText] = useState("Partager le reçu");
   const [qrImage, setQrImage] = useState("");
   const [browserOrigin, setBrowserOrigin] = useState("");
@@ -64,9 +66,14 @@ export function ReceiptModal({ receipt, shop, onClose, onIssueClaim }: Props) {
         </div>}
         <footer>Merci pour votre achat<br /><b>Reçu vérifiable avec BARAFOR</b></footer>
       </article>
-      <div className="receipt-actions"><button className="confirm" onClick={share}>↗ {text}</button><button className="outline-button" onClick={() => window.print()}>Imprimer</button></div>
-      {onIssueClaim&&receipt.qrToken&&!receipt.cancelled&&<details className="receipt-actions" style={{display:"block"}}>
-        <summary>Rattachement client (optionnel)</summary>
+      <div className="receipt-actions">
+        <button className="confirm" onClick={share}>↗ {text}</button>
+        <div className="receipt-tools">
+          <button className="outline-button" onClick={() => window.print()}>Imprimer</button>
+          {canIssueClaim&&<button type="button" className="outline-button" aria-expanded={claimOpen} aria-controls="receipt-client-code" onClick={()=>setClaimOpen(!claimOpen)}>Code client</button>}
+        </div>
+      </div>
+      {canIssueClaim&&onIssueClaim&&<div id="receipt-client-code" className="receipt-claim-panel" hidden={!claimOpen}>
         <p>Donnez ce code uniquement au client, à part du QR. Il ne sera pas réaffiché. Valable 90 jours.</p>
         {!claim&&<button type="button" className="outline-button" disabled={issuing} onClick={async()=>{
           setClaimError("");setIssuing(true);
@@ -75,7 +82,7 @@ export function ReceiptModal({ receipt, shop, onClose, onIssueClaim }: Props) {
         }}>Créer un code privé</button>}
         {claim&&<><code style={{overflowWrap:"anywhere",userSelect:"all"}}>{claim}</code><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(claim);}catch{setClaimError("Sélectionnez le code et copiez-le.");}}}>Copier le code</button></>}
         {claimError&&<p role="alert">{claimError}</p>}
-      </details>}
+      </div>}
       <button className="secondary-button" onClick={onClose}>Terminer</button>
     </section>
   </div>;

@@ -274,3 +274,11 @@ button { cursor:pointer; }
   .topbar{flex-wrap:wrap;gap:12px}
   .top-actions{flex-wrap:wrap;min-width:0;max-width:100%;gap:9px}
 }
+
+/* Private receipt controls stay alongside printing without changing the ticket. */
+.receipt-tools{display:flex;gap:8px}
+.receipt-tools>button{flex:1}
+.receipt-claim-panel{margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;overflow-wrap:anywhere}
+.receipt-claim-panel p{margin:0 0 7px;font-size:.78rem;line-height:1.4}
+.receipt-claim-panel code{display:block;margin-bottom:8px;color:var(--green)}
+@media print{.receipt-claim-panel{display:none!important}}

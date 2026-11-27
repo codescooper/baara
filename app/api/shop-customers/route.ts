@@ -11,12 +11,14 @@ async function scope(){
   if(!user)return null;
   const access=await getShopAccess(user);
   if(isShopAccessDenied(access))return null;
-  if(!await env.DB.prepare("SELECT 1 FROM user_snapshots WHERE owner_id=? AND json_type(payload,'$.shop')='object'").bind(access.ownerId).first())return null;
   return {owner:access.ownerId,user:user.userId,manage:access.role==="owner",sell:access.permissions.sell};
+}
+async function hasPersistedShop(owner:string){
+  return Boolean(await env.DB.prepare("SELECT 1 FROM user_snapshots WHERE owner_id=? AND json_type(payload,'$.shop')='object'").bind(owner).first());
 }
 export async function GET(request:Request){
   const access=await scope();
-  if(!access?.manage)return deny();
+  if(!access?.manage||!await hasPersistedShop(access.owner))return deny();
   const q=new URL(request.url).searchParams.get("q")?.trim().slice(0,100)||"";
   return privateJson({customers:customers(env.DB,access.owner,q)});
 }
@@ -26,10 +28,12 @@ export async function POST(request:Request){
   if(!body)return privateJson({error:"Requête invalide."},400);
   try{
     if(body.action==="issue"){
+      // Checkout publishing can precede the debounced shop snapshot. Its sale proof
+      // still requires explicit server shop scope and a recent receipt owned by it.
       if(!access.sell||request.headers.get("x-barafor-shop")!==access.owner)return deny();
       return privateJson({proof:issueSaleProof(env.DB,access.owner,access.user,body.receipt)});
     }
-    if(!access.manage)return deny();
+    if(!access.manage||!await hasPersistedShop(access.owner))return deny();
     if(body.action==="activation")return privateJson(await issueCustomerActivation(env.DB,access.owner,access.user,body.customer,body.attested));
     if(body.action==="create")return privateJson({id:createCustomer(env.DB,access.owner,access.user,body.name,body.contact)},201);
     if(body.action==="verify")verifyCustomer(env.DB,access.owner,access.user,body.customer,body.attested);
