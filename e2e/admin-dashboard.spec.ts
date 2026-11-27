@@ -43,15 +43,15 @@ test("administration : les six vues restent lisibles et le formulaire Invitation
     const create = page.getByRole("button", { name: /Créer l[’']invitation/ });
     await expect(email).toBeVisible();
     await expect(create).toBeVisible();
-    const field = (await email.boundingBox())!;
-    const action = (await create.boundingBox())!;
-    if (width > 520) {
-      expect(Math.abs((field.y + field.height) - (action.y + action.height))).toBeLessThanOrEqual(1);
-      expect(action.x - field.x - field.width).toBeGreaterThan(6);
-    } else {
-      expect(action.y - field.y - field.height).toBeGreaterThan(6);
-      expect(Math.abs(action.width - field.width)).toBeLessThanOrEqual(1);
-    }
+    const form = page.locator(".platform-field-action").filter({ has: email });
+    await expect(form).toHaveCSS("display", "grid");
+    await expect.poll(() => form.evaluate((node, desktop) => {
+      const field = node.querySelector("input")!.getBoundingClientRect();
+      const action = node.querySelector("button")!.getBoundingClientRect();
+      return desktop
+        ? Math.abs(field.bottom - action.bottom) <= 1 && action.left - field.right > 6
+        : action.top - field.bottom > 6 && Math.abs(action.width - field.width) <= 1;
+    }, width > 520), {message: "Alignement du champ et du bouton à " + width + " px"}).toBe(true);
   }
 
   await page.getByLabel("E-mail du testeur").fill("admin-ergonomie@barafor.test");
