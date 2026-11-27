@@ -56,7 +56,7 @@ test("modèle électronique persistant, dépôt et suivi, autres boutiques incha
   await page.locator('textarea[name="issue"]').fill("Écran à vérifier");
   await page.getByRole("button", { name: "Enregistrer le dépôt" }).click();
   await expect(page.getByText("Dépôt enregistré. Le code client est disponible.")).toBeVisible();
-  const token = (await page.locator("article code").textContent())!;
+  const token = (await page.locator("article.bej-ticket p").filter({ hasText: "Suivi client :" }).locator("code").textContent())!;
   const visitor = await browser.newContext();
   const follow = await visitor.newPage();
   await follow.goto(new URL("/suivi", page.url()).toString());

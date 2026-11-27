@@ -1,0 +1,54 @@
+import {test,expect} from "@playwright/test";
+import {addProduct,registerAndCreateShop,sellProduct} from "./helpers/barafor";
+
+test("caisse et registre : un reçu ne se rattache qu’une fois avec son code privé",async({page,browser,baseURL})=>{
+  test.setTimeout(120000);
+  await registerAndCreateShop(page,"registre-client@barafor.test","Boutique Registre");
+  await addProduct(page);
+  const receipt=await sellProduct(page,"Cacao test");
+  await receipt.getByRole("button",{name:"Code client"}).click();
+  await receipt.getByRole("button",{name:"Créer un code privé"}).click();
+  await expect(receipt.locator("code")).toHaveText(/^[A-Za-z0-9_-]{32}$/);
+  const proof=(await receipt.locator("code").textContent())!;
+  await receipt.getByRole("button",{name:"Terminer"}).click();
+  await page.goto("/clients-boutique");
+  await page.getByLabel("Nom",{exact:true}).fill("Client fictif");
+  await page.getByLabel("E-mail ou téléphone international").fill("fiche@barafor.test");
+  await page.getByRole("button",{name:"Créer la fiche client"}).click();
+  const openCustomer=page.getByRole("button",{name:"Ouvrir la fiche de Client fictif"});
+  await expect(openCustomer).toBeVisible();
+  await openCustomer.click();
+  await page.getByRole("checkbox",{name:/J’ai vérifié en personne/}).check();
+  await page.getByRole("button",{name:"Marquer le client vérifié"}).click();
+  await expect(page.getByText(/Vérifié en personne/)).toBeVisible();
+  await page.getByRole("button",{name:"Ouvrir la fiche de Client fictif"}).click();
+  await page.getByRole("checkbox",{name:/Je remets le code/}).check();
+  await page.getByRole("button",{name:"Émettre un code d’activation"}).click();
+  const issued=page.getByRole("heading",{name:"Activation du compte client"}).locator("..");
+  const accountId=(await issued.locator("code").first().textContent())!;
+  const activation=(await issued.locator("code").nth(1).textContent())!;
+  const session=await browser.newContext({baseURL});
+  try{
+    const viewer=await session.newPage();
+    await viewer.goto("/mon-compte-client");
+    await viewer.getByRole("button",{name:"Première connexion"}).click();
+    await viewer.getByLabel("Identifiant client").fill(accountId);
+    await viewer.getByLabel("Code d’activation").fill(activation);
+    await viewer.getByLabel("Mot de passe",{exact:true}).fill("client-pass-fictif!");
+    await viewer.getByLabel("Confirmer le mot de passe").fill("client-pass-fictif!");
+    await viewer.getByRole("button",{name:"Activer le compte"}).click();
+    await expect(viewer.getByRole("heading",{name:"Bonjour Client fictif"})).toBeVisible();
+    expect((await viewer.request.get("/api/shop-customers")).status()).toBe(403);
+    expect((await viewer.request.get("/api/administration?section=comptes")).status()).toBe(403);
+    await viewer.getByLabel("Code privé du reçu").fill(proof);
+    await viewer.getByRole("button",{name:"Rattacher mon achat"}).click();
+    await expect(viewer.getByText("Votre achat a été rattaché.")).toBeVisible();
+    await expect(viewer.getByRole("link",{name:/Reçu/})).toBeVisible();
+    await viewer.getByLabel("Code privé du reçu").fill(proof);
+    await viewer.getByRole("button",{name:"Rattacher mon achat"}).click();
+    await expect(viewer.getByText(/déjà attribué/)).toBeVisible();
+    await viewer.getByRole("button",{name:"Se déconnecter du compte client"}).click();
+    await expect(viewer.getByLabel("Mot de passe",{exact:true})).toBeVisible();
+    expect((await viewer.request.get("/api/customer-account")).status()).toBe(401);
+  }finally{await session.close();}
+});

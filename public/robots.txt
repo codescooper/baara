@@ -5,6 +5,8 @@ Disallow: /boutique
 Disallow: /atelier
 Disallow: /administration
 Disallow: /support-boutique
+Disallow: /clients-boutique
+Disallow: /mon-compte-client
 Disallow: /connexion
 Disallow: /abonnement
 Disallow: /recu/
