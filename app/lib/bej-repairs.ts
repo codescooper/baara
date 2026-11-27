@@ -15,6 +15,7 @@ export const moves: Record<Status, Status[]> = {
 export type Repair = {
   id: string; token: string; rev: number; device: string; issue: string; customer: string; reference: string;
   inspectionRequired?: boolean;
+  deviceModel?: { id: string; brand: string; model: string };
   created: string; updated: string; status: Status; quote: number | null; paid: number;
   events: {command: string; actor: string; status: Status; at: string; note?: string}[];
 };
@@ -32,9 +33,9 @@ export function amount(x: unknown, name: string) {
   return x;
 }
 export const uuidOK = (x: unknown): x is string => typeof x === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
-export function openRepair(body: Record<string,unknown>, token: string, actor: string, at: string): Repair {
+export function openRepair(body: Record<string,unknown>, token: string, actor: string, at: string, deviceMax = 100): Repair {
   if (!uuidOK(body.id)) throw new RepairError(400,"Identifiant invalide.");
-  return {id:body.id, token, rev:1, device:value(body.device,"Appareil",2,100), issue:value(body.issue,"Panne et état au dépôt",3,300),
+  return {id:body.id, token, rev:1, device:value(body.device,"Appareil",2,deviceMax), issue:value(body.issue,"Panne et état au dépôt",3,300),
     customer:value(body.customer,"Référence client",2,100), reference:value(body.reference,"Référence appareil",0,70),
     created:at, updated:at, status:"recu", quote:null, paid:0, events:[{command:body.id,actor,status:"recu",at}]};
 }

@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useState,type FormEvent} from "react";
+import {useEffect,useId,useState,type FormEvent} from "react";
 import {compareInspection,emptyInspection,groups,outcomes,phases,tests,type Inspection,type InspectionView,type Outcome,type Phase} from "../lib/workshop-inspections";
 import styles from "./device-inspections.module.css";
 
@@ -23,6 +23,7 @@ function draftState(forms:InspectionView[]):Record<Phase,Inspection>{
   return {reception:forms.find(x=>x.phase==="reception")||emptyInspection(),restitution:forms.find(x=>x.phase==="restitution")||emptyInspection()};
 }
 function Checks({id,closed}:{id:string;closed:boolean}){
+  const fieldPrefix=useId();
   const [data,setData]=useState<Data|null>(null),[phase,setPhase]=useState<Phase>("reception");
   const [drafts,setDrafts]=useState(()=>draftState([])),[reference,setReference]=useState("");
   const [notice,setNotice]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
@@ -90,10 +91,10 @@ function Checks({id,closed}:{id:string;closed:boolean}){
           {group.items.map(([key,label])=>{
             const item=draft.findings[key];
             return <div className={styles.item} key={key}>
-              <label>{label}<select value={item?.outcome??""} onChange={e=>{
+              <div><label htmlFor={fieldPrefix+key}>{label}</label><select id={fieldPrefix+key} aria-label={label} value={item?.outcome??""} onChange={e=>{
                 const value=e.currentTarget.value as Outcome|"";
                 edit(old=>{const findings={...old.findings};if(value)findings[key]={outcome:value,note:findings[key]?.note??""};else delete findings[key];return {...old,findings};});
-              }}><option value="">À renseigner</option>{Object.entries(outcomes).map(([v,l])=><option key={v} value={v} disabled={blocked(key)&&(v==="ok"||v==="defect")}>{l}</option>)}</select></label>
+              }}><option value="">À renseigner</option>{Object.entries(outcomes).map(([v,l])=><option key={v} value={v} disabled={blocked(key)&&(v==="ok"||v==="defect")}>{l}</option>)}</select></div>
               {item&&<label>Constat : {label}<input maxLength={170} value={item.note} placeholder={item.outcome==="blocked"||item.outcome==="defect"?"Motif obligatoire":"Facultatif"} onChange={e=>{const value=e.currentTarget.value;edit(old=>({...old,findings:{...old.findings,[key]:{...old.findings[key],note:value}}}));}}/></label>}
             </div>;
           })}
