@@ -1,0 +1,30 @@
+import {test,expect} from "@playwright/test";
+import {addProduct,registerAndCreateShop,sellProduct} from "./helpers/barafor";
+
+test("caisse et registre : un reçu ne se rattache qu’une fois avec son code privé",async({page})=>{
+  test.setTimeout(120000);
+  await registerAndCreateShop(page,"registre-client@barafor.test","Boutique Registre");
+  await addProduct(page);
+  const receipt=await sellProduct(page,"Cacao test");
+  await receipt.getByText("Rattachement client (optionnel)",{exact:true}).click();
+  await receipt.getByRole("button",{name:"Créer un code privé"}).click();
+  await expect(receipt.locator("code")).toHaveText(/^[A-Za-z0-9_-]{32}$/);
+  const proof=(await receipt.locator("code").textContent())!;
+  await receipt.getByRole("button",{name:"Terminer"}).click();
+  await page.goto("/clients-boutique");
+  await page.getByLabel("Nom",{exact:true}).fill("Client fictif");
+  await page.getByLabel("E-mail ou téléphone international").fill("fiche@barafor.test");
+  await page.getByRole("button",{name:"Créer la fiche client"}).click();
+  await page.getByRole("button",{name:"Ouvrir la fiche de Client fictif"}).click();
+  await page.getByRole("checkbox",{name:/J’ai vérifié en personne/}).check();
+  await page.getByRole("button",{name:"Marquer le client vérifié"}).click();
+  await expect(page.getByText(/Vérifié en personne/)).toBeVisible();
+  await page.getByRole("button",{name:"Ouvrir la fiche de Client fictif"}).click();
+  await page.getByLabel("Code privé du reçu").fill(proof);
+  await page.getByRole("button",{name:"Rattacher l’achat"}).click();
+  await expect(page.getByText(/1 achat\(s\)/)).toBeVisible();
+  await page.getByRole("button",{name:"Ouvrir la fiche de Client fictif"}).click();
+  await page.getByLabel("Code privé du reçu").fill(proof);
+  await page.getByRole("button",{name:"Rattacher l’achat"}).click();
+  await expect(page.getByRole("alert")).toHaveText(/déjà attribué/);
+});

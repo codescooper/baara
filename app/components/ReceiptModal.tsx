@@ -6,9 +6,10 @@ import { useEffect, useMemo, useState } from "react";
 import type { Receipt, Shop } from "../types";
 import { money } from "../lib/utils";
 
-type Props = { receipt: Receipt; shop: Shop; onClose: () => void };
+type Props = { receipt: Receipt; shop: Shop; onClose: () => void; onIssueClaim?: () => Promise<string> };
 
-export function ReceiptModal({ receipt, shop, onClose }: Props) {
+export function ReceiptModal({ receipt, shop, onClose, onIssueClaim }: Props) {
+  const [claim,setClaim]=useState(""),[issuing,setIssuing]=useState(false),[claimError,setClaimError]=useState("");
   const [text, setText] = useState("Partager le reçu");
   const [qrImage, setQrImage] = useState("");
   const [browserOrigin, setBrowserOrigin] = useState("");
@@ -64,6 +65,17 @@ export function ReceiptModal({ receipt, shop, onClose }: Props) {
         <footer>Merci pour votre achat<br /><b>Reçu vérifiable avec BARAFOR</b></footer>
       </article>
       <div className="receipt-actions"><button className="confirm" onClick={share}>↗ {text}</button><button className="outline-button" onClick={() => window.print()}>Imprimer</button></div>
+      {onIssueClaim&&receipt.qrToken&&!receipt.cancelled&&<details className="receipt-actions" style={{display:"block"}}>
+        <summary>Rattachement client (optionnel)</summary>
+        <p>Donnez ce code uniquement au client, à part du QR. Il ne sera pas réaffiché. Valable 90 jours.</p>
+        {!claim&&<button type="button" className="outline-button" disabled={issuing} onClick={async()=>{
+          setClaimError("");setIssuing(true);
+          try{setClaim(await onIssueClaim());}catch(e){setClaimError(e instanceof Error?e.message:"Code indisponible.");}
+          finally{setIssuing(false);}
+        }}>Créer un code privé</button>}
+        {claim&&<><code style={{overflowWrap:"anywhere",userSelect:"all"}}>{claim}</code><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(claim);}catch{setClaimError("Sélectionnez le code et copiez-le.");}}}>Copier le code</button></>}
+        {claimError&&<p role="alert">{claimError}</p>}
+      </details>}
       <button className="secondary-button" onClick={onClose}>Terminer</button>
     </section>
   </div>;

@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {labels,moves,type Repair,type Status} from "../lib/bej-repairs";
 
@@ -56,6 +57,7 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
         {visible.map(r=><article key={r.id} className="bej-ticket">
           <h3>{r.device}</h3><p className="bej-status">{labels[r.status]}</p><p>{r.customer}{r.reference&&" · "+r.reference}</p><p>{r.issue}</p>
           <p>Suivi client : <code>{r.token}</code></p>
+          <p>Référence du bon : <code>{r.id}</code> · <Link href="/clients-boutique">Registre clients</Link></p>
           <button className="bej-secondary" onClick={()=>setPrinting(r)}>Imprimer le bon de dépôt</button>
           {r.quote!==null&&<p>Devis : {money(r.quote)}</p>}{r.status==="restitue"&&<p>Règlement déclaré : {money(r.paid)} · non intégré à la caisse</p>}
           {moves[r.status].length>0&&<Transition key={r.rev} r={r} currency={currency} busy={busy} submit={update}/>}

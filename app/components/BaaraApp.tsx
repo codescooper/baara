@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { BackupData, Expense, Receipt, View } from "../types";
 import { averageBasket, calculateProfit, calculateSalesCost, countSales, decrementStock, restoreSaleStock, speakSummary as speakSummaryFn, todaysExpenses, todaysSales } from "../lib/utils";
-import { publishReceipt, recordEvent } from "../lib/sync";
+import { publishReceipt, recordEvent, shopIdFromScope } from "../lib/sync";
 import { loadRestoreCheckpoint, saveRestoreCheckpoint } from "../lib/restore";
 import { useBaaraState } from "../hooks/useBaaraState";
 import { useCart } from "../hooks/useCart";
@@ -307,7 +307,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
               canCancelSales={state.permissions.cancelSales}
             />
           )}
-          {view === "aide" && <>{state.role==="owner"&&<p><Link href="/support-boutique">Assistance boutique</Link></p>}<HelpCenter initialCategory={helpCategory} guideViews={guideViews} onOpenGuide={openGuide} /></>}
+          {view === "aide" && <>{state.role==="owner"&&<p><Link href="/support-boutique">Assistance boutique</Link> · <Link href="/clients-boutique">Clients de la boutique</Link></p>}<HelpCenter initialCategory={helpCategory} guideViews={guideViews} onOpenGuide={openGuide} /></>}
           {view === "equipe" && state.permissions.manageTeam && <TeamManagement />}
           {view === "pilotage" && <section className="panel"><h2>Administration Barrafort</h2><Link href="/administration">Ouvrir le portail Administration</Link></section>}
           {view === "ecosysteme" && <Ecosystem onOpen={setView} />}
@@ -320,6 +320,13 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
           <ReceiptModal
             receipt={receipt}
             shop={state.shop}
+            onIssueClaim={async()=>{
+              await publishReceipt(receipt,state.shop!,state.identityKey);
+              const response=await fetch("/api/shop-customers",{method:"POST",cache:"no-store",headers:{"content-type":"application/json","x-barafor-shop":shopIdFromScope(state.identityKey)},body:JSON.stringify({action:"issue",receipt:receipt.qrToken})});
+              const data=await response.json();
+              if(!response.ok||typeof data.proof!=="string")throw new Error(data.error||"Code non disponible.");
+              return data.proof;
+            }}
             onClose={() => setReceipt(null)}
           />
         )}

@@ -1,0 +1,5 @@
+# Registre clients par boutique
+
+Le portefeuille doit joindre (owner_id,id) à shop_customers, accepter uniquement status='verified', et compter les ventes éligibles en joignant customer_activity kind='sale' à receipt_qr_catalog pour owner_id, qr_token=record_id, cancelled=0. Les anciens reçus et réparations sont classés comme anonymes (id='guest'), jamais associés automatiquement à une personne.
+
+La boutique crée puis vérifie la fiche en personne. À l'encaissement, l'employé peut émettre un code privé à usage unique, différent du QR public. Il le remet au client hors lien public. Il expire après 90 jours. Le propriétaire peut ensuite rattacher le reçu à une fiche vérifiée. Le code n'est ni réaffichable, ni récupérable grâce au QR. Cette tranche ne permet pas l'auto-inscription à distance : le compte client distinct et la vérification de contact restent à construire. Un ancien reçu sans code requiert une prise en charge hors écran et n'est pas attribuable par simple présentation du QR. Le bon de dépôt est rattachable en personne sur attestation explicite. Historique audité sur la base, sans suppression ni transfert depuis une fiche existante.
