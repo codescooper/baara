@@ -8,11 +8,12 @@ import { money } from "../lib/utils";
 import { readApiJson } from "../lib/http";
 import { ProductVisual } from "./ProductVisual";
 
-import { fitsLabelTitle, getTitleSize, labelDimensions, labelDocument, labelStyle, type PrintFormat } from "../lib/print-labels";
+import { fitsLabelTitle, getTitleSize, labelDimensions, labelDocument, labelStyle, p5LabelPng, type PrintFormat } from "../lib/print-labels";
 
 export function QrLabels({ products, shop, onPrint }: { products: Product[]; shop: Shop; onPrint?: (format: PrintFormat, count: number) => void }) {
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const [labelTitles, setLabelTitles] = useState<Record<number, string>>({});
+  const [pngError,setPngError]=useState("");
   const [format, setFormat] = useState<PrintFormat>("a4");
   const [images, setImages] = useState<Record<string, string>>({});
   const [scanStats, setScanStats] = useState<Record<string, { count: number; last: string | null }>>({});
@@ -72,6 +73,19 @@ export function QrLabels({ products, shop, onPrint }: { products: Product[]; sho
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
+  function downloadP5() {
+    if (!canPrint || format!=="roll50" || printProducts.length!==1) return;
+    setPngError("");
+    const product=printProducts[0];
+    try {
+      const code=QRCode.create(`${publicOrigin}/qr/${product.qrId}`,{errorCorrectionLevel:"M"});
+      const link=document.createElement("a");
+      link.href=p5LabelPng(product.name,money(product.price,shop.currency),product.unit,code.modules);
+      link.download="barafor-etiquette-p5-50x30.png";
+      link.click();
+    }catch(error){setPngError(error instanceof Error?error.message:"Impossible de créer cette étiquette PNG.");}
+  }
+
   return <div className="qr-module">
     <style>{labelStyle}</style>
     <section className="panel qr-intro">
@@ -103,6 +117,11 @@ export function QrLabels({ products, shop, onPrint }: { products: Product[]; sho
         onClick={()=>setLabelTitles((titles)=>{const next={...titles};delete next[p.id];return next;})}>Rétablir le nom d’origine de {p.name}</button>)}
       <button className="confirm" type="button" disabled={!canPrint} onClick={() => openSheet(false)}>⎙ Imprimer {chosen.length || "les"} étiquette(s)</button>
       <button className="outline-button qr-download" type="button" disabled={!canPrint} onClick={() => openSheet(true)}>Télécharger la planche</button>
+      {format==="roll50"&&<>
+        <button type="button" className="outline-button qr-download" disabled={!canPrint || chosen.length!==1} onClick={downloadP5}>Télécharger le PNG P5 · 400 × 240</button>
+        <small>Pour le raccourci Windows P5, sélectionnez une seule étiquette PNG à la fois.</small>
+        {pngError&&<p role="alert">{pngError}</p>}
+      </>}
       <small>{format !== "a4" ? `Dans les réglages de l’imprimante, choisissez un papier ${paperSize} et une échelle de 100 %. Désactivez les en-têtes et pieds de page.` : "Le navigateur peut aussi enregistrer la planche en PDF depuis la fenêtre d’impression."}</small>
     </section>
 

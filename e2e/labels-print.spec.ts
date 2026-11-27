@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import jsQR from "jsqr";
 import { readFile } from "node:fs/promises";
 import { addProduct, expectNoHorizontalOverflow, openView, registerAndCreateShop } from "./helpers/barafor";
 
@@ -67,6 +68,26 @@ test("QR produits : sélection, aperçu roll, taille du papier et titre intègre
   const p5Box=p5Pdf.match(/\/MediaBox\s*\[0 0 ([0-9.]+) ([0-9.]+)\]/);
   expect(Number(p5Box?.[1])).toBeCloseTo(50*72/25.4,0);
   expect(Number(p5Box?.[2])).toBeCloseTo(30*72/25.4,0);
+  const pngButton=page.getByRole("button",{name:/Télécharger le PNG P5/});
+  await expect(pngButton).toBeDisabled();
+  await labels.last().uncheck();
+  await expect(pngButton).toBeEnabled();
+  const imageDownload=page.waitForEvent("download");
+  await pngButton.click();
+  const png = await readFile((await (await imageDownload).path())!);
+  expect(png.readUInt32BE(16)).toBe(400);
+  expect(png.readUInt32BE(20)).toBe(240);
+  const rgba=await rendered.evaluate(async(data)=>{
+    const img=new Image();
+    img.src="data:image/png;base64,"+data;
+    await img.decode();
+    const canvas=document.createElement("canvas");
+    canvas.width=400;canvas.height=240;
+    const ctx=canvas.getContext("2d")!;
+    ctx.drawImage(img,0,0);
+    return Array.from(ctx.getImageData(0,0,400,240).data);
+  },png.toString("base64"));
+  expect(jsQR(new Uint8ClampedArray(rgba),400,240)?.data).toMatch(/^http:\/\/127\.0\.0\.1:3100\/qr\/[a-f0-9-]{36}$/);
   await rendered.close();
 
   await page.setViewportSize({width:838,height:946});

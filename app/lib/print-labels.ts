@@ -60,3 +60,53 @@ export function labelDocument(format: PrintFormat, products: Product[], shop: Sh
     : "@page{size:A4;margin:7mm}body{display:grid;grid-template-columns:repeat(4,47mm);grid-auto-rows:33mm;gap:2mm}";
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>QR BARAFOR</title><style>*{box-sizing:border-box}body{margin:0}${labelStyle}${layout}@media screen{body{padding:10px;background:#f2f4f2}.barafor-label+.barafor-label{margin-bottom:0}}</style></head><body>${labels}<script>window.addEventListener("load",()=>window.print(),{once:true})<\/script></body></html>`;
 }
+
+/** 50 × 30 mm at ~203 dpi: one label, aligned on whole QR modules. */
+export function p5LabelPng(title: string, price: string, unit: string, modules: { size:number; get(row:number,column:number):number; }) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 400;
+  canvas.height = 240;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Le navigateur ne peut pas créer le PNG.");
+  ctx.fillStyle="#fff"; ctx.fillRect(0,0,400,240);
+  const quiet = 4;
+  const pixels = Math.floor(144/(modules.size+quiet*2));
+  if(pixels<2)throw new Error("QR trop dense pour une étiquette P5.");
+  const qrSize=(modules.size+quiet*2)*pixels;
+  const qrTop=232-qrSize, qrLeft=8;
+  ctx.fillStyle="#000";
+  for(let row=0;row<modules.size;row++)for(let column=0;column<modules.size;column++){
+    if(modules.get(row,column))ctx.fillRect(qrLeft+(column+quiet)*pixels,qrTop+(row+quiet)*pixels,pixels,pixels);
+  }
+  const wrap=(value:string,max:number)=>{
+    const lines:string[]=[];
+    let line="";
+    for(const word of value.trim().split(/\s+/u)){
+      const joined=line?line+" "+word:word;
+      if(ctx.measureText(joined).width<=max){line=joined;continue;}
+      if(line)lines.push(line);
+      line="";
+      for(const char of word){
+        if(line&&ctx.measureText(line+char).width>max){lines.push(line);line="";}
+        line+=char;
+      }
+    }
+    if(line)lines.push(line);
+    return lines;
+  };
+  ctx.textBaseline="top";
+  let font=24, lines:string[]=[];
+  for(;font>=17;font--){
+    ctx.font=`700 ${font}px Arial, sans-serif`;
+    lines=wrap(title,376);
+    if(lines.length*(font+2)<=qrTop-12)break;
+  }
+  if(font<17)throw new Error("Nom trop long pour le PNG. Raccourcissez le nom sur l’étiquette.");
+  lines.forEach((line,i)=>ctx.fillText(line,12,8+i*(font+2)));
+  const x=qrLeft+qrSize+12;
+  ctx.font="700 23px Arial, sans-serif";
+  ctx.fillText(price,x,qrTop+16,388-x);
+  ctx.font="18px Arial, sans-serif";
+  ctx.fillText(unit,x,qrTop+51,388-x);
+  return canvas.toDataURL("image/png");
+}
