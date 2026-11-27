@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile, lstat, readdir, open } from 'node:fs/promises';
+import { mkdir, readFile, rename, unlink, writeFile, lstat, readdir, open, access } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { withKeyLock } from './locks.ts';
 
@@ -13,6 +14,30 @@ function keyHash(key: string) {
 export class LocalBucket {
   readonly root: string;
   constructor(root: string) { this.root = resolve(root); }
+  // Called before the VPS starts serving, as the real service UID and on its actual volume.
+  async verifyWritable() {
+    await this.directory();
+    await access(this.root, constants.R_OK | constants.W_OK | constants.X_OK);
+    const entries = await readdir(this.root);
+    if (entries.length > 50000) throw new Error('storage_capacity_check_required');
+    for (const entry of entries) {
+      if (!/^[a-f0-9]{64}\.object$/.test(entry)) continue;
+      const path = join(this.root, entry);
+      const info = await lstat(path);
+      if (!info.isFile() || info.isSymbolicLink()) throw new Error('Unsafe object file');
+      await access(path, constants.R_OK);
+    }
+    const key = '__storage_preflight__/' + randomUUID();
+    // A synthetic private object only: no merchant data or product record is created.
+    try {
+      const sample = new Blob(['BARAFORT storage preflight'], { type: 'image/png' });
+      await this.put(key, sample, { httpMetadata: { contentType: 'image/png' } });
+      const stored = await this.get(key);
+      if (!stored || await new Response(stored.body).text() !== 'BARAFORT storage preflight') throw new Error('storage_probe_failed');
+    } finally {
+      await this.delete(key);
+    }
+  }
   async putWithQuota(prefix: string, key: string, input: Blob, limits: { bytes: number; count: number }, options?: { httpMetadata?: { contentType?: string } }) {
     keyHash(prefix); keyHash(key);
     if (!key.startsWith(prefix + '/')) throw new Error('Invalid quota namespace');

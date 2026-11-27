@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, readdir, writeFile, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -86,4 +86,35 @@ test('local password/session hashing remains compatible; payment disabled even w
   assert.equal(geniusPayConfigured(), false);
   await assert.rejects(createGeniusPayCheckout({ transactionId: 'fixture', ownerId: 'fixture', customerName: 'fixture', customerEmail: 'fixture@example.invalid', origin: 'https://example.invalid' }), /DISABLED/);
   assert.equal(await verifyGeniusPayWebhook('{}', 'fixture', '0'), false);
+});
+
+test('image storage preflight reads existing objects and preserves them without leaving a probe', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'barafort-storage-check-'));
+  try {
+    const bucket = new LocalBucket(join(root, 'objects'));
+    const key = 'product-images/fixture/one';
+    await bucket.put(key,new Blob(['fixture']),{httpMetadata:{contentType:'image/png'}});
+    const before = await readdir(bucket.root);
+    await bucket.verifyWritable();
+    assert.deepEqual(await readdir(bucket.root),before);
+    const object = await new LocalBucket(bucket.root).get(key);
+    assert.equal(await new Response(object!.body).text(),'fixture');
+    const invalid = join(root,'obstructed');
+    await writeFile(invalid,'fixture');
+    await assert.rejects(new LocalBucket(invalid).verifyWritable());
+  } finally { await rm(root,{recursive:true,force:true}); }
+});
+
+test('image preflight refuses a volume inaccessible to the service UID', {
+  skip: process.platform === 'win32' || process.getuid?.() === 0,
+}, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'barafort-storage-permissions-'));
+  const bucket = new LocalBucket(root);
+  try {
+    await chmod(root, 0o000);
+    await assert.rejects(bucket.verifyWritable(), {code:'EACCES'});
+  } finally {
+    await chmod(root, 0o700);
+    await rm(root,{recursive:true,force:true});
+  }
 });

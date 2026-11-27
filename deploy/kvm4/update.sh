@@ -39,10 +39,6 @@ if [[ -n "$current" ]] && ! git merge-base --is-ancestor "$current" "$target"; t
 fi
 
 git checkout --quiet --detach "$target"
-# The repository copy is refreshed after checkout, so the release always uses the
-# deployment logic and Compose definition versioned with the candidate commit.
-install -m 0644 deploy/kvm4/compose.yaml "$COMPOSE_FILE"
-
 image="awema-barafort:${target}"
 candidate="awema-barafort-candidate-${target:0:12}"
 cleanup() { docker rm -f "$candidate" >/dev/null 2>&1 || true; }
@@ -76,10 +72,24 @@ done
 cleanup
 trap - EXIT
 
+# Use the same service UID and real volume before touching the running service.
+# An image storage failure must not restart or take the shop offline.
+log "contrôle du stockage photo sur le volume réel"
+if ! docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --mount "type=bind,src=$APP_ROOT/data,dst=/data" \
+  --entrypoint node "$image" scripts/check-image-storage.ts; then
+  printf '%s\n' "$target" > "$FAILED_FILE"
+  fail "contrôle du stockage photo refusé; application en place conservée"
+fi
+
 previous_image="$(docker inspect --format '{{.Config.Image}}' awema-barafort 2>/dev/null || true)"
 log "sauvegarde préalable"
 systemctl start awema-barafort-backup.service
 systemctl is-failed --quiet awema-barafort-backup.service && fail "la sauvegarde préalable a échoué"
+
+# Keep the installed configuration unchanged if the candidate or its volume
+# was refused; install the candidate definition only after the checks.
+install -m 0644 deploy/kvm4/compose.yaml "$COMPOSE_FILE"
 
 umask 077
 {

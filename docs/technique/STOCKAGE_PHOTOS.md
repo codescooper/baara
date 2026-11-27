@@ -1,0 +1,7 @@
+# Stockage des photos produit
+
+Sur KVM4, le service non privilégié node (1000:1000) écrit dans le montage privé /opt/awema-barafort/data/objects → /data/objects. Après restauration, relever propriétaire/mode du répertoire et des enveloppes régulières sans afficher leurs noms ni le contenu. Préserver les droits 0700/0600. Corriger les seules entrées vérifiées, pas de chown/chmod récursif sur /data.
+
+Le script node scripts/check-image-storage.ts s’exécute comme compte du service dans le conteneur sur le volume effectivement monté. Il vérifie les droits, écrit puis relit et efface un objet factice avant la bascule de version, une fois par déploiement, jamais au redémarrage courant. Il ne lit aucun contenu marchand, ne change aucun droit et n’utilise pas SQLite. En cas d’échec, le déploiement refuse la bascule et conserve l’application en cours. Corriger la cause selon la classe d’erreur expurgée, puis relancer ce candidat conformément au runbook. Le script de mise à jour installé sous /usr/local/sbin/awema-barafort-update doit être rafraîchi depuis la révision validée pour activer le contrôle. Après restauration, exécuter également ce contrôle avec le conteneur monté et non comme root.
+
+Recette isolée : créer un produit avec photo dans Boutique → Stock et retrouver l’image après rechargement. Ne jamais créer un fait de vente ou un produit de test sur la boutique réelle sans autorisation.
