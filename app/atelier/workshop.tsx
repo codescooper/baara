@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import DeviceInspections from "./device-inspections";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {labels,moves,type Repair,type Status} from "../lib/bej-repairs";
 
@@ -42,7 +43,7 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
   }
   const visible=records.filter(r=>(!filter||r.status===filter)&&(!search||[r.device,r.customer,r.reference,r.id].join(" ").toLowerCase().includes(search.trim().toLowerCase())));
   return <>
-    <p>Ne saisissez ni mot de passe ni code de déverrouillage. Utilisez une référence client, pas ses coordonnées.</p>
+    <p>Ne saisissez ni mot de passe, ni code de déverrouillage, ni IMEI. Utilisez une référence client, pas ses coordonnées.</p>
     {error&&<p role="alert" className="bej-alert">{error}</p>}{notice&&<p role="status" className="bej-status">{notice}</p>}
     <div className="bej-work">
       <form className="bej-form" onSubmit={create}><h2>Nouveau dépôt</h2>
@@ -61,6 +62,7 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
           <button className="bej-secondary" onClick={()=>setPrinting(r)}>Imprimer le bon de dépôt</button>
           {r.quote!==null&&<p>Devis : {money(r.quote)}</p>}{r.status==="restitue"&&<p>Règlement déclaré : {money(r.paid)} · non intégré à la caisse</p>}
           {moves[r.status].length>0&&<Transition key={r.rev} r={r} currency={currency} busy={busy} submit={update}/>}
+          <DeviceInspections key={r.rev} id={r.id} closed={moves[r.status].length===0}/>
           <details><summary>Historique ({r.events.length})</summary><ul>{r.events.map(e=><li key={e.command}>{date(e.at)} · {labels[e.status]} · {e.actor}{e.note&&" : "+e.note}</li>)}</ul></details>
         </article>)}
       </section>

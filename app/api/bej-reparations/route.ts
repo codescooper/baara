@@ -1,3 +1,4 @@
+import { inspectionCycle, type Phase } from "../../lib/workshop-inspections";
 import { randomBytes, createHash } from "node:crypto";
 import { env } from "../../../server/runtime";
 import { getChatGPTUser } from "../../chatgpt-auth";
@@ -50,7 +51,7 @@ export async function POST(request:Request) {
     const row=await select.bind(owner,body.id).first<Row>();
     if (body.action === "depot") {
       if (row) return json({repair:JSON.parse(row.payload)});
-      const repair=openRepair(body,randomBytes(16).toString("hex"),actor,time);
+      const repair={...openRepair(body,randomBytes(16).toString("hex"),actor,time),inspectionRequired:true};
       await conn.prepare("INSERT OR IGNORE INTO bej_repairs (owner,id,token_hash,rev,payload,updated) SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM bej_repairs WHERE owner = ?) < 200").bind(owner,repair.id,tokenHash(repair.token),repair.rev,JSON.stringify(repair),time,owner).run();
       const stored=await select.bind(owner,repair.id).first<Row>();
       return stored ? json({repair:JSON.parse(stored.payload)},201) : json({error:"Dépôt non enregistré : vérifiez le nombre de dossiers avant de réessayer."},409);
@@ -60,6 +61,14 @@ export async function POST(request:Request) {
     const current=JSON.parse(row.payload) as Repair;
     const repair=changeRepair(current,body,actor,time);
     if (repair===current) return json({repair});
+    const phase:Phase|null=repair.status==="reparation"?"reception":
+      ["restitue","sansReparation"].includes(repair.status)?"restitution":null;
+    if(current.inspectionRequired&&phase){
+      const approved=await conn.prepare("SELECT 1 FROM workshop_device_inspections WHERE owner=? AND repair_id=? AND phase=? AND cycle=? AND validated_at IS NOT NULL")
+        .bind(owner,repair.id,phase,inspectionCycle(phase,current.events)).first();
+      if(!approved)return json({error:phase==="reception"?"Validez d’abord les contrôles de réception avant d’intervenir.":"Validez d’abord les contrôles après la dernière intervention, avant la restitution."},409);
+    }
+
     const changed=await conn.prepare("UPDATE bej_repairs SET payload=?, rev=?, updated=? WHERE owner=? AND id=? AND rev=?").bind(JSON.stringify(repair),repair.rev,time,owner,repair.id,current.rev).run();
     return changed.meta.changes===1 ? json({repair}) : json({error:"Ce dossier a changé. Actualisez avant de réessayer."},409);
   } catch(e) { return fail(e); }

@@ -49,7 +49,7 @@ export default defineConfig({
   projects: [
     {
       name: "critical-chromium",
-      testMatch: /(?:critical-paths|customer-registry|labels-print)\.spec\.ts/,
+      testMatch: /(?:critical-paths|workshop-inspections|customer-registry|labels-print)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], channel: localChannel },
     },
     {
