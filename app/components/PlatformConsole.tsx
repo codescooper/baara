@@ -45,7 +45,7 @@ export function PlatformConsole(){
   const filter=(ev:FormEvent)=>{ev.preventDefault();setError("");setData(null);setChosen(null);setPage(0);setQuery(keyword.trim());reload();};
   const rows=data?.rows||[];
   const sensitiveResult=code&&<div className="platform-result" role="status">
-    <h3>{tab==="invitations"?"Code d'invitation":"Code de récupération"}</h3>
+    <h3>{tab==="invitations"?"Code d’invitation":"Code de récupération"}</h3>
     <p><strong>{code.email}</strong><br/><code>{code.code}</code></p>
     <p>Copie le code maintenant. Il n&apos;apparaîtra plus dans la liste.</p>
     <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(code.code);setNotice("Code copié.");}catch{setNotice("Sélectionne et copie le code à l'écran.");}}}>Copier le code</button>
@@ -81,7 +81,7 @@ export function PlatformConsole(){
     </section>}
     {tab==="boutiques"&&<SupportCases key={refresh}/>}
     {tab==="invitations"&&<section><h2>Invitations</h2><p>Les codes sont nominatifs, à usage unique et valables 14 jours.</p>
-      <form className="platform-field-action" onSubmit={e=>{e.preventDefault();void change("/api/beta-invites","POST",{email:new FormData(e.currentTarget).get("email")},"Invitation créée. Aucun message envoyé.");}}><label>E-mail du testeur<input name="email" type="email" autoComplete="email" maxLength={160} required/></label><button disabled={busy}>Créer l’invitation</button></form>
+      <form className="platform-field-action" onSubmit={e=>{e.preventDefault();void change("/api/beta-invites","POST",{email:new FormData(e.currentTarget).get("email")},"Invitation créée. Aucun message envoyé.");}}><label>E-mail du testeur<input name="email" type="email" autoComplete="email" maxLength={160} required/></label><button disabled={busy} type="submit">Créer l’invitation</button></form>
       {sensitiveResult}
       <h3>100 dernières invitations</h3>{data?.invites?.length===0&&<p>Aucune invitation.</p>}
       {data?.invites?.map(x=><article className="record platform-list-entry" key={x.id}><strong>{x.email}</strong><p className="platform-meta">{states[x.status]||x.status} · Expiration : {date(x.expires_at)}</p>

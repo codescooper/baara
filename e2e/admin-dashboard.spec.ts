@@ -40,8 +40,9 @@ test("administration : les six vues restent lisibles et le formulaire Invitation
     }
     await nav.getByRole("button", { name: "Invitations", exact: true }).click();
     const email = page.getByLabel("E-mail du testeur");
-    const create = page.getByRole("button", { name: "Créer l'invitation" });
+    const create = page.getByRole("button", { name: /Créer l[’']invitation/ });
     await expect(email).toBeVisible();
+    await expect(create).toBeVisible();
     const field = (await email.boundingBox())!;
     const action = (await create.boundingBox())!;
     if (width > 520) {
@@ -55,10 +56,10 @@ test("administration : les six vues restent lisibles et le formulaire Invitation
 
   await page.getByLabel("E-mail du testeur").fill("admin-ergonomie@barafor.test");
   await page.getByLabel("E-mail du testeur").press("Tab");
-  await expect(page.getByRole("button", { name: "Créer l'invitation" })).toBeFocused();
+  await expect(page.getByRole("button", { name: /Créer l[’']invitation/ })).toBeFocused();
   await page.keyboard.press("Enter");
   const result = page.locator(".platform-result");
-  await expect(result.getByRole("heading", { name: "Code d'invitation" })).toBeVisible();
+  await expect(result.getByRole("heading", { name: /Code d[’']invitation/ })).toBeVisible();
   await expect(result.getByRole("button", { name: "Copier le code" })).toBeEnabled();
   await expect(result.locator("code")).not.toBeEmpty();
   const list = (await page.getByRole("heading", { name: "100 dernières invitations" }).boundingBox())!;
