@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { PilotFeedback } from "../types";
 import type { View } from "../types";
 import { readApiJson } from "../lib/http";
@@ -12,12 +12,19 @@ export function HelpCenter({ initialCategory, guideViews = [], onOpenGuide }: { 
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [feedback, setFeedback] = useState<PilotFeedback[]>([]);
 
-  const loadFeedback = () => fetch("/api/feedback")
-    .then((response) => readApiJson<{ feedback?: PilotFeedback[] }>(response, "Impossible de charger vos demandes."))
-    .then((data: { feedback?: PilotFeedback[] }) => setFeedback(data.feedback || []))
-    .catch(() => undefined);
+  const [historyError,setHistoryError]=useState("");
+  const [historyLoaded,setHistoryLoaded]=useState(false);
+  const loadFeedback=useCallback(async (signal?:AbortSignal)=>{
+    try{
+      const response=await fetch("/api/feedback?scope=mine",{cache:"no-store",signal});
+      const data=await readApiJson<{feedback:PilotFeedback[]}>(response,"Impossible de charger vos demandes.");
+      if(!signal?.aborted){setFeedback(data.feedback);setHistoryError("");}
+    }catch(e){
+      if(!signal?.aborted)setHistoryError(e instanceof Error?e.message:"Impossible de charger vos demandes.");
+    }finally{if(!signal?.aborted)setHistoryLoaded(true);}
+  },[]);
 
-  useEffect(() => { loadFeedback(); }, []);
+  useEffect(()=>{const c=new AbortController();void Promise.resolve().then(()=>loadFeedback(c.signal));return ()=>c.abort();},[loadFeedback]);
 
   const send = (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,8 +34,9 @@ export function HelpCenter({ initialCategory, guideViews = [], onOpenGuide }: { 
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ category, message }),
     })
-      .then((r) => {
-        if (!r.ok) throw new Error();
+      .then((r) => readApiJson<{ok?:true}>(r,"Votre demande n’a pas été enregistrée."))
+      .then((result) => {
+        if(!result.ok)throw new Error();
         setState("sent");
         setMessage("");
         loadFeedback();
@@ -148,6 +156,10 @@ export function HelpCenter({ initialCategory, guideViews = [], onOpenGuide }: { 
       <section className="panel feedback-history">
         <p className="eyebrow">SUIVI DE VOS DEMANDES</p>
         <h2>Vos messages et nos réponses</h2>
+        <p>Retrouvez ici les réponses du support à vos demandes, sans e-mail ni SMS.</p>
+        <button className="outline-button" type="button" onClick={()=>void loadFeedback()}>Actualiser mes demandes</button>
+        {historyError&&<p className="restore-error" role="alert">{historyError}</p>}
+        {!historyLoaded&&<p role="status">Chargement de vos demandes…</p>}
         {feedback.map((item) => (
           <article key={item.id}>
             <span className={`feedback-status ${item.status}`}>
@@ -157,7 +169,7 @@ export function HelpCenter({ initialCategory, guideViews = [], onOpenGuide }: { 
             {item.response && <blockquote><b>Réponse BARAFOR</b><p>{item.response}</p></blockquote>}
           </article>
         ))}
-        {!feedback.length && <div className="journal-empty">Vos demandes apparaîtront ici après leur envoi.</div>}
+        {historyLoaded&&!historyError&&!feedback.length && <div className="journal-empty">Vos demandes apparaîtront ici après leur envoi.</div>}
       </section>
     </div>
   );

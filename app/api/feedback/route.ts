@@ -1,14 +1,27 @@
 import { env } from "../../../server/runtime.ts";
 import { getChatGPTUser } from "../../chatgpt-auth";
+import { isSameOrigin } from "../../lib/local-auth";
+import { readBoundedBody } from "../../lib/upload-guard";
 import { isAdminUserId } from "../../lib/admin";
 
 const VALID_STATUSES = new Set(["new", "reviewing", "resolved"]);
 
-export async function GET() {
+const privateHeaders = { "Cache-Control": "private, no-store" };
+const fail = (error: string, status: number) => Response.json({error},{status,headers:privateHeaders});
+async function parseBody(request:Request):Promise<Record<string,unknown>|null>{
+  const body=await readBoundedBody(request,16_384,0);
+  if(body.status!=="ok")return null;
+  try{
+    const parsed:unknown=JSON.parse(new TextDecoder().decode(body.bytes));
+    return parsed && typeof parsed==="object" && !Array.isArray(parsed) ? parsed as Record<string,unknown> : null;
+  }catch{return null;}
+}
+
+export async function GET(request:Request) {
   const user = await getChatGPTUser();
   if (!user)
     return Response.json({ error: "Authentification requise" }, { status: 401 });
-  if (!isAdminUserId(user.userId)) {
+  if (new URL(request.url).searchParams.get("scope") === "mine" || !isAdminUserId(user.userId)) {
     const own = await env.DB.prepare(
       "SELECT id, category, message, status, response, created_at, updated_at FROM pilot_feedback WHERE owner_id = ? ORDER BY id DESC LIMIT 50",
     ).bind(user.userId).all();
@@ -43,12 +56,9 @@ export async function POST(request: Request) {
   if (!user)
     return Response.json({ error: "Authentification requise" }, { status: 401 });
 
-  let body: { category?: unknown; message?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ error: "JSON invalide" }, { status: 400 });
-  }
+  if(!isSameOrigin(request))return fail("Requête refusée.",403);
+  const body=await parseBody(request);
+  if(!body)return fail("Demande invalide ou trop longue.",400);
 
   const category =
     typeof body.category === "string" ? body.category.trim().slice(0, 40) : "";
@@ -77,24 +87,17 @@ export async function PATCH(request: Request) {
   if (!isAdminUserId(user.userId))
     return Response.json({ error: "Accès réservé" }, { status: 403 });
 
-  let body: { id?: unknown; status?: unknown; response?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ error: "JSON invalide" }, { status: 400 });
-  }
-
-  if (
-    !Number.isInteger(body.id) ||
-    typeof body.status !== "string" ||
-    !VALID_STATUSES.has(body.status)
-  )
-    return Response.json({ error: "Mise à jour invalide" }, { status: 400 });
-
-  const response = typeof body.response === "string" ? body.response.trim().slice(0, 2000) : "";
-  await env.DB.prepare("UPDATE pilot_feedback SET status=?, response=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
-    .bind(body.status, response || null, body.id)
-    .run();
-
-  return Response.json({ ok: true });
+  if(!isSameOrigin(request))return fail("Requête refusée.",403);
+  const body=await parseBody(request);
+  if(!body)return fail("Réponse invalide ou trop longue.",400);
+  if(typeof body.id!=="number"||!Number.isSafeInteger(body.id)||body.id<=0||
+    typeof body.status!=="string"||!VALID_STATUSES.has(body.status)||
+    (body.response!==undefined&&typeof body.response!=="string"))return fail("Mise à jour invalide.",400);
+  const response=typeof body.response==="string"?body.response.trim():"";
+  if(response.length>2000)return fail("La réponse est limitée à 2 000 caractères.",400);
+  const updated=await env.DB.prepare(
+    "UPDATE pilot_feedback SET status=?, response=COALESCE(?, response), updated_at=CURRENT_TIMESTAMP WHERE id=? RETURNING id, status, response, updated_at"
+  ).bind(body.status,response||null,body.id).first();
+  if(!updated)return fail("Ce retour est introuvable. Actualisez la liste.",404);
+  return Response.json({ok:true,feedback:updated},{headers:privateHeaders});
 }
