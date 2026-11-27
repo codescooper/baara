@@ -60,12 +60,13 @@ export class LocalDatabase {
     if (path !== ':memory:') chmodSync(path, 0o600);
   }
   prepare(query: string) { return new LocalStatement(this, query); }
-  async batch<T = Record<string, unknown>>(statements: LocalStatement[]): Promise<SqlResult<T>[]> {
+  async batch<T = Record<string, unknown>>(statements: LocalStatement[], requireChangeAt?:number): Promise<SqlResult<T>[]> {
     // No await while a transaction is open: another request cannot interleave.
     if (statements.some(s => s.db !== this)) throw new Error('Cross-database batch rejected');
     this.connection.exec('BEGIN IMMEDIATE');
     try {
       const results = statements.map(s => s.execute<T>());
+      if(requireChangeAt!==undefined && results[requireChangeAt]?.meta.changes!==1) throw new Error("required_statement_no_change");
       this.connection.exec('COMMIT');
       return results;
     } catch (error) {

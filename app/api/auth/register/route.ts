@@ -101,10 +101,10 @@ async function register(request: Request) {
     ];
     if (inviteHash) {
       operations.push(env.DB.prepare(
-        "UPDATE beta_invites SET used_by = ?, used_at = CURRENT_TIMESTAMP WHERE code_hash = ? AND email = ? AND used_by IS NULL",
+        "UPDATE beta_invites SET used_by = ?, used_at = CURRENT_TIMESTAMP WHERE code_hash = ? AND email = ? AND used_by IS NULL AND expires_at > CURRENT_TIMESTAMP",
       ).bind(userId, inviteHash, email));
     }
-    await env.DB.batch(operations);
+    await env.DB.batch(operations,inviteHash ? operations.length-1 : undefined);
   } catch {
     return Response.json({ error: "Impossible de créer ce compte" }, { status: 409 });
   }

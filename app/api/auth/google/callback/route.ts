@@ -47,7 +47,8 @@ export async function GET(request: Request) {
       userId = existing?.id || "";
       if (!userId) {
         if (stored.mode !== "register") return connexionError(request, "account_missing");
-        if (betaInvitesRequired()) {
+        const invitationRequired=betaInvitesRequired();
+        if (invitationRequired) {
           const invite = stored.invite_code_hash ? await env.DB.prepare(
             "SELECT code_hash FROM beta_invites WHERE code_hash = ? AND email = ? AND used_by IS NULL AND expires_at > CURRENT_TIMESTAMP LIMIT 1",
           ).bind(stored.invite_code_hash, identity.email).first<{ code_hash: string }>() : null;
@@ -60,14 +61,15 @@ export async function GET(request: Request) {
           env.DB.prepare("INSERT INTO local_users(id, name, email, password_hash, password_salt, created_at) VALUES(?, ?, ?, ?, ?, CURRENT_TIMESTAMP)").bind(userId, identity.name, identity.email, passwordHash, salt),
           env.DB.prepare("INSERT INTO subscriptions(owner_id, plan, status, monthly_amount, currency, provider, updated_at) VALUES(?, 'boutique', 'pending', 10000, 'XOF', 'geniuspay', CURRENT_TIMESTAMP)").bind(userId),
         ];
-        if (stored.invite_code_hash) operations.push(env.DB.prepare("UPDATE beta_invites SET used_by = ?, used_at = CURRENT_TIMESTAMP WHERE code_hash = ? AND email = ? AND used_by IS NULL").bind(userId, stored.invite_code_hash, identity.email));
-        await env.DB.batch(operations);
+        if (invitationRequired && stored.invite_code_hash) operations.push(env.DB.prepare("UPDATE beta_invites SET used_by = ?, used_at = CURRENT_TIMESTAMP WHERE code_hash = ? AND email = ? AND used_by IS NULL AND expires_at > CURRENT_TIMESTAMP").bind(userId, stored.invite_code_hash, identity.email));
+        await env.DB.batch(operations,invitationRequired ? operations.length-1 : undefined);
       }
       await env.DB.prepare("INSERT INTO oauth_accounts(provider, provider_subject, user_id, email, created_at, updated_at) VALUES('google', ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(identity.subject, userId, identity.email).run();
     } else {
       await env.DB.prepare("UPDATE oauth_accounts SET email = ?, updated_at = CURRENT_TIMESTAMP WHERE provider = 'google' AND provider_subject = ?").bind(identity.email, identity.subject).run();
     }
 
+    if (await env.DB.prepare("SELECT 1 FROM platform_suspensions WHERE user_id=?").bind(userId).first()) return connexionError(request,"account_missing");
     const session = await createSessionValues();
     await env.DB.prepare("INSERT INTO local_sessions(token_hash, user_id, expires_at, created_at) VALUES(?, ?, ?, CURRENT_TIMESTAMP)").bind(session.tokenHash, userId, session.expiresAt).run();
     return new Response(null, {

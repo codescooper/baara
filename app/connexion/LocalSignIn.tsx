@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { readApiJson } from "../lib/http";
@@ -18,8 +18,13 @@ const googleErrors: Record<string, string> = {
   failed: "La connexion Google a rencontré un problème. Réessayez.",
 };
 
+const subscribeHydration=()=>()=>{};
+const clientReady=()=>true;
+const serverReady=()=>false;
+
 export default function LocalSignIn({ signedOut, sessionExpired, initialMode, returnTo, invitation, initialEmail, initialResetCode, switchingAccount, googleError, googleEnabled }: { signedOut: boolean; sessionExpired: boolean; initialMode: Mode; returnTo: string; invitation: string; initialEmail: string; initialResetCode: string; switchingAccount: boolean; googleError: string; googleEnabled: boolean }) {
   const router = useRouter();
+  const hydrated=useSyncExternalStore(subscribeHydration,clientReady,serverReady);
   const [mode, setMode] = useState<Mode>(initialMode);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -115,7 +120,7 @@ export default function LocalSignIn({ signedOut, sessionExpired, initialMode, re
           <div className="auth-separator"><span>ou avec votre mot de passe</span></div>
         </>}
 
-        <form ref={formRef} className="auth-form" onSubmit={submit}>
+        <form ref={formRef} method="post" className="auth-form" onSubmit={submit}>
           {mode === "register" && (
             <label>Nom complet
               <input name="name" type="text" autoComplete="name" minLength={2} maxLength={80} required />
@@ -147,7 +152,7 @@ export default function LocalSignIn({ signedOut, sessionExpired, initialMode, re
               <input name="confirmation" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} maxLength={128} required />
             </label>
           )}
-          <button className="confirm" type="submit" disabled={pending}>
+          <button className="confirm" type="submit" disabled={pending||!hydrated}>
             {pending ? "Patientez…" : mode === "login" ? "Se connecter" : mode === "register" ? "Créer mon compte" : "Changer mon mot de passe"}
           </button>
         </form>

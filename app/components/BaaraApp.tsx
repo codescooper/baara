@@ -21,7 +21,7 @@ import { Credits } from "./Credits";
 import { Journal } from "./Journal";
 import { PilotTools } from "./PilotTools";
 import { HelpCenter } from "./HelpCenter";
-import { PilotDashboard } from "./PilotDashboard";
+
 import { Ecosystem } from "./Ecosystem";
 import { Languages } from "./Languages";
 import { ReceiptModal } from "./ReceiptModal";
@@ -222,6 +222,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
               <Link href="/atelier">Ouvrir l’atelier de réparation</Link>
             </section>
           )}
+          {view==="accueil" && state.role==="owner" && <p><Link href="/support-boutique">Assistance boutique</Link></p>}
           {view === "accueil" && (
             <Dashboard
               salesTotal={salesTotal}
@@ -309,7 +310,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
           )}
           {view === "aide" && <HelpCenter initialCategory={helpCategory} guideViews={guideViews} onOpenGuide={openGuide} />}
           {view === "equipe" && state.permissions.manageTeam && <TeamManagement />}
-          {view === "pilotage" && <PilotDashboard />}
+          {view === "pilotage" && <section className="panel"><h2>Administration Barrafort</h2><Link href="/administration">Ouvrir le portail Administration</Link></section>}
           {view === "ecosysteme" && <Ecosystem onOpen={setView} />}
           {view === "langues" && <Languages />}
         </section>

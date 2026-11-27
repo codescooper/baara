@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { PilotFeedback } from "../types";
 import { readApiJson } from "../lib/http";
 
-export function PilotDashboard() {
+export function PilotDashboard({feedbackOnly=false}:{feedbackOnly?:boolean}={}) {
   const [data, setData] = useState<{
     feedback: PilotFeedback[];
     shops: number;
@@ -69,7 +69,7 @@ export function PilotDashboard() {
 
   return (
     <div className="pilot-dashboard">
-      <section className="pilot-hero">
+      {!feedbackOnly&&<><section className="pilot-hero">
         <div>
           <p className="eyebrow">PILOTE FERMÉ · 7 DERNIERS JOURS</p>
           <h2>Le terrain, en un coup d&rsquo;œil.</h2>
@@ -142,6 +142,7 @@ export function PilotDashboard() {
         {resetState === "error" && <p className="restore-error">Compte introuvable ou code impossible à créer.</p>}
       </section>
 
+      </>}
       <section className="panel feedback-inbox">
         <div className="section-title">
           <div>

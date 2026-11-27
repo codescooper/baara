@@ -35,7 +35,7 @@ export const expiredLocalSessionCookie = () =>
 export const getLocalSessionUser = async (token: string) => {
   const tokenHash = await hashSessionToken(token);
   return env.DB.prepare(
-    "SELECT u.id, u.name, u.email FROM local_sessions s JOIN local_users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? LIMIT 1",
+    "SELECT u.id, u.name, u.email FROM local_sessions s JOIN local_users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND NOT EXISTS(SELECT 1 FROM platform_suspensions b WHERE b.user_id=u.id) LIMIT 1",
   )
     .bind(tokenHash, new Date().toISOString())
     .first<{ id: string; name: string; email: string }>();
