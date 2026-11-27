@@ -3,7 +3,7 @@ import jsQR from "jsqr";
 import { readFile } from "node:fs/promises";
 import { addProduct, expectNoHorizontalOverflow, openView, registerAndCreateShop } from "./helpers/barafor";
 
-test("QR produits : sélection, aperçu roll, taille du papier et titre intègre", async ({ page, context }) => {
+test("QR produits : sélection, aperçu roll, taille du papier et titre intègre", async ({ page, context }, testInfo) => {
   const long = "Ensemble chargeur rapide USB-C avec câble tressé et adaptateur compact de voyage";
   const impossible = "W".repeat(155);
   await registerAndCreateShop(page, "labels-qa@barafor.test", "Boutique Etiquettes");
@@ -15,6 +15,8 @@ test("QR produits : sélection, aperçu roll, taille du papier et titre intègre
   const print = page.getByRole("button", {name:/Imprimer .*étiquette/});
   const labels = page.getByRole("region", {name:"Produits disponibles"}).getByRole("checkbox");
   await expect(labels).toHaveCount(2);
+  await expect(page.locator(".qr-product-list .qr-ready-tag")).toHaveCount(2);
+  await expect(page.locator(".qr-product-list img[alt^='QR du produit']")).toHaveCount(0);
   await expect(print).toBeDisabled();
   await expect(labels.first()).not.toBeChecked();
   await select.click();
@@ -33,10 +35,18 @@ test("QR produits : sélection, aperçu roll, taille du papier et titre intègre
   expect(roll?.width ?? 999).toBeLessThan(wide?.width ?? 0);
   await expect(preview.getByText(long,{exact:true})).toBeVisible();
   await expect(print).toBeEnabled();
+  const sheet = page.waitForEvent("popup");
+  await print.click();
+  const printing = await sheet;
+  await expect(printing.getByText(long, {exact:true})).toBeVisible();
+  await printing.close();
 
   await labels.last().check();
   await expect(print).toBeDisabled();
-  await page.getByLabel(`Nom sur l’étiquette pour ${impossible}`).fill("Produit témoin");
+  const alias = page.getByLabel(`Nom sur l’étiquette pour ${impossible}`)
+  await alias.fill("   ");
+  await expect(print).toBeDisabled();
+  await alias.fill("Produit témoin");
   await expect(print).toBeEnabled();
   const dl = page.waitForEvent("download");
   await page.getByRole("button",{name:"Télécharger la planche"}).click();
@@ -51,6 +61,8 @@ test("QR produits : sélection, aperçu roll, taille du papier et titre intègre
 
   const rendered = await context.newPage();
   await rendered.setContent(html.replace(/<script>[\s\S]*?<\/script>/u,""),{waitUntil:"load"});
+  await expect(rendered.getByText(long, {exact:true})).toBeVisible();
+  await expect(rendered.getByText("Produit témoin", {exact:true})).toBeVisible();
   const pdf = (await rendered.pdf({preferCSSPageSize:true})).toString("latin1");
   expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(2);
   const box=pdf.match(/\/MediaBox\s*\[0 0 ([0-9.]+) ([0-9.]+)\]/);
@@ -63,6 +75,8 @@ test("QR produits : sélection, aperçu roll, taille du papier et titre intègre
   const p5 = await readFile((await (await p5Download).path())!,"utf8");
   expect(p5).toContain("@page{size:50mm 30mm;margin:0}");
   await rendered.setContent(p5.replace(/<script>[\s\S]*?<\/script>/u,""),{waitUntil:"load"});
+  await expect(rendered.getByText(long, {exact:true})).toBeVisible();
+  await expect(rendered.getByText("Produit témoin", {exact:true})).toBeVisible();
   const p5Pdf=(await rendered.pdf({preferCSSPageSize:true})).toString("latin1");
   expect(p5Pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(2);
   const p5Box=p5Pdf.match(/\/MediaBox\s*\[0 0 ([0-9.]+) ([0-9.]+)\]/);
@@ -74,7 +88,9 @@ test("QR produits : sélection, aperçu roll, taille du papier et titre intègre
   await expect(pngButton).toBeEnabled();
   const imageDownload=page.waitForEvent("download");
   await pngButton.click();
-  const png = await readFile((await (await imageDownload).path())!);
+  const exported = await imageDownload;
+  await exported.saveAs(testInfo.outputPath("etiquette-fictive-p5.png"));
+  const png = await readFile((await exported.path())!);
   expect(png.readUInt32BE(16)).toBe(400);
   expect(png.readUInt32BE(20)).toBe(240);
   const rgba=await rendered.evaluate(async(data)=>{
@@ -87,7 +103,13 @@ test("QR produits : sélection, aperçu roll, taille du papier et titre intègre
     ctx.drawImage(img,0,0);
     return Array.from(ctx.getImageData(0,0,400,240).data);
   },png.toString("base64"));
-  expect(jsQR(new Uint8ClampedArray(rgba),400,240)?.data).toMatch(/^http:\/\/127\.0\.0\.1:3100\/qr\/[a-f0-9-]{36}$/);
+  const decode = jsQR(new Uint8ClampedArray(rgba),400,240);
+  expect(decode?.data).toMatch(/^http:\/\/127\.0\.0\.1:3100\/qr\/[a-f0-9-]{36}$/);
+  // Black pixels in the title band cannot come from either the QR or the price.
+  const titleInk = rgba.filter((r, i) => i % 4 === 0 && i / 4 / 400 >= 14 && i / 4 / 400 < 72 && r < 128).length;
+  expect(titleInk).toBeGreaterThan(500);
+  await rendered.goto(decode!.data);
+  await expect(rendered.getByRole("heading", {level:1, name:long, exact:true})).toBeVisible();
   await rendered.close();
 
   await page.setViewportSize({width:838,height:946});

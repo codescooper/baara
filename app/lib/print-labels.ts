@@ -8,7 +8,7 @@ export const labelStyle = `
 .barafor-label{box-sizing:border-box;color:#111;background:#fff;font-family:Arial,sans-serif;display:flex;flex-direction:column;padding:1.4mm;gap:1mm;width:47mm;height:33mm;border:1px dashed #888;break-inside:avoid;}
 .barafor-label.roll,.barafor-label.roll50{width:40mm;height:30mm;border-style:solid;border-color:transparent;}
 .barafor-label.roll50{width:50mm;}
-.barafor-label-title{display:block;font-weight:700;line-height:1.07;overflow-wrap:anywhere;word-break:normal;font-size:9pt;}
+.barafor-label-title{display:block;flex-shrink:0;color:#000;font-weight:700;line-height:1.07;overflow-wrap:anywhere;word-break:normal;font-size:9pt;}
 .barafor-label-title.compact{font-size:7.5pt;}
 .barafor-label-title.dense{font-size:6.5pt;}
 .barafor-label-details{display:flex;align-items:center;gap:1.3mm;min-width:0;min-height:0;}
@@ -16,6 +16,8 @@ export const labelStyle = `
 .barafor-label-details div{min-width:0;overflow-wrap:anywhere;}
 .barafor-label-details strong{display:block;font-size:8pt;line-height:1.1;}
 .barafor-label-details small{display:block;font-size:6.5pt;line-height:1.15;margin-top:.6mm;}
+.qr-product-list .qr-ready-tag{font-size:.76rem;line-height:1.1;text-align:center;color:#244c3a;background:#edf6f0;border-radius:8px;padding:5px 2px;font-weight:700;}
+@media(max-width:600px){.qr-product-list .qr-ready-tag{justify-self:start;grid-column:3;padding-inline:6px;}}
 .barafor-label.preview{width:calc(2 * 47mm);height:calc(2 * 33mm);padding:2.8mm;gap:2mm;}
 .barafor-label.preview.roll,.barafor-label.preview.roll50{width:80mm;height:60mm;border:1px solid #a7b7ad;}
 .barafor-label.preview.roll50{width:100mm;}
@@ -23,7 +25,7 @@ export const labelStyle = `
 .barafor-label.preview .barafor-label-title.compact{font-size:15pt;}
 .barafor-label.preview .barafor-label-title.dense{font-size:13pt;}
 .barafor-label.preview .barafor-label-details{gap:2.6mm;}
-.barafor-label.preview .barafor-label-details img{flex-basis:32mm;width:32mm;height:32mm;}
+.barafor-label.preview .barafor-label-details img{flex-basis:32mm;width:32mm;height:32mm;pointer-events:none;}
 .barafor-label.preview .barafor-label-details strong{font-size:16pt;}
 .barafor-label.preview .barafor-label-details small{font-size:13pt;margin-top:1.2mm;}
 `;
@@ -99,10 +101,10 @@ export function p5LabelPng(title: string, price: string, unit: string, modules: 
   for(;font>=17;font--){
     ctx.font=`700 ${font}px Arial, sans-serif`;
     lines=wrap(title,376);
-    if(lines.length*(font+2)<=qrTop-12)break;
+    if(lines.length*(font+2)<=qrTop-18)break;
   }
   if(font<17)throw new Error("Nom trop long pour le PNG. Raccourcissez le nom sur l’étiquette.");
-  lines.forEach((line,i)=>ctx.fillText(line,12,8+i*(font+2)));
+  lines.forEach((line,i)=>ctx.fillText(line,12,14+i*(font+2)));
   const x=qrLeft+qrSize+12;
   ctx.font="700 23px Arial, sans-serif";
   ctx.fillText(price,x,qrTop+16,388-x);

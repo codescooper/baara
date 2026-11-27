@@ -89,7 +89,7 @@ export function QrLabels({ products, shop, onPrint }: { products: Product[]; sho
   return <div className="qr-module">
     <style>{labelStyle}</style>
     <section className="panel qr-intro">
-      <div><p className="eyebrow">ÉTIQUETTES PRODUITS</p><h2>Créer et imprimer les QR</h2><p>Le QR d&rsquo;un produit ne change pas si vous modifiez son nom ou son prix. Sélectionnez les produits, choisissez le papier, puis imprimez.</p></div>
+      <div><p className="eyebrow">ÉTIQUETTES PRODUITS</p><h2>Créer et imprimer les QR</h2><p>Le QR garde la même adresse si le nom ou le prix change. Imprimez ou téléchargez l’étiquette complète pour avoir le nom au-dessus du QR.</p></div>
       <div className={`qr-origin-note ${isBetaOrigin ? "beta" : ""}`}><b>{isBetaOrigin ? "Test d’impression activé" : "Adresse permanente"}</b><span>{publicOrigin || "Préparation de l’adresse…"}</span><small>{isBetaOrigin ? "Ces QR utilisent l’adresse bêta actuelle. Ils sont faits pour vos essais ; imprimez la série définitive après le choix du domaine permanent." : "Gardez ce domaine après la migration pour que les étiquettes déjà imprimées continuent de fonctionner."}</small></div>
     </section>
 
@@ -106,7 +106,7 @@ export function QrLabels({ products, shop, onPrint }: { products: Product[]; sho
       </div>
       {(tooLong.size > 0 || chosen.some((p)=>Object.hasOwn(labelTitles,p.id))) && <div className="qr-print-warning">
         {tooLong.size>0 && <b role="alert">{tooLong.size} titre(s) trop long(s) pour ce format.</b>}
-        <p>Raccourcissez uniquement le texte imprimé ci-dessous, ou essayez le format A4. Le nom en Stock ne sera pas modifié.</p>
+        <p>Si le nom complet ne tient pas, choisissez un autre format ou saisissez un nom court uniquement pour l’impression. Un champ vide reprend le nom du Stock.</p>
         {chosen.filter((p) => tooLong.has(p.id) || Object.hasOwn(labelTitles,p.id)).map((p) => <label key={p.id}>
           Nom sur l’étiquette : {p.name}
           <input aria-label={`Nom sur l’étiquette pour ${p.name}`} maxLength={160} value={labelTitles[p.id] ?? p.name}
@@ -119,7 +119,7 @@ export function QrLabels({ products, shop, onPrint }: { products: Product[]; sho
       <button className="outline-button qr-download" type="button" disabled={!canPrint} onClick={() => openSheet(true)}>Télécharger la planche</button>
       {format==="roll50"&&<>
         <button type="button" className="outline-button qr-download" disabled={!canPrint || chosen.length!==1} onClick={downloadP5}>Télécharger le PNG P5 · 400 × 240</button>
-        <small>Pour le raccourci Windows P5, sélectionnez une seule étiquette PNG à la fois.</small>
+        <small>Pour le raccourci Windows P5, sélectionnez un seul produit et utilisez ce PNG avec le nom, le QR et le prix.</small>
         {pngError&&<p role="alert">{pngError}</p>}
       </>}
       <small>{format !== "a4" ? `Dans les réglages de l’imprimante, choisissez un papier ${paperSize} et une échelle de 100 %. Désactivez les en-têtes et pieds de page.` : "Le navigateur peut aussi enregistrer la planche en PDF depuis la fenêtre d’impression."}</small>
@@ -129,7 +129,7 @@ export function QrLabels({ products, shop, onPrint }: { products: Product[]; sho
       {products.map((product) => product.qrId && <label key={product.qrId} className={selected.has(product.id) ? "selected" : ""}>
         <input type="checkbox" checked={selected.has(product.id)} onChange={() => toggle(product.id)} />
         <ProductVisual product={product} className="qr-product-visual" /><span><b>{product.name}</b><small>{money(product.price, shop.currency)} · {product.stock} {product.unit}</small><small>{scanStats[product.qrId]?.count || 0} scan(s)</small></span>
-        {images[product.qrId] && <Image unoptimized width={54} height={54} src={images[product.qrId]} alt={`QR du produit ${product.name}`} />}
+        {images[product.qrId] && <span className="qr-ready-tag">QR prêt</span>}
       </label>)}
       {!products.length && <div className="journal-empty">Ajoutez d&rsquo;abord un produit dans Stock.</div>}
     </section>
