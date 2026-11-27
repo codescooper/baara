@@ -7,7 +7,7 @@ import {labels,moves,type Repair,type Status} from "../lib/bej-repairs";
 
 const date=(x:string)=>new Date(x).toLocaleString("fr-FR",{timeZone:"Africa/Abidjan"});
 async function api(body?:unknown) {
-  const response=await fetch("/api/bej-reparations",{cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
+  const response=await fetch(body ? "/api/bej-reparations" : "/api/bej-reparations?catalog=1",{cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
   const data=await response.json();
   if(!response.ok) throw new Error(data.error);
   return data;

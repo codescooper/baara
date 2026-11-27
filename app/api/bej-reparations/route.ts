@@ -23,11 +23,13 @@ function fail(error:unknown) {
   if(error instanceof RepairError) return json({error:error.message},error.code);
   return json({error:"Service indisponible. Vérifiez avant de relancer."},500);
 }
-export async function GET() {
+export async function GET(request:Request) {
   try {
     const {owner,stock} = await auth();
     const {results: rows} = await env.DB.prepare("SELECT payload, rev FROM bej_repairs WHERE owner = ? ORDER BY updated DESC LIMIT 200").bind(owner).all<Row>();
-    return json({repairs:rows.map(row=>JSON.parse(row.payload)), models:listModels(env.DB,owner), products:stock, parts:listParts(env.DB,owner)});
+    const repairs = rows.map(row=>JSON.parse(row.payload));
+    if (new URL(request.url).searchParams.get("catalog") !== "1") return json({repairs});
+    return json({repairs, models:listModels(env.DB,owner), products:stock, parts:listParts(env.DB,owner)});
   } catch(e) { return fail(e); }
 }
 export async function POST(request:Request) {

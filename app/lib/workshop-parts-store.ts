@@ -15,8 +15,8 @@ export function listModels(db: LocalDatabase, owner: string): DeviceModel[] {
 }
 
 function label(raw: unknown, name: string, min: number, max: number) {
-  const value = typeof raw === "string" && !/[\u0000-\u001f\u007f-\u009f]/u.test(raw)
-    ? raw.normalize("NFKC").trim().replace(/\s+/g, " ") : "";
+  if (typeof raw !== "string" || /[\u0000-\u001f\u007f-\u009f]/u.test(raw)) throw new RepairError(400, name + " : valeur invalide.");
+  const value = raw.normalize("NFKC").trim().replace(/\s+/g, " ");
   if (value.length < min || value.length > max) throw new RepairError(400, name + " : valeur invalide.");
   return value;
 }

@@ -1,11 +1,12 @@
 import { expect,test } from "@playwright/test";
-import { addProduct,expectNoHorizontalOverflow,registerAndCreateShop } from "./helpers/barafor";
+import { addProduct,expectNoHorizontalOverflow,openView,registerAndCreateShop } from "./helpers/barafor";
 
 test("atelier : marque, modèles, pièces multicompatibles et stock unique", async ({ page,browser,baseURL })=>{
   test.setTimeout(120000);
   await registerAndCreateShop(page,"compatibilite@barafor.test","Atelier compatibilité","Atelier de réparation et vente électronique");
   await addProduct(page,"Pièce fictive multicompatible");
   await expect.poll(async()=>(await (await page.request.get("/api/sync")).json()).snapshot?.products?.[0]?.name).toBe("Pièce fictive multicompatible");
+  await openView(page,"Accueil");
   const workshop=page.getByRole("link",{name:"Ouvrir l'atelier de réparation"});
   await expect(workshop).toBeVisible();
   await workshop.click();
@@ -57,8 +58,8 @@ test("atelier : marque, modèles, pièces multicompatibles et stock unique", asy
   try {
     const outsider=await stranger.newPage();
     await registerAndCreateShop(outsider,"autre-compatibilite@barafor.test","Atelier indépendant","Atelier de réparation et vente électronique");
-    await expect.poll(async()=>(await outsider.request.get("/api/bej-reparations")).status()).toBe(200);
-    const other=await (await outsider.request.get("/api/bej-reparations")).json();
+    await expect.poll(async()=>(await outsider.request.get("/api/bej-reparations?catalog=1")).status()).toBe(200);
+    const other=await (await outsider.request.get("/api/bej-reparations?catalog=1")).json();
     expect(other.models.some((item:{brand:string})=>item.brand==="Marque fictive")).toBe(false);
     expect(other.parts).toHaveLength(0);
     expect(other.repairs).toHaveLength(0);
