@@ -7,7 +7,7 @@ test("atelier : marque, modèles, pièces multicompatibles et stock unique", asy
   await addProduct(page,"Pièce fictive multicompatible");
   await expect.poll(async()=>(await (await page.request.get("/api/sync")).json()).snapshot?.products?.[0]?.name).toBe("Pièce fictive multicompatible");
   await openView(page,"Accueil");
-  const workshop=page.getByRole("link",{name:"Ouvrir l'atelier de réparation"});
+  const workshop=page.getByRole("link",{name:/atelier de réparation/i});
   await expect(workshop).toBeVisible();
   await workshop.click();
   const deposit=page.locator("form").filter({has:page.getByRole("heading",{name:"Nouveau dépôt"})});
