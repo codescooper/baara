@@ -288,10 +288,11 @@ test("product photos are private, durable and keep an emoji fallback", async () 
 
 test("stock controls remain inside the panel at tablet and phone widths", async () => {
   const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
-  assert.match(css, /grid-template-columns:50px minmax\(130px,1fr\).*minmax\(136px,auto\)/);
-  assert.match(css, /@media\(max-width:1120px\)/);
-  assert.match(css, /\.stock-actions\{grid-column:2;justify-self:start/);
-  assert.match(css, /\.table-panel\{overflow:hidden\}/);
+  assert.match(css, /grid-template-areas:"visual product availability actions"/);
+  assert.match(css, /grid-template-areas:"visual product actions" "visual availability actions"/);
+  assert.match(css, /grid-template-areas:"visual product" "visual availability" "\. actions"/);
+  assert.match(css, /\.stock-actions \.stock-adjust-button\{width:auto;[^}]*white-space:nowrap/);
+  assert.match(css, /\.stock-actions\{[^}]*flex-wrap:wrap/);
 });
 
 test("the cashier scanner adds a shop product and camera access stays same-origin", async () => {
