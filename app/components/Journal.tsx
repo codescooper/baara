@@ -54,16 +54,17 @@ export function Journal({ currency, showSensitiveFinance }: Props) {
           <div className="journal-empty">Chargement…</div>
         ) : (
           events.map((event) => (
-            <article key={event.id} className={event.event_type === "sale" && showSensitiveFinance ? "journal-sale" : ""}>
+            <article key={event.id} className={event.metadata?.expenseOccurredOn ? "backdated-entry" : event.event_type === "sale" && showSensitiveFinance ? "journal-sale" : ""}>
               <span className={`journal-kind ${event.event_type}`}>
                 {EVENT_LABELS[event.event_type] || event.event_type}
               </span>
               <div>
                 <b>{event.label}</b>
+                {event.metadata?.expenseOccurredOn&&event.metadata.expenseRecordedAt&&<small>Dépense du {event.metadata.expenseOccurredOn.split("-").reverse().join("/")} · Enregistrée le {formatEventDate(event.metadata.expenseRecordedAt)}</small>}
                 <small>{event.metadata?.actorName || event.metadata?.actorEmail || "Compte boutique"}{event.metadata?.actorRole ? ` · ${ROLE_LABELS[event.metadata.actorRole] || event.metadata.actorRole}` : ""}</small>
                 <small>{formatEventDate(event.created_at)}{event.metadata?.method ? ` · ${event.metadata.method}` : ""}</small>
               </div>
-              <strong>{event.amount ? money(event.amount, currency) : "—"}</strong>
+              <strong>{event.amount ? money(event.amount, event.metadata?.expenseCurrency || currency) : "—"}</strong>
               <code>{event.reference}</code>
               {event.event_type === "sale" && showSensitiveFinance && (
                 <div className="journal-finance" aria-label="Rentabilité de la vente">

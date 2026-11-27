@@ -144,3 +144,76 @@ test("administration séparée : invitations, comptes, approbation du propriéta
   await expect(page.getByText(/Compte suspendu/)).toBeVisible();
   await ownerContext.close();
 });
+
+test("dépense antidatée : validation plateforme et séparation de la caisse du jour", async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  await page.goto("/administration");
+  await page.getByLabel("Adresse e-mail").fill("platform-admin@barafor.test");
+  await page.getByLabel("Mot de passe",{exact:true}).fill(TEST_PASSWORD);
+  await page.getByRole("button",{name:"Se connecter"}).click();
+  await expect(page.getByRole("heading",{name:"Administration Barrafort"})).toBeVisible();
+
+  const shopContext=await browser.newContext({baseURL});
+  const shop=await shopContext.newPage();
+  await registerAndCreateShop(shop,"backdated-owner@barafor.test","Boutique Dépenses Test");
+  let shopId="";
+  await expect.poll(async()=>{
+    const sync=await (await shop.request.get("/api/sync")).json();
+    shopId=sync.user.shopId;
+    return sync.snapshot?.shop?.name;
+  }).toBe("Boutique Dépenses Test");
+  const path="/api/backdated-expenses";
+  const merchantHeaders={Origin:baseURL!,"x-barafor-shop":shopId};
+  const adminHeaders={Origin:baseURL!};
+  const amount=12500;
+  const id="c67c1d0b-9606-4b5d-b144-58263ef2b313";
+  const correction={id,label:"Transport de la veille",category:"Transport",reason:"Justificatif reçu en retard",occurredOn:"2020-02-29",amount};
+  const invalid=await shop.request.post(path,{headers:merchantHeaders,data:{...correction,occurredOn:"2020-02-30"}});
+  expect(invalid.status()).toBe(400);
+  const first=await shop.request.post(path,{headers:merchantHeaders,data:correction});
+  expect(first.status()).toBe(201);
+  expect((await shop.request.post(path,{headers:merchantHeaders,data:correction})).status()).toBe(200);
+  const pending=await (await shop.request.get(path)).json();
+  expect(pending.rows).toHaveLength(1);
+  expect(pending.rows[0].status).toBe("pending");
+  expect(pending.totals).toEqual([]);
+  expect((await shop.request.get(path+"?vue=admin")).status()).toBe(403);
+
+  const data={id,decision:"approved",note:"Justificatif daté contrôlé"};
+  expect((await shop.request.patch(path,{data,headers:merchantHeaders})).status()).toBe(403);
+  await page.getByRole("button",{name:"Dépenses passées",exact:true}).click();
+  await expect(page.getByText("Boutique : Boutique Dépenses Test")).toBeVisible();
+  await page.getByLabel("Motif de décision pour Transport de la veille").fill(data.note);
+  await page.locator("select[name=decision]").selectOption("approved");
+  await page.getByRole("button",{name:"Valider la décision"}).click();
+  await expect(page.getByText("Décision enregistrée.",{exact:true})).toBeVisible();
+  expect((await page.request.patch(path,{data,headers:adminHeaders})).status()).toBe(409);
+  const approved=await (await shop.request.get(path)).json();
+  expect(approved.rows[0].status).toBe("approved");
+  expect(approved.totals).toEqual([{occurred_on:"2020-02-29",currency:"FCFA",amount}]);
+  const journal=await (await shop.request.get("/api/events")).json();
+  const record=journal.events.find((entry:{reference:string})=>entry.reference==="backdated-expense:"+id);
+  expect(record.metadata.expenseOccurredOn).toBe("2020-02-29");
+  expect(record.metadata.expenseRecordedAt).toBeTruthy();
+  const initial=await (await shop.request.get("/api/sync")).json();
+  expect(initial.snapshot.expenses).toEqual([]);
+
+  // Simulated recovery of an older local/backup snapshot together with an unrelated stock change.
+  const aged={id:7777,createdAt:"2020-02-28T23:59:00Z",label:"Transport hors ligne",category:"Transport",amount:4000};
+  const recovered={...initial.snapshot,expenses:[aged],products:[{id:555,name:"Stock à conserver",price:500,unit:"pièce",stock:12}]};
+  const sync=(version:string)=>shop.request.put("/api/sync",{headers:{...merchantHeaders,"x-barafor-version":version},data:recovered});
+  const restored=await sync(initial.updatedAt);
+  expect(restored.status()).toBe(200);
+  const commit=await restored.json();
+  expect(commit.stagedExpenseIds).toEqual([7777]);
+  expect(await (await sync(commit.updatedAt)).json()).toMatchObject({stagedExpenseIds:[7777]});
+  const reloaded=await (await shop.request.get("/api/sync")).json();
+  expect(reloaded.snapshot.expenses).toEqual([]);
+  expect(reloaded.snapshot.products).toMatchObject([{name:"Stock à conserver",stock:12}]);
+  const draft=(await (await shop.request.get(path)).json()).rows.find((r:{status:string})=>r.status==="draft");
+  expect(draft).toMatchObject({amount:4000,occurred_on:"2020-02-28",label:"Transport hors ligne"});
+  expect((await (await page.request.get(path+"?vue=admin")).json()).rows.some((r:{id:string})=>r.id===draft.id)).toBe(false);
+  expect((await shop.request.post(path,{headers:merchantHeaders,data:{id:draft.id,submitDraft:true,reason:"Preuve de reprise hors connexion"}})).status()).toBe(200);
+  expect((await (await page.request.get(path+"?vue=admin")).json()).rows.find((r:{id:string})=>r.id===draft.id).status).toBe("pending");
+  await shopContext.close();
+});

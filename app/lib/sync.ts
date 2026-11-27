@@ -84,7 +84,7 @@ export const fetchSnapshot = async (): Promise<{
 };
 
 export type PushOutcome =
-  | { status: "synced"; updatedAt: string }
+  | { status: "synced"; updatedAt: string; stagedExpenseIds?: number[] }
   | { status: "conflict"; updatedAt: string | null; cloud: AppState | null };
 
 // A 409 is data, not a dead end: the server revision and state travel back with the
@@ -105,8 +105,8 @@ export const pushSnapshot = async (state: AppState, expectedVersion: string | nu
       cloud: (payload.snapshot as AppState | null) ?? null,
     };
   }
-  const data = await readApiJson<{ ok?: boolean; updatedAt?: string }>(response, "La sauvegarde en ligne a échoué. Vos données restent sur cet appareil.");
-  return { status: "synced", updatedAt: data.updatedAt || expectedVersion || "" };
+  const data = await readApiJson<{ ok?: boolean; updatedAt?: string; stagedExpenseIds?:number[] }>(response, "La sauvegarde en ligne a échoué. Vos données restent sur cet appareil.");
+  return { status: "synced", updatedAt: data.updatedAt || expectedVersion || "", stagedExpenseIds:data.stagedExpenseIds };
 };
 
 export type PendingConflict = {

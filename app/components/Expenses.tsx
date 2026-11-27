@@ -1,11 +1,13 @@
 "use client";
 
+import {BackdatedExpenses} from "./BackdatedExpenses";
 import { useState } from "react";
 import type { Expense, JournalEvent } from "../types";
 import { money, EXPENSE_CATEGORIES } from "../lib/utils";
 
 type Props = {
   items: Expense[];
+  scope: string;
   setItems: React.Dispatch<React.SetStateAction<Expense[]>>;
   onAdd: (item: Omit<Expense, "id" | "createdAt">) => void;
   onEvent: (
@@ -17,7 +19,7 @@ type Props = {
   currency: string;
 };
 
-export function Expenses({ items, setItems, onAdd, onEvent, currency }: Props) {
+export function Expenses({ items, scope, setItems, onAdd, onEvent, currency }: Props) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
   const total = items.reduce((s, x) => s + x.amount, 0);
@@ -67,6 +69,8 @@ export function Expenses({ items, setItems, onAdd, onEvent, currency }: Props) {
           )}
         </div>
       </section>
+
+      <BackdatedExpenses key={scope} scope={scope}/>
 
       {adding && (
         <ExpenseModal

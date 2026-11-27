@@ -2,8 +2,10 @@
 import {useCallback,useEffect,useState,type FormEvent} from "react";
 import {PilotDashboard} from "./PilotDashboard";
 
-type Section="activite"|"boutiques"|"comptes"|"invitations"|"retours";
-const tabs:Record<Section,string>={activite:"Activité",boutiques:"Boutiques",comptes:"Comptes",invitations:"Invitations",retours:"Retours pilotes"};
+import {BackdatedExpenses} from "./BackdatedExpenses";
+
+type Section="activite"|"boutiques"|"comptes"|"invitations"|"retours"|"depenses";
+const tabs:Record<Section,string>={activite:"Activité",boutiques:"Boutiques",comptes:"Comptes",invitations:"Invitations",retours:"Retours pilotes",depenses:"Dépenses passées"};
 type Entry={id:string;name:string;email:string;activity?:string;updated?:string;created?:string;suspended?:number;admin?:boolean};
 type Invite={id:string;email:string;status:string;expires_at:string};
 type Support={id:string;before_name:string;after_name:string;reason:string;status:string;expires_at?:string};
@@ -24,7 +26,7 @@ export function PlatformConsole(){
   const [busy,setBusy]=useState(false),[chosen,setChosen]=useState<Entry|null>(null),[code,setCode]=useState<{email:string;code:string}|null>(null);
   const reload=()=>setRefresh(n=>n+1);
   useEffect(()=>{
-    if(tab==="retours")return;
+    if(tab==="retours"||tab==="depenses")return;
     const controller=new AbortController();
     const url=tab==="invitations"?"/api/beta-invites":"/api/administration?"+new URLSearchParams({section:tab,q:query,page:String(page)});
     api<Payload>(url,"GET",undefined,controller.signal).then(setData).catch(e=>{if(!controller.signal.aborted)setError(message(e));});
@@ -45,8 +47,9 @@ export function PlatformConsole(){
   return <>
     <nav aria-label="Administration">{(Object.keys(tabs) as Section[]).map(x=><button key={x} type="button" disabled={busy} aria-pressed={tab===x} onClick={()=>select(x)}>{tabs[x]}</button>)}</nav>
     {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+    {tab==="depenses"&&<BackdatedExpenses admin/>}
     {tab==="retours"&&<PilotDashboard feedbackOnly/>}
-    {!data&&tab!=="retours"&&!error&&<p role="status">Chargement…</p>}
+    {!data&&tab!=="retours"&&tab!=="depenses"&&!error&&<p role="status">Chargement…</p>}
     {tab==="activite"&&data&&<><section><h2>Indicateurs</h2><div className="metrics">
       <article><strong>{data.shops?.n}</strong>Boutiques configurées, au total</article><article><strong>{data.accounts?.n}</strong>Comptes, au total</article><article><strong>{data.events?.active}</strong>Boutiques actives, 7 jours</article><article><strong>{data.events?.n}</strong>Opérations, 7 jours</article>
     </div><h3>Opérations par type sur 7 jours</h3>{data.types?.length?<ul>{data.types.map(t=><li key={t.type}>{eventLabels[t.type]||t.type} : {t.n}</li>)}</ul>:<p>Aucune opération.</p>}</section>

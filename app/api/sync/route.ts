@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { splitLegacyExpenses } from "../../lib/backdated-expense";
 import { readBoundedBody } from "../../lib/upload-guard";
 import { withKeyLock } from "../../../server/locks.ts";
 import { isSameOrigin } from "../../lib/local-auth";
@@ -220,12 +222,24 @@ export async function PUT(request: Request) {
     if (stockError) return Response.json({ error: stockError, code: "cashier_stock_limit" }, { status: 422 });
   }
   const next = access.role === "owner" ? incoming : mergeStaffSnapshot(incoming, current, access.permissions);
+  const expenses = next.expenses===undefined ? undefined :
+    Array.isArray(next.expenses) ? splitLegacyExpenses(next.expenses,Array.isArray(current.expenses)?current.expenses:[]) : null;
+  if(expenses===null || (expenses?.staged.length && (!access.permissions.manageExpenses || !next.shop?.currency || next.shop.currency.length>12)))
+    return Response.json({error:"Une dépense de cette copie ne peut pas être mise en brouillon. La copie reste sur votre appareil.",code:"expense_draft_invalid"},{status:422});
+  if(expenses)next.expenses=expenses.regular;
+  const historicalDrafts=(expenses?.staged||[]).map(row=>{
+    const hash=createHash("sha256").update(JSON.stringify(["legacy-expense-draft",access.ownerId,row.id])).digest("hex");
+    const id=hash.slice(0,8)+"-"+hash.slice(8,12)+"-5"+hash.slice(13,16)+"-a"+hash.slice(17,20)+"-"+hash.slice(20,32);
+    return env.DB.prepare(`INSERT OR IGNORE INTO backdated_expenses(id,owner_id,submitted_by,occurred_on,label,category,amount,currency,reason,status)
+      VALUES(?,?,?,?,?,?,?,?,'Ancienne dépense récupérée lors de la synchronisation.','draft')`)
+      .bind(id,access.ownerId,user.userId,row.occurredOn,row.label,row.category,row.amount,next.shop?.currency);
+  });
   const payload = JSON.stringify(next);
   if (payload.length > MAX_PAYLOAD) return Response.json({ error: "Données trop volumineuses" }, { status: 413 });
   const savedAt = new Date(Math.max(Date.now(), Date.parse(currentVersion?.updated_at || "") + 1 || 0)).toISOString();
   await env.DB.batch([env.DB.prepare(
     "INSERT INTO user_snapshots(owner_id, owner_email, payload, updated_at) VALUES(?, ?, ?, ?) ON CONFLICT(owner_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at",
-  ).bind(access.ownerId, access.ownerEmail, payload, savedAt), ...catalogStatements(access.ownerId, next)]);
+  ).bind(access.ownerId, access.ownerEmail, payload, savedAt), ...catalogStatements(access.ownerId, next),...historicalDrafts]);
   await auditProductChanges(current, next, access, user, savedAt);
   if (access.memberId && JSON.stringify(current.products || []) !== JSON.stringify(next.products || [])) {
     for (const permissionKey of ["adjustStock", "manageCatalog", "manageQr"] as const) {
@@ -234,6 +248,6 @@ export async function PUT(request: Request) {
       }
     }
   }
-  return Response.json({ ok: true, updatedAt: savedAt });
+  return Response.json({ ok: true, updatedAt: savedAt, stagedExpenseIds:expenses?.staged.map(row=>row.id) || [] });
   });
 }
