@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /boutique
+Disallow: /atelier
+Disallow: /connexion
+Disallow: /abonnement
+Disallow: /recu/
+Disallow: /partage/
+Disallow: /qr/
+Sitemap: https://barafort.awema.cloud/sitemap.xml
