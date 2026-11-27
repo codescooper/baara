@@ -26,6 +26,8 @@ import { Ecosystem } from "./Ecosystem";
 import { Languages } from "./Languages";
 import { ReceiptModal } from "./ReceiptModal";
 import { Onboarding } from "./Onboarding";
+import Link from "next/link";
+import { isElectronicsWorkshop } from "../lib/establishment-models";
 import { Toast } from "./Toast";
 import SyncConflictBanner from "./SyncConflictBanner";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -213,6 +215,13 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
 
 
 
+          {state.role === "owner" && view === "accueil" && isElectronicsWorkshop(state.shop.activity) && (
+            <section className="onboarding-card" aria-label="Atelier électronique">
+              <h2>Atelier de réparation</h2>
+              <p>Enregistrez un dépôt, suivez le devis et remettez un code de suivi au client.</p>
+              <Link href="/atelier">Ouvrir l’atelier de réparation</Link>
+            </section>
+          )}
           {view === "accueil" && (
             <Dashboard
               salesTotal={salesTotal}
