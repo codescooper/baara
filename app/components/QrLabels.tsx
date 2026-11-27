@@ -8,10 +8,12 @@ import { money } from "../lib/utils";
 import { readApiJson } from "../lib/http";
 import { ProductVisual } from "./ProductVisual";
 
-type PrintFormat = "a4" | "roll";
+import { fitsLabelTitle, getTitleSize, labelDimensions, labelDocument, labelStyle, p5LabelPng, type PrintFormat } from "../lib/print-labels";
 
 export function QrLabels({ products, shop, onPrint }: { products: Product[]; shop: Shop; onPrint?: (format: PrintFormat, count: number) => void }) {
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(products.flatMap((product) => product.qrId ? [product.qrId] : [])));
+  const [selected, setSelected] = useState<Set<number>>(() => new Set());
+  const [labelTitles, setLabelTitles] = useState<Record<number, string>>({});
+  const [pngError,setPngError]=useState("");
   const [format, setFormat] = useState<PrintFormat>("a4");
   const [images, setImages] = useState<Record<string, string>>({});
   const [scanStats, setScanStats] = useState<Record<string, { count: number; last: string | null }>>({});
@@ -26,11 +28,12 @@ export function QrLabels({ products, shop, onPrint }: { products: Product[]; sho
   }, []);
 
   useEffect(() => {
+    if (!publicOrigin) return;
     let cancelled = false;
     Promise.all(products.filter((product) => product.qrId).map(async (product) => {
-      const image = await QRCode.toDataURL(`${publicOrigin}/qr/${product.qrId}`, { errorCorrectionLevel: "M", margin: 1, width: 240 });
+      const image = await QRCode.toDataURL(`${publicOrigin}/qr/${product.qrId}`, { errorCorrectionLevel: "M", margin: 4, width: 240 });
       return [product.qrId!, image] as const;
-    })).then((entries) => { if (!cancelled) setImages(Object.fromEntries(entries)); });
+    })).then((entries) => { if (!cancelled) setImages(Object.fromEntries(entries)); }).catch(() => { if (!cancelled) setImages({}); });
     return () => { cancelled = true; };
   }, [products, publicOrigin]);
 
@@ -40,51 +43,96 @@ export function QrLabels({ products, shop, onPrint }: { products: Product[]; sho
     }).catch(() => undefined);
   }, [products]);
 
-  const chosen = useMemo(() => products.filter((product) => product.qrId && selected.has(product.qrId)), [products, selected]);
-  const toggle = (qrId: string) => setSelected((current) => { const next = new Set(current); if (next.has(qrId)) next.delete(qrId); else next.add(qrId); return next; });
-  const selectAll = () => setSelected(new Set(products.flatMap((product) => product.qrId ? [product.qrId] : [])));
-  const downloadSheet = () => {
-    const escape = (value: string) => value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
-    const labels = chosen.flatMap((product) => product.qrId && images[product.qrId] ? [`<article><img src="${images[product.qrId]}" alt=""><div><b>${escape(product.name)}</b><strong>${escape(money(product.price, shop.currency))}</strong><small>${escape(shop.name)} · ${escape(product.unit)}</small></div></article>`] : []).join("");
-    if (!labels) return;
-    const isRoll = format === "roll";
-    const html = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>QR BARAFOR</title><style>@page{margin:7mm}*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;display:${isRoll ? "block" : "grid"};grid-template-columns:repeat(4,47mm);grid-auto-rows:33mm;gap:2mm}article{width:${isRoll ? "40mm" : "auto"};height:${isRoll ? "30mm" : "auto"};display:flex;align-items:center;gap:2mm;padding:2mm;border:${isRoll ? "0" : "1px dashed #888"};break-inside:avoid;${isRoll ? "page-break-after:always" : ""}}img{width:${isRoll ? "26mm" : "27mm"};height:${isRoll ? "26mm" : "27mm"}}div{display:grid;gap:1mm;min-width:0}b,strong,small{overflow:hidden;overflow-wrap:anywhere}b,strong{font-size:${isRoll ? "7.5pt" : "9pt"}}small{font-size:${isRoll ? "5.5pt" : "6.5pt"}}</style><body>${labels}<script>window.onload=()=>window.print()<\/script></body></html>`;
+  const available = useMemo(() => products.filter((product) => Boolean(product.qrId)), [products]);
+  const chosen = useMemo(() => available.filter((product) => selected.has(product.id)), [available, selected]);
+  const toggle = (id: number) => setSelected((current) => {
+    const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next;
+  });
+  const selectAll = () => setSelected(new Set(available.map((product) => product.id)));
+  const printProducts = chosen.map((product) => ({...product, name: labelTitles[product.id]?.trim() || product.name}));
+  const canvas = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+  const tooLong = new Set(canvas ? printProducts.filter((product) => !fitsLabelTitle(product.name, format, canvas)).map((product) => product.id) : []);
+  const canPrint = !tooLong.size && Boolean(publicOrigin) && chosen.length > 0 && chosen.every((product) => Boolean(images[product.qrId!]));
+  const preview = printProducts[0] || available[0];
+  const paperSize = `${labelDimensions[format].width} × ${labelDimensions[format].height} mm`;
+  // Avoid rendering the application layout and browser sheet defaults on thermal stock.
+  function openSheet(download: boolean) {
+    if (!canPrint) return;
+    const html = labelDocument(format, printProducts, shop, images);
     const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `barafor-qr-${format}.html`;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-  };
+    if (download) {
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `barafor-qr-${format}.html`;
+      anchor.click();
+    } else {
+      window.open(url, "_blank", "noopener");
+      onPrint?.(format, chosen.length);
+    }
+    // Leave time for the new tab to read the document, including its inline QR images.
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  function downloadP5() {
+    if (!canPrint || format!=="roll50" || printProducts.length!==1) return;
+    setPngError("");
+    const product=printProducts[0];
+    try {
+      const code=QRCode.create(`${publicOrigin}/qr/${product.qrId}`,{errorCorrectionLevel:"M"});
+      const link=document.createElement("a");
+      link.href=p5LabelPng(product.name,money(product.price,shop.currency),product.unit,code.modules);
+      link.download="barafor-etiquette-p5-50x30.png";
+      link.click();
+    }catch(error){setPngError(error instanceof Error?error.message:"Impossible de créer cette étiquette PNG.");}
+  }
 
   return <div className="qr-module">
+    <style>{labelStyle}</style>
     <section className="panel qr-intro">
       <div><p className="eyebrow">ÉTIQUETTES PRODUITS</p><h2>Créer et imprimer les QR</h2><p>Le QR d&rsquo;un produit ne change pas si vous modifiez son nom ou son prix. Sélectionnez les produits, choisissez le papier, puis imprimez.</p></div>
       <div className={`qr-origin-note ${isBetaOrigin ? "beta" : ""}`}><b>{isBetaOrigin ? "Test d’impression activé" : "Adresse permanente"}</b><span>{publicOrigin || "Préparation de l’adresse…"}</span><small>{isBetaOrigin ? "Ces QR utilisent l’adresse bêta actuelle. Ils sont faits pour vos essais ; imprimez la série définitive après le choix du domaine permanent." : "Gardez ce domaine après la migration pour que les étiquettes déjà imprimées continuent de fonctionner."}</small></div>
     </section>
 
     <section className="panel qr-controls">
-      <div className="qr-control-row"><button className="outline-button" type="button" onClick={selectAll}>Tout sélectionner</button><button className="outline-button" type="button" onClick={() => setSelected(new Set())}>Tout enlever</button><strong>{chosen.length} sélectionné(s)</strong></div>
-      <fieldset><legend>Format d&rsquo;impression</legend><label><input type="radio" name="format" checked={format === "a4"} onChange={() => setFormat("a4")} /> Feuille A4 à découper</label><label><input type="radio" name="format" checked={format === "roll"} onChange={() => setFormat("roll")} /> Petite imprimante 40 × 30 mm</label></fieldset>
-      <button className="confirm" type="button" disabled={!chosen.length || !publicOrigin} onClick={() => { onPrint?.(format, chosen.length); window.print(); }}>🖨 Imprimer {chosen.length || "les"} étiquette(s)</button>
-      <button className="outline-button qr-download" type="button" disabled={!chosen.length || chosen.some((product) => !product.qrId || !images[product.qrId])} onClick={downloadSheet}>↓ Télécharger la planche</button>
-      <small>Dans la fenêtre d&rsquo;impression, vous pouvez aussi choisir « Enregistrer en PDF ».</small>
+      <div className="qr-control-row"><button className="outline-button" type="button" disabled={!available.length || chosen.length === available.length} onClick={selectAll}>Tout sélectionner</button><button className="outline-button" type="button" disabled={!chosen.length} onClick={() => setSelected(new Set())}>Tout enlever</button><strong role="status">{chosen.length} sélectionné(s) / {available.length}</strong></div>
+      <fieldset><legend>Format d&rsquo;impression</legend><label><input type="radio" name="format" checked={format === "a4"} onChange={() => setFormat("a4")} /> Feuille A4 à découper</label><label><input type="radio" name="format" checked={format === "roll"} onChange={() => setFormat("roll")} /> Petite imprimante 40 × 30 mm</label><label><input type="radio" name="format" checked={format === "roll50"} onChange={() => setFormat("roll50")} /> P5 · 50 × 30 mm</label></fieldset>
+      <div className="qr-layout-preview">
+        <p><b>Aperçu {format !== "a4" ? `${paperSize} · une étiquette par page` : "A4 · quatre étiquettes par rangée"}</b></p>
+        {preview?.qrId && images[preview.qrId] ? <article className={`barafor-label preview ${format}`} aria-label="Aperçu d’une étiquette">
+          <b className={`barafor-label-title ${getTitleSize(preview.name)}`}>{preview.name}</b>
+          <div className="barafor-label-details"><Image unoptimized width={240} height={240} src={images[preview.qrId]} alt="" />
+          <div><strong>{money(preview.price, shop.currency)}</strong><small>{preview.unit}</small></div></div>
+        </article> : <p>Aucune étiquette disponible pour l’instant.</p>}
+      </div>
+      {(tooLong.size > 0 || chosen.some((p)=>Object.hasOwn(labelTitles,p.id))) && <div className="qr-print-warning">
+        {tooLong.size>0 && <b role="alert">{tooLong.size} titre(s) trop long(s) pour ce format.</b>}
+        <p>Raccourcissez uniquement le texte imprimé ci-dessous, ou essayez le format A4. Le nom en Stock ne sera pas modifié.</p>
+        {chosen.filter((p) => tooLong.has(p.id) || Object.hasOwn(labelTitles,p.id)).map((p) => <label key={p.id}>
+          Nom sur l’étiquette : {p.name}
+          <input aria-label={`Nom sur l’étiquette pour ${p.name}`} maxLength={160} value={labelTitles[p.id] ?? p.name}
+            onChange={(event) => setLabelTitles((titles) => ({...titles,[p.id]:event.target.value}))}/>
+        </label>)}
+      </div>}
+      {tooLong.size === 0 && chosen.filter((p)=>Object.hasOwn(labelTitles,p.id)).map((p)=><button key={p.id} type="button" className="outline-button"
+        onClick={()=>setLabelTitles((titles)=>{const next={...titles};delete next[p.id];return next;})}>Rétablir le nom d’origine de {p.name}</button>)}
+      <button className="confirm" type="button" disabled={!canPrint} onClick={() => openSheet(false)}>⎙ Imprimer {chosen.length || "les"} étiquette(s)</button>
+      <button className="outline-button qr-download" type="button" disabled={!canPrint} onClick={() => openSheet(true)}>Télécharger la planche</button>
+      {format==="roll50"&&<>
+        <button type="button" className="outline-button qr-download" disabled={!canPrint || chosen.length!==1} onClick={downloadP5}>Télécharger le PNG P5 · 400 × 240</button>
+        <small>Pour le raccourci Windows P5, sélectionnez une seule étiquette PNG à la fois.</small>
+        {pngError&&<p role="alert">{pngError}</p>}
+      </>}
+      <small>{format !== "a4" ? `Dans les réglages de l’imprimante, choisissez un papier ${paperSize} et une échelle de 100 %. Désactivez les en-têtes et pieds de page.` : "Le navigateur peut aussi enregistrer la planche en PDF depuis la fenêtre d’impression."}</small>
     </section>
 
     <section className="panel qr-product-list" aria-label="Produits disponibles">
-      {products.map((product) => product.qrId && <label key={product.qrId} className={selected.has(product.qrId) ? "selected" : ""}>
-        <input type="checkbox" checked={selected.has(product.qrId)} onChange={() => toggle(product.qrId!)} />
+      {products.map((product) => product.qrId && <label key={product.qrId} className={selected.has(product.id) ? "selected" : ""}>
+        <input type="checkbox" checked={selected.has(product.id)} onChange={() => toggle(product.id)} />
         <ProductVisual product={product} className="qr-product-visual" /><span><b>{product.name}</b><small>{money(product.price, shop.currency)} · {product.stock} {product.unit}</small><small>{scanStats[product.qrId]?.count || 0} scan(s)</small></span>
         {images[product.qrId] && <Image unoptimized width={54} height={54} src={images[product.qrId]} alt={`QR du produit ${product.name}`} />}
       </label>)}
       {!products.length && <div className="journal-empty">Ajoutez d&rsquo;abord un produit dans Stock.</div>}
     </section>
 
-    <div className={`qr-print-sheet ${format}`} aria-hidden="true">
-      {chosen.map((product) => product.qrId && <article key={product.qrId}>
-        {images[product.qrId] && <Image unoptimized width={240} height={240} src={images[product.qrId]} alt="" />}
-        <div><b>{product.name}</b><strong>{money(product.price, shop.currency)}</strong><small>{shop.name} · {product.unit}</small></div>
-      </article>)}
-    </div>
   </div>;
 }
