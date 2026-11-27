@@ -26,5 +26,5 @@ test("caisse et registre : un reçu ne se rattache qu’une fois avec son code p
   await page.getByRole("button",{name:"Ouvrir la fiche de Client fictif"}).click();
   await page.getByLabel("Code privé du reçu").fill(proof);
   await page.getByRole("button",{name:"Rattacher l’achat"}).click();
-  await expect(page.getByRole("alert")).toHaveText(/déjà attribué/);
+  await expect(page.getByRole("alert").filter({hasText:"Justificatif indisponible"})).toHaveText(/déjà attribué/);
 });
