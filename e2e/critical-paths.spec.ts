@@ -222,6 +222,7 @@ test("reprise Chromium hors connexion à minuit et restauration de fichier", asy
   await registerAndCreateShop(page,"reprise-expenses@barafor.test","Atelier reprise");
   const snapshot = async () => (await page.request.get("/api/sync")).json();
   const ledger = async () => (await (await page.request.get("/api/backdated-expenses")).json());
+  const ledgerCount = async () => { try { return (await ledger()).rows.length; } catch { return -1; } };
   const events = async () => (await (await page.request.get("/api/events")).json()).events as {label:string;event_type:string}[];
   await expect.poll(async()=>(await snapshot()).snapshot?.shop?.name).toBe("Atelier reprise");
 
@@ -241,14 +242,14 @@ test("reprise Chromium hors connexion à minuit et restauration de fichier", asy
   await addProduct(page,"Stock après minuit");
   await context.setOffline(false);
   await expect.poll(async()=>(await snapshot()).snapshot.products[0]?.name).toBe("Stock après minuit");
-  await expect.poll(async()=>(await ledger()).rows.length).toBe(1);
+  await expect.poll(ledgerCount).toBe(1);
   const draft = (await ledger()).rows[0];
   expect(draft).toMatchObject({label:"Transport minuit fictif",occurred_on:new Date(midnight-5000).toISOString().slice(0,10), status:"draft", amount:3250});
   expect((await snapshot()).snapshot.expenses).toEqual([]);
   await page.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name:/Dépenses$/}).click();
   await dismissGuide(page);
   await expect(page.getByRole("heading",{name:/0.*dépensés/})).toBeVisible();
-  await expect(page.getByText(/Transport minuit fictif/)).toBeVisible();
+  await expect(page.locator(".backdated-entry strong").filter({hasText:"Transport minuit fictif"})).toBeVisible();
 
   const base=(await snapshot()).snapshot;
   const old={format:"baara-backup",version:1,exportedAt:"2021-03-02T12:00:00.000Z",
@@ -261,13 +262,15 @@ test("reprise Chromium hors connexion à minuit et restauration de fichier", asy
   };
   await importBackup();
   await expect.poll(async()=>(await snapshot()).snapshot.products[0]?.stock).toBe(8);
-  await expect.poll(async()=>(await ledger()).rows.length).toBe(2);
+  await expect.poll(ledgerCount).toBe(2);
   await expect.poll(async()=> (await events()).filter(e=>e.event_type==="restore").length).toBe(1);
   await page.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name:/Dépenses$/}).click();
   await dismissGuide(page);
-  await expect(page.getByText(/Transport sauvegardé fictif/)).toBeVisible();
+  await expect(page.locator(".backdated-entry strong").filter({hasText:"Transport sauvegardé fictif"})).toBeVisible();
   await openView(page,"Outils");
+  const secondSync=page.waitForResponse(response=>response.url().endsWith("/api/sync") && response.request().method()==="PUT" && response.ok());
   await importBackup();
+  expect((await (await secondSync).json()).stagedExpenseIds).toEqual([5150]);
   await expect.poll(async()=> (await events()).filter(e=>e.event_type==="restore").length).toBe(2);
   await expect.poll(async()=>(await snapshot()).snapshot.expenses).toEqual([]);
   expect((await ledger()).rows).toHaveLength(2);
