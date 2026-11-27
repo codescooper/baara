@@ -271,7 +271,8 @@ test("testers can read the status and response to their own feedback", async () 
   const route = await readFile(new URL("../app/api/feedback/route.ts", import.meta.url), "utf8");
   const help = await readFile(new URL("../app/components/HelpCenter.tsx", import.meta.url), "utf8");
   assert.match(route, /WHERE owner_id = \?/);
-  assert.match(route, /response=\?/);
+  assert.match(route, /response=COALESCE\(\?, response\)/);
+  assert.match(route, /RETURNING id, status, response, updated_at/);
   assert.match(help, /Vos messages et nos réponses/);
   assert.match(help, /Réponse BARAFOR/);
 });

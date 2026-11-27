@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PilotFeedback } from "../types";
 import { readApiJson } from "../lib/http";
 
@@ -12,6 +12,7 @@ export function PilotDashboard({feedbackOnly=false}:{feedbackOnly?:boolean}={}) 
     activeUsers: number;
   } | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [loadError,setLoadError]=useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteCode, setInviteCode] = useState("");
   const [inviteState, setInviteState] = useState<"idle" | "sending" | "error">("idle");
@@ -21,20 +22,25 @@ export function PilotDashboard({feedbackOnly=false}:{feedbackOnly?:boolean}={}) 
   const [resetState, setResetState] = useState<"idle" | "sending" | "error">("idle");
 
   useEffect(() => {
-    fetch("/api/feedback")
-      .then((r) => readApiJson<{ feedback: PilotFeedback[]; shops: number; events: number; activeUsers: number }>(r, "Impossible de charger le pilotage."))
-      .then(setData)
-      .catch(() =>
-        setData({ feedback: [], shops: 0, events: 0, activeUsers: 0 })
-      );
+    const controller=new AbortController();
+    fetch("/api/feedback",{cache:"no-store",signal:controller.signal})
+      .then((r) => readApiJson<{ feedback: PilotFeedback[]; shops: number; events: number; activeUsers: number }>(r, "Impossible de charger les retours pilotes."))
+      .then(result=>{if(!controller.signal.aborted){setData(result);setLoadError("");}})
+      .catch((e:unknown)=>{if(!controller.signal.aborted)setLoadError(e instanceof Error ? e.message : "Impossible de charger les retours pilotes.");});
+    return ()=>controller.abort();
   }, [refresh]);
 
-  const update = (id: number, status: PilotFeedback["status"], response = "") =>
-    fetch("/api/feedback", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id, status, response }),
-    }).then(() => setRefresh((x) => x + 1));
+  const update = async (id: number, status: PilotFeedback["status"], response: string) => {
+    const request=await fetch("/api/feedback",{
+      method:"PATCH",headers:{"content-type":"application/json"},
+      body:JSON.stringify({id,status,response})
+    });
+    const result=await readApiJson<{ok?:true;feedback?:Pick<PilotFeedback,"id"|"response"|"status"|"updated_at">}>(request,"L’enregistrement a échoué. Réessayez.");
+    const feedback=result.feedback;
+    if(!result.ok||!feedback||feedback.id!==id)throw new Error("Le serveur n’a pas confirmé la mise à jour. Actualisez avant de réessayer.");
+    setData(old=>old?{...old,feedback:old.feedback.map(item=>item.id===id?{...item,...feedback}:item)}:old);
+    return feedback;
+  };
 
   const createInvite = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -150,6 +156,10 @@ export function PilotDashboard({feedbackOnly=false}:{feedbackOnly?:boolean}={}) 
             <h2>Retours des pilotes</h2>
           </div>
         </div>
+        <p>La réponse est visible dans la boutique du testeur, sous Aide → Vos messages et nos réponses. Aucun e-mail ni SMS n’est envoyé.</p>
+        {loadError&&<p className="restore-error" role="alert">{loadError}</p>}
+        {!data&&!loadError&&<p role="status">Chargement des retours…</p>}
+        <button className="outline-button" type="button" onClick={()=>setRefresh(n=>n+1)}>Actualiser les retours</button>
         {data?.feedback.map((item) => <FeedbackAdminItem key={item.id} item={item} onSave={update} />)}
         {data?.feedback.length === 0 && (
           <div className="journal-empty">
@@ -162,12 +172,40 @@ export function PilotDashboard({feedbackOnly=false}:{feedbackOnly?:boolean}={}) 
   );
 }
 
-function FeedbackAdminItem({ item, onSave }: { item: PilotFeedback; onSave: (id: number, status: PilotFeedback["status"], response?: string) => void }) {
+function FeedbackAdminItem({ item, onSave }: {
+  item:PilotFeedback;
+  onSave:(id:number,status:PilotFeedback["status"],response:string)=>Promise<Pick<PilotFeedback,"id"|"response"|"status"|"updated_at">>;
+}) {
   const [status, setStatus] = useState(item.status);
   const [response, setResponse] = useState(item.response || "");
+  const [saving,setSaving]=useState(false);
+  const [failure,setFailure]=useState("");
+  const [confirmation,setConfirmation]=useState("");
+  const pending=useRef(false);
+  const hasAnswer=Boolean(response.trim())&&response.trim()!==(item.response||"");
+  async function save(e:React.FormEvent){
+    e.preventDefault();
+    if(pending.current||(!hasAnswer&&status===item.status))return;
+    pending.current=true;setSaving(true);setFailure("");setConfirmation("");
+    try{
+      const saved=await onSave(item.id,status,hasAnswer?response:"");
+      setStatus(saved.status);setResponse(saved.response||"");
+      setConfirmation(hasAnswer?"Réponse enregistrée. Le testeur peut la lire dans Boutique → Aide.":"Statut mis à jour.");
+    } catch(e) {
+      setFailure(e instanceof Error?e.message:"L’enregistrement a échoué. Réessayez.");
+    } finally {
+      pending.current=false;setSaving(false);
+    }
+  }
   return <article>
-    <span className={`feedback-status ${status}`}>{status === "new" ? "Nouveau" : status === "reviewing" ? "En cours" : "Résolu"}</span>
+    <span className={`feedback-status ${item.status}`}>{item.status === "new" ? "Nouveau" : item.status === "reviewing" ? "En cours" : "Résolu"}</span>
     <div><b>{item.category}</b><p>{item.message}</p><small>{item.owner_email} · {new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(`${item.created_at}Z`))}</small></div>
-    <div className="feedback-answer"><label>Réponse au testeur<textarea value={response} onChange={(event) => setResponse(event.target.value)} placeholder="Expliquez la solution ou la prochaine étape." /></label><select aria-label="Statut du retour" value={status} onChange={(event) => setStatus(event.target.value as PilotFeedback["status"])}><option value="new">Nouveau</option><option value="reviewing">En cours</option><option value="resolved">Résolu</option></select><button className="outline-button" type="button" onClick={() => onSave(item.id, status, response)}>Envoyer la réponse</button></div>
+    <form className="feedback-answer" onSubmit={save}>
+      <label>Réponse au testeur<textarea disabled={saving} maxLength={2000} value={response} onChange={e=>{setResponse(e.target.value);setConfirmation("");}} placeholder="Expliquez la solution ou la prochaine étape." /></label>
+      <select disabled={saving} aria-label="Statut du retour" value={status} onChange={e=>{setStatus(e.target.value as PilotFeedback["status"]);setConfirmation("");}}><option value="new">Nouveau</option><option value="reviewing">En cours</option><option value="resolved">Résolu</option></select>
+      <button className="outline-button" type="submit" disabled={saving||(!hasAnswer&&status===item.status)}>{saving?"Enregistrement…":"Envoyer la réponse"}</button>
+      {confirmation&&<p className="support-success" role="status">{confirmation}</p>}
+      {failure&&<p className="restore-error" role="alert">{failure} Votre texte reste dans le champ.</p>}
+    </form>
   </article>;
 }
