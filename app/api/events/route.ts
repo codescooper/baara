@@ -1,3 +1,4 @@
+import {legacyExpenseDraftId} from "../../../server/backdated-expense-id";
 import { env } from "../../../server/runtime.ts";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { getShopAccess, isShopAccessDenied, shopAccessDeniedResponse } from "../../lib/shop-access";
@@ -160,6 +161,14 @@ export async function POST(request: Request) {
   if (!allowed) return Response.json({ error: "Ce profil n’est pas autorisé à enregistrer cette opération." }, { status: 403 });
   if (!validateLabel(body.label)) return Response.json({ error: "Libellé invalide" }, { status: 400 });
   if (!validateAmount(body.amount)) return Response.json({ error: "Montant invalide" }, { status: 400 });
+
+  const metadata = body.metadata && typeof body.metadata === "object" ? body.metadata : {};
+  const expenseId = "expenseId" in metadata ? metadata.expenseId : undefined;
+  if (body.eventType.startsWith("expense") && typeof expenseId === "number" && Number.isSafeInteger(expenseId)) {
+    const recovered = await env.DB.prepare("SELECT id FROM backdated_expenses WHERE id=? AND owner_id=?")
+      .bind(legacyExpenseDraftId(access.ownerId, expenseId), access.ownerId).first();
+    if (recovered) return Response.json({ok:true, discarded:true}, {status:200});
+  }
 
   const reference = `BR-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
   const label = String(body.label).trim().slice(0, 160);

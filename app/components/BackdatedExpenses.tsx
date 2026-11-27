@@ -23,6 +23,12 @@ export function BackdatedExpenses({admin=false,scope=""}:{admin?:boolean;scope?:
     }catch(e){if(!signal?.aborted){setError(e instanceof Error?e.message:"Dépenses indisponibles.");setData(empty);}}
   },[admin,page]);
   useEffect(()=>{const c=new AbortController();void Promise.resolve().then(()=>load(c.signal));return()=>c.abort();},[load]);
+  useEffect(()=>{
+    if(admin)return;
+    const refresh=()=>{setError("");void load();};
+    window.addEventListener("barafor-expense-drafts",refresh);
+    return()=>window.removeEventListener("barafor-expense-drafts",refresh);
+  },[admin,load]);
   async function mutate(method:string,body:object){
     setBusy(true);setError("");setNotice("");
     try{

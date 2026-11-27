@@ -161,11 +161,13 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
   };
 
   const handleAddExpense = (item: Omit<Expense, "id" | "createdAt">) => {
+    const createdAt = new Date().toISOString();
+    const expenseId = Date.parse(createdAt);
     state.updateExpenses((list) => [
-      { ...item, id: Date.now(), createdAt: new Date().toISOString() },
+      { ...item, id: expenseId, createdAt },
       ...list,
     ]);
-    recordAppEvent("expense", item.label, item.amount, { category: item.category });
+    recordAppEvent("expense", item.label, item.amount, { category: item.category, expenseId });
     showToast("Dépense enregistrée");
   };
 

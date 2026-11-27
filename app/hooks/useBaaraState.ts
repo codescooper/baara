@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Shop, Product, Expense, Receipt, Credit, SyncState, ShopPermissions, ShopRole } from "../types";
-import { localScopeKey, shopIdFromScope, legacyArchive, loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue, resolveConflict, saveConflictCopy, readConflictCopy, completeConflictCopy, acknowledgeLocal, hasUnsyncedLocal } from "../lib/sync";
+import { localScopeKey, shopIdFromScope, legacyArchive, loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue, discardStagedExpenseEvents, resolveConflict, saveConflictCopy, readConflictCopy, completeConflictCopy, acknowledgeLocal, hasUnsyncedLocal } from "../lib/sync";
 import type { AppState, PendingConflict } from "../lib/sync";
 import { permissionsForRole } from "../lib/permissions";
 
@@ -111,13 +111,6 @@ export function useBaaraState() {
     if (!syncReady || !identityKey) return;
     saveLocal(identityKey, { shop, products, expenses, sales, credits });
 
-    // Drain offline queue when online
-    if (online && !conflictRef.current) {
-      drainOfflineQueue(identityKey).then((n) => {
-        if (n > 0) setSyncState("synced");
-      });
-    }
-
     if (!online) return;
 
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
@@ -127,7 +120,10 @@ export function useBaaraState() {
       if (conflictRef.current || inFlight.current) return;
       const outgoing = { shop, products, expenses, sales, credits };
       const outgoingHash = JSON.stringify(outgoing);
-      if (outgoingHash === acknowledged.current) return;
+      if (outgoingHash === acknowledged.current) {
+        void drainOfflineQueue(identityKey);
+        return;
+      }
       inFlight.current = true;
       setSyncState("syncing");
       pushSnapshot(outgoing, cloudVersionRef.current, shopIdFromScope(identityKey))
@@ -151,9 +147,11 @@ export function useBaaraState() {
           const committed=staged.size ? {...outgoing,expenses:outgoing.expenses.filter(row=>!staged.has(row.id))} : outgoing;
           acknowledged.current = JSON.stringify(committed);
           acknowledgeLocal(identityKey, committed);
-          if(staged.size){setExpenses(rows=>rows.filter(row=>!staged.has(row.id)));setExpenseDraftNotice(true);}
+          if(staged.size){setExpenses(rows=>rows.filter(row=>!staged.has(row.id)));setExpenseDraftNotice(true); window.dispatchEvent(new Event("barafor-expense-drafts"));}
           cloudVersionRef.current = outcome.updatedAt || cloudVersionRef.current;
           setSyncState("synced");
+          if(staged.size) discardStagedExpenseEvents(identityKey, outgoing.expenses.filter(row=>staged.has(row.id)));
+          void drainOfflineQueue(identityKey);
         })
         .catch(() => setSyncState("error"))
         .finally(() => { inFlight.current = false; if (!conflictRef.current && JSON.stringify(latestState.current) !== outgoingHash) setSyncTick(n => n + 1); });
@@ -212,7 +210,8 @@ export function useBaaraState() {
         if(outcome.stagedExpenseIds?.length) {
           const staged=new Set(outcome.stagedExpenseIds);
           normalized={...decision.state,expenses:decision.state.expenses.filter(row=>!staged.has(row.id))};
-          setExpenseDraftNotice(true);
+          discardStagedExpenseEvents(identityKey, decision.state.expenses.filter(row=>staged.has(row.id)));
+          setExpenseDraftNotice(true); window.dispatchEvent(new Event("barafor-expense-drafts"));
         }
       }
       completeConflictCopy(identityKey);

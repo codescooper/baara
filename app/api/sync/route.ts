@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import {legacyExpenseDraftId} from "../../../server/backdated-expense-id";
 import { splitLegacyExpenses } from "../../lib/backdated-expense";
 import { readBoundedBody } from "../../lib/upload-guard";
 import { withKeyLock } from "../../../server/locks.ts";
@@ -228,8 +228,7 @@ export async function PUT(request: Request) {
     return Response.json({error:"Une dépense de cette copie ne peut pas être mise en brouillon. La copie reste sur votre appareil.",code:"expense_draft_invalid"},{status:422});
   if(expenses)next.expenses=expenses.regular;
   const historicalDrafts=(expenses?.staged||[]).map(row=>{
-    const hash=createHash("sha256").update(JSON.stringify(["legacy-expense-draft",access.ownerId,row.id])).digest("hex");
-    const id=hash.slice(0,8)+"-"+hash.slice(8,12)+"-5"+hash.slice(13,16)+"-a"+hash.slice(17,20)+"-"+hash.slice(20,32);
+    const id=legacyExpenseDraftId(access.ownerId,row.id);
     return env.DB.prepare(`INSERT OR IGNORE INTO backdated_expenses(id,owner_id,submitted_by,occurred_on,label,category,amount,currency,reason,status)
       VALUES(?,?,?,?,?,?,?,?,'Ancienne dépense récupérée lors de la synchronisation.','draft')`)
       .bind(id,access.ownerId,user.userId,row.occurredOn,row.label,row.category,row.amount,next.shop?.currency);

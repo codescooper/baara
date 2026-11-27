@@ -208,9 +208,27 @@ export const queueOfflineEvent = (
   }
 };
 
-export const drainOfflineQueue = async (ownerKey: string): Promise<number> => {
+// A recovered expense is not a journal movement until an administrator accepts it.
+export const discardStagedExpenseEvents = (ownerKey: string, rows: Expense[]) => {
+  const key = offlineQueueKey(ownerKey);
   try {
-    if (!ownerKey) return 0;
+    const queued: OfflineEvent[] = JSON.parse(localStorage.getItem(key) || "[]");
+    localStorage.setItem(key, JSON.stringify(queued.filter(event => {
+      if (!event.eventType.startsWith("expense")) return true;
+      const meta = event.metadata as { expenseId?: number; category?: string };
+      return !rows.some(row => row.id === meta.expenseId ||
+        (meta.expenseId === undefined && event.eventType === "expense" &&
+         event.amount === row.amount && event.label === row.label && meta.category === row.category &&
+         Math.abs(event.timestamp - Date.parse(row.createdAt || "")) < 60_000));
+    })));
+  } catch { /* Leave the local copy intact if storage writes are unavailable. */ }
+};
+
+const activeDrains = new Set<string>();
+export const drainOfflineQueue = async (ownerKey: string): Promise<number> => {
+  if (!ownerKey || activeDrains.has(ownerKey)) return 0;
+  activeDrains.add(ownerKey);
+  try {
     const key = offlineQueueKey(ownerKey);
     const raw = localStorage.getItem(key);
     if (!raw) return 0;
@@ -239,9 +257,12 @@ export const drainOfflineQueue = async (ownerKey: string): Promise<number> => {
       }
     }
 
-    localStorage.setItem(key, JSON.stringify(remaining));
+    const current: OfflineEvent[] = JSON.parse(localStorage.getItem(key) || "[]");
+    localStorage.setItem(key, JSON.stringify([...remaining, ...current.slice(queue.length)]));
     return sent;
   } catch {
     return 0;
+  } finally {
+    activeDrains.delete(ownerKey);
   }
 };

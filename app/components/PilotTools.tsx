@@ -130,7 +130,7 @@ export function PilotTools({
           <input
             type="file"
             accept="application/json,.json"
-            onChange={(e) => importFile(e.target.files?.[0])}
+            onChange={(e) => { importFile(e.target.files?.[0]); e.target.value = ""; }}
           />
         </label>
         <button type="button" className="outline-button" onClick={() => { try { onUndoRestore(); setError(''); } catch (error) { setError(error instanceof Error ? error.message : 'Retour arrière impossible.'); } }}>Revenir avant la dernière restauration</button>
