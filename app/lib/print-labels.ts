@@ -1,0 +1,62 @@
+import type { Product, Shop } from "../types";
+import { money } from "./utils";
+
+export type PrintFormat = "a4" | "roll" | "roll50";
+export const labelDimensions = { a4: {width:47,height:33}, roll: {width:40,height:30}, roll50: {width:50,height:30} } as const;
+
+export const labelStyle = `
+.barafor-label{box-sizing:border-box;color:#111;background:#fff;font-family:Arial,sans-serif;display:flex;flex-direction:column;padding:1.4mm;gap:1mm;width:47mm;height:33mm;border:1px dashed #888;break-inside:avoid;}
+.barafor-label.roll,.barafor-label.roll50{width:40mm;height:30mm;border-style:solid;border-color:transparent;}
+.barafor-label.roll50{width:50mm;}
+.barafor-label-title{display:block;font-weight:700;line-height:1.07;overflow-wrap:anywhere;word-break:normal;font-size:9pt;}
+.barafor-label-title.compact{font-size:7.5pt;}
+.barafor-label-title.dense{font-size:6.5pt;}
+.barafor-label-details{display:flex;align-items:center;gap:1.3mm;min-width:0;min-height:0;}
+.barafor-label-details img{display:block;flex:0 0 16mm;width:16mm;height:16mm;}
+.barafor-label-details div{min-width:0;overflow-wrap:anywhere;}
+.barafor-label-details strong{display:block;font-size:8pt;line-height:1.1;}
+.barafor-label-details small{display:block;font-size:6.5pt;line-height:1.15;margin-top:.6mm;}
+.barafor-label.preview{width:calc(2 * 47mm);height:calc(2 * 33mm);padding:2.8mm;gap:2mm;}
+.barafor-label.preview.roll,.barafor-label.preview.roll50{width:80mm;height:60mm;border:1px solid #a7b7ad;}
+.barafor-label.preview.roll50{width:100mm;}
+.barafor-label.preview .barafor-label-title{font-size:18pt;}
+.barafor-label.preview .barafor-label-title.compact{font-size:15pt;}
+.barafor-label.preview .barafor-label-title.dense{font-size:13pt;}
+.barafor-label.preview .barafor-label-details{gap:2.6mm;}
+.barafor-label.preview .barafor-label-details img{flex-basis:32mm;width:32mm;height:32mm;}
+.barafor-label.preview .barafor-label-details strong{font-size:16pt;}
+.barafor-label.preview .barafor-label-details small{font-size:13pt;margin-top:1.2mm;}
+`;
+
+export const getTitleSize = (name:string) => name.length > 76 ? "dense" : name.length > 46 ? "compact" : "";
+/** The print frame uses Arial; reserve a small margin for browser rounding and paper. */
+export function fitsLabelTitle(title: string, format: PrintFormat, canvas: CanvasRenderingContext2D) {
+  const size = getTitleSize(title);
+  const points = size === "dense" ? 6.5 : size === "compact" ? 7.5 : 9;
+  canvas.font = `700 ${points}pt Arial, sans-serif`;
+  const width = (labelDimensions[format].width - 2.8) * 96 / 25.4 - 5;
+  const maxHeight = (labelDimensions[format].height - 2.8 - 16 - 1) * 96 / 25.4 - 4;
+  let lines = 1, line = "";
+  for (const word of title.trim().split(/\s+/u)) {
+    const joined = line ? line + " " + word : word;
+    if (canvas.measureText(joined).width <= width) { line = joined; continue; }
+    if (line) lines += 1;
+    line = "";
+    for (const character of word) {
+      if (line && canvas.measureText(line + character).width > width) { lines += 1; line = ""; }
+      line += character;
+    }
+  }
+  return lines * points * 96 / 72 * 1.07 <= maxHeight + 0.5;
+}
+
+const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+export function labelDocument(format: PrintFormat, products: Product[], shop: Shop, images: Record<string, string>) {
+  const roll = format !== "a4";
+  const {width,height}=labelDimensions[format];
+  const labels = products.map((p) => `<article class="barafor-label ${format}"><b class="barafor-label-title ${getTitleSize(p.name)}">${escape(p.name)}</b><div class="barafor-label-details"><img width="240" height="240" src="${images[p.qrId!]}" alt=""><div><strong>${escape(money(p.price, shop.currency))}</strong><small>${escape(p.unit)}</small></div></div></article>`).join("");
+  const layout = roll
+    ? `@page{size:${width}mm ${height}mm;margin:0}body{display:block}.barafor-label+.barafor-label{break-before:page}`
+    : "@page{size:A4;margin:7mm}body{display:grid;grid-template-columns:repeat(4,47mm);grid-auto-rows:33mm;gap:2mm}";
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>QR BARAFOR</title><style>*{box-sizing:border-box}body{margin:0}${labelStyle}${layout}@media screen{body{padding:10px;background:#f2f4f2}.barafor-label+.barafor-label{margin-bottom:0}}</style></head><body>${labels}<script>window.addEventListener("load",()=>window.print(),{once:true})<\/script></body></html>`;
+}
