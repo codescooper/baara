@@ -8,6 +8,9 @@ DEPLOY_ENV="$APP_ROOT/deploy.env"
 PRODUCTION_ENV="$APP_ROOT/production.env"
 STATE_FILE="$APP_ROOT/deployed.sha"
 FAILED_FILE="$APP_ROOT/failed.sha"
+# Commit dont la sauvegarde préalable a échoué, avec l'heure (epoch) de l'échec.
+BACKUP_BLOCKED_FILE="$APP_ROOT/backup-blocked"
+BACKUP_RETRY_SECONDS="${BARAFOR_BACKUP_RETRY_SECONDS:-3600}"
 LOCK_FILE="/run/lock/awema-barafort-deploy.lock"
 REMOTE="${BARAFOR_GIT_REMOTE:-origin}"
 BRANCH="${BARAFOR_GIT_BRANCH:-main}"
@@ -34,6 +37,12 @@ failed="$(cat "$FAILED_FILE" 2>/dev/null || true)"
 
 [[ "$target" != "$current" ]] || { log "déjà à jour: ${target:0:12}"; exit 0; }
 [[ "$target" != "$failed" ]] || { log "commit déjà refusé: ${target:0:12}"; exit 0; }
+# Après un échec de sauvegarde, ne pas reconstruire ni retester toutes les
+# 5 minutes : attendre BACKUP_RETRY_SECONDS avant une nouvelle tentative.
+if read -r blocked_sha blocked_at < "$BACKUP_BLOCKED_FILE" 2>/dev/null && [[ "$blocked_sha" == "$target" ]]; then
+  wait_left=$(( blocked_at + BACKUP_RETRY_SECONDS - $(date +%s) ))
+  (( wait_left <= 0 )) || { log "sauvegarde préalable en échec pour ${target:0:12}; nouvelle tentative dans ${wait_left}s"; exit 0; }
+fi
 if [[ -n "$current" ]] && ! git merge-base --is-ancestor "$current" "$target"; then
   fail "mise à jour non linéaire refusée; intervention requise"
 fi
@@ -44,6 +53,9 @@ candidate="awema-barafort-candidate-${target:0:12}"
 cleanup() { docker rm -f "$candidate" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
+if docker image inspect "$image" >/dev/null 2>&1; then
+  log "image ${image} déjà construite; réutilisation"
+else
 log "construction de ${image}"
 docker build \
   --build-arg "NEXT_PUBLIC_BAARA_PUBLIC_ORIGIN=$PUBLIC_ORIGIN" \
@@ -51,6 +63,7 @@ docker build \
   --label "org.opencontainers.image.revision=$target" \
   --label "org.opencontainers.image.source=https://github.com/codescooper/baara" \
   -t "$image" .
+fi
 
 log "test du candidat isolé"
 docker run -d --name "$candidate" --network none \
@@ -84,8 +97,11 @@ fi
 
 previous_image="$(docker inspect --format '{{.Config.Image}}' awema-barafort 2>/dev/null || true)"
 log "sauvegarde préalable"
-systemctl start awema-barafort-backup.service
-systemctl is-failed --quiet awema-barafort-backup.service && fail "la sauvegarde préalable a échoué"
+if ! systemctl start awema-barafort-backup.service || systemctl is-failed --quiet awema-barafort-backup.service; then
+  printf '%s %s\n' "$target" "$(date +%s)" > "$BACKUP_BLOCKED_FILE"
+  fail "la sauvegarde préalable a échoué; nouvelle tentative dans ${BACKUP_RETRY_SECONDS}s"
+fi
+rm -f "$BACKUP_BLOCKED_FILE"
 
 # Keep the installed configuration unchanged if the candidate or its volume
 # was refused; install the candidate definition only after the checks.
@@ -141,4 +157,8 @@ fi
 
 printf '%s\n' "$target" > "$STATE_FILE"
 rm -f "$FAILED_FILE"
+# Garder seulement l'image en service et la précédente (retour arrière).
+docker images awema-barafort --format '{{.Repository}}:{{.Tag}}' | while read -r old; do
+  [[ "$old" == "$image" || "$old" == "$previous_image" ]] || docker rmi "$old" >/dev/null 2>&1 || true
+done
 log "déploiement réussi: ${target:0:12}"
