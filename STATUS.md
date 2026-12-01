@@ -1,6 +1,21 @@
 # BARAFOR
 
-**Dernière MAJ : 2026-10-19 — prix négocié à la caisse et validation terrain**
+**Dernière MAJ : 2026-11-13 — capitalisation complétée et alerte sécurité Next.js reconfirmée**
+
+## Actualisation vérifiée le 13 novembre 2026
+
+- `origin/main`, le dépôt KVM4 et le conteneur actif pointent sur `4f5388dfd859d995c72c9e031831c9ed41ced8fa` ; le conteneur est `healthy` et le timer automatique est `active`.
+- `https://barafort.awema.cloud/api/health` et `/connexion` répondent `200`.
+- `baara.awema.cloud` ne résout pas encore ; le domaine cible reste donc bloquant.
+- Le checkout local est sur `60f6279` avec des modifications et livrables non suivis. Il ne faut pas le réinitialiser ni y faire un pull destructif.
+- `npm run check` réussit : lint, typecheck, 71 tests et build Next.js.
+- Le workflow GitHub Actions `Qualité` du commit `4f5388d` est vert.
+- `npm audit --omit=dev` signale une vulnérabilité critique affectant Next.js 16.4.0. Elle bloque toute ouverture commerciale jusqu'à mise à niveau, recette et redéploiement.
+- Les parcours Playwright n'ont pas été rejoués pendant la capitalisation du 13 novembre ; leur dernier résultat vert reste historique.
+- La transmission pédagogique complète est dans `docs/transmission/2026-11-13/`.
+- Le contrôle complémentaire de cette invocation est consigné dans
+  `docs/transmission/2026-11-13/07-controle-de-cette-session.md` ; les copies
+  Obsidian ont été vérifiées par empreinte SHA-256.
 
 ## 🎯 Phase
 Finalisation du MVP, bêta terrain fermée et bascule contrôlée vers `baara.awema.cloud`. Le plan de référence est `MVP_FINALIZATION_ROADMAP.md`.
@@ -40,27 +55,29 @@ Finalisation du MVP, bêta terrain fermée et bascule contrôlée vers `baara.aw
 - [x] Contrôles qualité après sécurisation : 71 tests réussis, lint, typage et build de production valides.
 - [x] Prix négocié modifiable directement dans le panier sans changer le prix catalogue ; total, reçu QR et bénéfice utilisent le prix réellement vendu.
 - [x] Parcours validé sur navigateur, en régression visuelle mobile et sur ancien smartphone avec connexion 3G simulée.
+- [x] Dossier GeniusPay `GP-2026-04038` analysé et business plan d'onboarding généré au format PDF sous 5 Mo.
 
 ## 🚧 En cours / À faire
 - [ ] Faire pointer `baara.awema.cloud` vers le KVM4, valider TLS et en faire l'origine canonique des QR.
 - [ ] Prouver sauvegarde, restauration et retour arrière sur une instance vierge.
 - [ ] Configurer l'e-mail transactionnel et tester les parcours réels d'activation et de récupération.
 - [ ] Configurer puis signer les recettes Google et GeniusPay sandbox.
+- [ ] Transmettre à GeniusPay les pièces KYC validées par le porteur du projet et obtenir un lien d'accès fonctionnel ainsi que les trois secrets sandbox.
 - [ ] Répéter l'import D1 vers le runtime SQLite du KVM4 et comparer toutes les données.
 - [ ] Tester physiquement les formats A4, rouleau 40 × 30 mm et reçu 58 mm.
 - [ ] Mener une bêta fermée avec 3 à 5 boutiques pendant sept jours.
 
 ## ⏭️ Prochaine action
-Exécuter la phase 2 de `MVP_FINALIZATION_ROADMAP.md` : DNS de `baara.awema.cloud`, TLS, sauvegarde/restauration et contrôle du retour arrière.
+Créer un worktree propre depuis `origin/main`, mettre Next.js à niveau vers une version corrigée, puis exécuter `npm audit --omit=dev`, `npm run check` et `npm run test:e2e` avant fusion dans `main` et vérification du déploiement KVM4.
 
 ## ⚠️ Risques
 - Les tests des routes d’authentification restent principalement manuels.
 - GeniusPay reste volontairement désactivé tant que les clés sandbox ne sont pas configurées côté serveur.
 - La récupération de mot de passe et la vérification d’e-mail nécessitent encore un fournisseur d’e-mail transactionnel.
-- Le nouveau workflow CI ne sera exécuté qu’après envoi du dépôt vers son hébergement Git.
-- Le code actuel dépend directement de Cloudflare Workers et D1 : il ne peut pas être copié tel quel sur un VPS classique.
+- La CI actuelle est verte, mais elle n'exécute pas `npm audit --omit=dev` ; une dépendance critique peut donc passer malgré les tests.
+- Le runtime KVM4 utilise désormais Next.js standalone et SQLite ; les références Sites/D1 restent historiques et exigent une procédure d'import séparée.
 - Deux appareils ouverts sur la même boutique peuvent encore écraser leur instantané respectif lors de la synchronisation.
 - La chaîne de développement Vinext/Cloudflare conserve des alertes npm ; le serveur de développement ne doit jamais être exposé publiquement.
 
 ## 🧱 Stack & structure
-Next.js 16, React 19, TypeScript 5.9 et Vinext sur Cloudflare Workers. Données structurées dans D1 via Drizzle ORM, routes API pour l'authentification, la synchronisation, les événements et le feedback. Interface React responsive avec PWA et fonctionnement hors ligne.
+Next.js 16, React 19, TypeScript 5.9, Drizzle et SQLite sur le KVM4 derrière Docker/Traefik. Une compatibilité D1 et l'ancien hébergement Sites subsistent pour la migration. Routes API pour l'authentification, la synchronisation, les événements, l'équipe, les paiements et le feedback ; interface PWA responsive avec fonctionnement dégradé hors ligne.
