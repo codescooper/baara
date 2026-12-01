@@ -1,0 +1,10 @@
+[Unit]
+Description=Awema BARAFORT encrypted backup and restore verification
+After=docker.service
+[Service]
+Type=oneshot
+# Copie hors site désactivée tant que KVM1 est indisponible (depuis le 28/11/2026).
+# Pour la réactiver : Environment=BARAFOR_BACKUP_OFFSITE=deploy@191.215.35.50
+Environment=BARAFOR_BACKUP_OFFSITE=
+ExecStart=/usr/bin/python3 /opt/awema-barafort/backup.py
+TimeoutStartSec=300
