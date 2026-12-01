@@ -90,6 +90,8 @@ test("administration séparée : invitations, comptes, approbation du propriéta
   const ownerContext=await browser.newContext({baseURL});
   const owner=await ownerContext.newPage();
   await registerAndCreateShop(owner,"atelier-support@barafor.test","Boutique avant correction");
+  // La recherche « Boutiques » lit les instantanés serveur : attendre la première synchronisation.
+  await expect.poll(async()=>(await (await owner.request.get("/api/sync")).json()).snapshot?.shop?.name,{timeout:30_000}).toBe("Boutique avant correction");
   expect((await owner.request.get("/api/administration?section=comptes")).status()).toBe(403);
   expect((await owner.request.get("/administration")).status()).toBe(404);
   const nav=page.getByRole("navigation",{name:"Administration"});
