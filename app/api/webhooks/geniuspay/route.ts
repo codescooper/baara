@@ -16,7 +16,8 @@ export async function POST(request: Request) {
 
   let payload: WebhookPayload;
   try { payload = JSON.parse(rawBody) as WebhookPayload; } catch { return Response.json({ error: "JSON invalide" }, { status: 400 }); }
-  const deliveryId = request.headers.get("x-webhook-delivery") || payload.id;
+  // Deduplicate on the signed event id first: the delivery header is not covered by the signature.
+  const deliveryId = payload.id || request.headers.get("x-webhook-delivery");
   const eventType = payload.event || request.headers.get("x-webhook-event") || "unknown";
   const transactionId = payload.data?.metadata?.baara_transaction_id;
   const ownerId = payload.data?.metadata?.owner_id;
@@ -34,7 +35,9 @@ export async function POST(request: Request) {
     if (eventType === "payment.success") {
       operations.push(env.DB.prepare("UPDATE subscriptions SET status = 'active', current_period_end = datetime(CASE WHEN current_period_end > CURRENT_TIMESTAMP THEN current_period_end ELSE CURRENT_TIMESTAMP END, '+1 month'), updated_at = CURRENT_TIMESTAMP WHERE owner_id = ? AND EXISTS (SELECT 1 FROM payment_transactions WHERE id = ? AND owner_id = ? AND status <> 'completed')").bind(ownerId, transactionId, ownerId));
     }
-    operations.push(env.DB.prepare("UPDATE payment_transactions SET status = ?, provider_reference = COALESCE(provider_reference, ?), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ?").bind(status, payload.data?.reference || null, transactionId, ownerId));
+    // A paid transaction never goes back: a late "pending" or "failed" must not reopen it
+    // and let a second "success" add another month.
+    operations.push(env.DB.prepare("UPDATE payment_transactions SET status = ?, provider_reference = COALESCE(provider_reference, ?), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ? AND status <> 'completed'").bind(status, payload.data?.reference || null, transactionId, ownerId));
     try {
       await env.DB.batch(operations);
     } catch {

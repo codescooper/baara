@@ -95,10 +95,16 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
   });
   const openGuide = (guideView: View) => { setView(guideView); guidedOnboarding.openGuide(guideView); };
 
-  const onCheckout = (method: string) => {
+  const onCheckout = (method: string, credit?: { customer: string; phone: string }) => {
+    if (credit && !state.permissions.manageCredits) return;
     const decrement = cart.getStockDecrement();
     const r = cart.checkout(method);
     if (r) {
+      if (credit) {
+        // A sale on credit is a real sale (stock out, revenue) and a debt to collect.
+        state.updateCredits((list) => [{ id: Date.now(), customer: credit.customer, phone: credit.phone, amount: r.total, paid: 0, due: "", reason: `Vente ${r.id}` }, ...list]);
+        recordAppEvent("credit", `Crédit accordé à ${credit.customer}`, r.total, { saleId: r.id });
+      }
       // Decrement stock after checkout
       state.updateProducts((list) => decrementStock(list, decrement));
       state.updateSales((list) => [r, ...list]);
@@ -110,6 +116,8 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
 
   const cancelSale = (sale: Receipt) => {
     if (sale.cancelled) return;
+    const amount = `${sale.total.toLocaleString("fr-FR")} ${state.shop?.currency || "FCFA"}`;
+    if (!window.confirm(`Annuler la vente ${sale.id} de ${amount} ? Le stock sera remis et l’annulation restera au journal. Cette action ne peut pas être défaite.`)) return;
     state.updateSales((list) =>
       list.map((item) =>
         item.id === sale.id ? { ...item, cancelled: true } : item
@@ -148,9 +156,15 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
   };
 
   const closeDay = () => {
+    const byMethod = (method: string) => todaySales.filter((sale) => sale.method === method).reduce((sum, sale) => sum + sale.total, 0);
+    const cash = byMethod("Espèces");
     recordAppEvent("closure", "Clôture de journée", salesTotal, {
       expenses: expensesTotal,
-      profit,
+      cash,
+      mobile: byMethod("Mobile money"),
+      credit: byMethod("Crédit"),
+      // Staff see products without purchase cost: their profit figure would be wrong.
+      ...(state.permissions.viewSensitiveFinance ? { profit } : {}),
     });
     showToast("Journée clôturée · preuve créée");
   };
@@ -262,6 +276,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
               onPriceChange={cart.updatePrice}
               onCheckout={onCheckout}
               currency={state.shop.currency}
+              canSellOnCredit={state.permissions.manageCredits}
             />
           )}
           {view === "stock" && state.permissions.viewStock && (

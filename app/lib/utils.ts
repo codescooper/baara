@@ -93,7 +93,7 @@ export const decrementStock = (
 ) =>
   products.map((product) =>
     decrement[product.id]
-      ? { ...product, stock: product.stock - decrement[product.id] }
+      ? { ...product, stock: Math.max(0, product.stock - decrement[product.id]) }
       : product
   );
 

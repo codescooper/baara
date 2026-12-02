@@ -32,12 +32,24 @@ export function legacyExpenseDatesAllowed(incoming:unknown,previous:unknown,now=
 
 
 type HistoricalDraft={id:number;occurredOn:string;amount:number;label:string;category:string};
+// The server keeps the date it first saw for an expense, and dates a new expense from a
+// phone whose clock runs ahead with its own clock: one wrong phone clock must not block
+// the whole shop's synchronisation.
+function serverDated(row:unknown,stored:Map<number,unknown>,now:Date) {
+  if(!isExpenseRecord(row))return row;
+  if(stored.has(row.id))return {...row,createdAt:stored.get(row.id)};
+  const at=typeof row.createdAt==="string"?Date.parse(row.createdAt):NaN;
+  return Number.isFinite(at)&&at>now.getTime()+120000?{...row,createdAt:now.toISOString()}:row;
+}
+
 export function splitLegacyExpenses(incoming:unknown[],previous:unknown[],now=new Date()) {
-  const ids = new Set(previous.filter(isExpenseRecord).map(row=>row.id));
+  const stored = new Map(previous.filter(isExpenseRecord).map(row=>[row.id,row.createdAt] as [number,unknown]));
+  const ids = new Set(stored.keys());
   const staged:HistoricalDraft[]=[];
   const stagedIds=new Set<number>();
   const regular:unknown[]=[];
-  for(const row of incoming) {
+  for(const raw of incoming) {
+    const row=serverDated(raw,stored,now);
     if(!isExpenseRecord(row)||ids.has(row.id)) { regular.push(row);continue; }
     const occurredOn=typeof row.createdAt==="string" && Number.isFinite(Date.parse(row.createdAt))
       ? expenseDay(shopDay(new Date(row.createdAt)),now) : null;

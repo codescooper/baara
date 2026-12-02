@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {expenseDay,legacyExpenseDatesAllowed,validExpenseAmounts} from "../app/lib/backdated-expense.ts";
+import {expenseDay,legacyExpenseDatesAllowed,splitLegacyExpenses,validExpenseAmounts} from "../app/lib/backdated-expense.ts";
 
 test("la date de la dépense est une date Abidjan passée et réelle",()=>{
  const now=new Date("2024-03-01T00:00:00Z");
@@ -22,4 +22,16 @@ test("une date passée ou remaniée ne peut pas passer par la sauvegarde ordinai
  assert.equal(legacyExpenseDatesAllowed([{...old,createdAt:today.createdAt}],[old],now),false);
  assert.equal(legacyExpenseDatesAllowed([today,today],[],now),false);
  assert.equal(legacyExpenseDatesAllowed([{id:3}],[],now),false);
+});
+
+test("un téléphone en avance d'un jour ne bloque plus la synchronisation : la dépense prend l'heure du serveur", () => {
+  const now = new Date("2026-12-02T10:00:00Z");
+  const future = { id: 1, label: "Transport", category: "Transport", amount: 1000, createdAt: "2026-12-03T09:00:00Z" };
+  const result = splitLegacyExpenses([future], [], now);
+  assert.ok(result);
+  assert.equal((result.regular[0] as { createdAt: string }).createdAt, now.toISOString());
+  // Re-sent later with the phone's date, it keeps the date stored on the server.
+  const again = splitLegacyExpenses([future], result.regular, now);
+  assert.ok(again);
+  assert.equal((again.regular[0] as { createdAt: string }).createdAt, now.toISOString());
 });
