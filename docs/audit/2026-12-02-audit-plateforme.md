@@ -32,7 +32,7 @@ Méthode : relecture du code en trois axes (logique métier et argent ; hors lig
 
 ## Reste à traiter (non corrigé ici)
 
-- **Instantané plafonné à 750 Ko** sans archivage des ventes : environ 3 000 ventes, soit quelques mois pour une boutique active, puis synchronisation refusée (413). Il faut sortir les ventes dans une table dédiée avec synchronisation incrémentale. C'est le prochain chantier technique prioritaire.
+- ~~**Instantané plafonné à 750 Ko**~~ — traité dans la PR `claude/ventes-hors-instantane` : toutes les ventes vont dans la table `shop_sales` (migration `0020_shop_sales`, reprise des ventes existantes) ; la copie de la boutique et le téléphone ne gardent que 31 jours (au plus 1 000 ventes, les deux derniers jours toujours entiers) ; l'historique plus ancien se lit page par page dans « Dernières ventes ». Les dépenses et crédits restent dans la copie : ils grossissent beaucoup moins vite, à surveiller.
 - **Journal des événements** : pas de clé d'idempotence (doublons possibles au rejeu hors ligne), date d'envoi au lieu de la date de l'opération, erreurs 4xx rejouées indéfiniment. Nécessite une migration (`client_ref` unique).
 - **Quota de stockage du téléphone** : un échec d'écriture locale reste silencieux.
 - **Sécurité** : file globale de vérification des mots de passe (déni de service de connexion), lien d'accès d'un membre généré à tout moment par le propriétaire, `state` OAuth Google non lié à un cookie (Google désactivé en prod), cookie de session sans préfixe `__Host-`, pas de CSP ni HSTS, création de boutique sans invitation par des membres suspendus.

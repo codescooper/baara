@@ -5,6 +5,7 @@ import type { Shop, Product, Expense, Receipt, Credit, SyncState, ShopPermission
 import { localScopeKey, shopIdFromScope, legacyArchive, loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue, discardStagedExpenseEvents, resolveConflict, saveConflictCopy, readConflictCopy, completeConflictCopy, acknowledgeLocal, hasUnsyncedLocal, readAcknowledged, saveCloudVersion, readCloudVersion, saveLastSession, readLastSession, clearLastSession, SyncHttpError } from "../lib/sync";
 import type { AppState, PendingConflict, SessionUser } from "../lib/sync";
 import { mergeSnapshots } from "../lib/merge";
+import { recentSales } from "../lib/sales-window";
 
 const REFRESH_MS = 30_000;
 const RETRY_MS = [5_000, 15_000, 30_000, 60_000];
@@ -189,7 +190,15 @@ export function useBaaraState() {
             return;
           }
           const staged=new Set(outcome.stagedExpenseIds||[]);
-          const committed=staged.size ? {...outgoing,expenses:outgoing.expenses.filter(row=>!staged.has(row.id))} : outgoing;
+          let committed=staged.size ? {...outgoing,expenses:outgoing.expenses.filter(row=>!staged.has(row.id))} : outgoing;
+          // Old sales now saved in the server's history leave this phone's copy (kept small).
+          const kept = recentSales(committed.sales);
+          if (kept !== committed.sales) {
+            const keptIds = new Set(kept.map((sale) => sale.id));
+            const archived = new Set(committed.sales.filter((sale) => !keptIds.has(sale.id)).map((sale) => sale.id));
+            committed = { ...committed, sales: kept };
+            setSales((rows) => rows.filter((sale) => !archived.has(sale.id)));
+          }
           acknowledged.current = JSON.stringify(committed);
           acknowledgeLocal(identityKey, committed);
           if(staged.size){setExpenses(rows=>rows.filter(row=>!staged.has(row.id)));setExpenseDraftNotice(true); window.dispatchEvent(new Event("barafor-expense-drafts"));}

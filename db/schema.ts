@@ -118,6 +118,12 @@ export const userSnapshots = sqliteTable("user_snapshots", {
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+export const shopSales = sqliteTable("shop_sales", {
+  ownerId: text("owner_id").notNull(), saleId: text("sale_id").notNull(), createdAt: text("created_at").notNull(),
+  cancelled: integer("cancelled").notNull().default(0), payload: text("payload").notNull(),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [index("shop_sales_owner_created_idx").on(table.ownerId, table.createdAt, table.saleId)]);
+
 export const transactionEvents = sqliteTable("transaction_events", {
   id: integer("id").primaryKey({ autoIncrement: true }), ownerId: text("owner_id").notNull(), ownerEmail: text("owner_email").notNull(),
   eventType: text("event_type").notNull(), label: text("label").notNull(), amount: integer("amount").notNull().default(0),

@@ -9,6 +9,8 @@ import { isAdminUserId } from "../../lib/admin";
 import { getShopAccess, isShopAccessDenied, shopAccessDeniedResponse } from "../../lib/shop-access";
 import { appendAccessAudit } from "../../lib/access-audit";
 import type { ShopPermissions, ShopRole } from "../../types";
+import { recentSales } from "../../lib/sales-window";
+import { archivedSaleIds, archiveCancellationStatements, archiveStatements } from "../../lib/sales-archive";
 
 const MAX_PAYLOAD = 750_000;
 type Snapshot = {
@@ -52,9 +54,13 @@ function withSafeImages(snapshot: Snapshot): Snapshot {
   return { ...snapshot, products: snapshot.products?.map((product) => ({ ...product, imageUrl: safeImageUrl(product.imageUrl) })) };
 }
 
-function mergeStaffSnapshot(incoming: Snapshot, current: Snapshot, permissions: ShopPermissions): Snapshot {
+// Only recent sales stay in the shop copy; older ones are in the sales history.
+const withRecentSales = (snapshot: Snapshot): Snapshot => snapshot.sales ? { ...snapshot, sales: recentSales(snapshot.sales) } : snapshot;
+
+function mergeStaffSnapshot(incoming: Snapshot, current: Snapshot, permissions: ShopPermissions, archived: Set<string>): Snapshot {
   const currentProducts = new Map((current.products || []).map((product) => [product.id, product]));
-  const currentSales = new Map((current.sales || []).map((sale) => [sale.id, sale]));
+  // A sale already in the history (sent again by a device holding an old copy) is not new.
+  const currentSales = new Map<string, unknown>([...(current.sales || []).map((sale) => [sale.id, sale] as const), ...[...archived].map((id) => [id, true] as const)]);
   // Without the stock right, stock only moves through sales recorded here: the server
   // removes the quantities of the new sales instead of trusting the stock sent.
   const soldNow = new Map<number, number>();
@@ -102,9 +108,9 @@ function mergeStaffSnapshot(incoming: Snapshot, current: Snapshot, permissions: 
   };
 }
 
-function cashierStockAdjustmentError(incoming: Snapshot, current: Snapshot): string | null {
+function cashierStockAdjustmentError(incoming: Snapshot, current: Snapshot, archived: Set<string>): string | null {
   const currentProducts = new Map((current.products || []).map((product) => [product.id, product]));
-  const currentSales = new Set((current.sales || []).map((sale) => sale.id));
+  const currentSales = new Set([...(current.sales || []).map((sale) => sale.id), ...archived]);
   const sold = new Map<number, number>();
   for (const sale of incoming.sales || []) {
     if (currentSales.has(sale.id) || sale.cancelled) continue;
@@ -193,7 +199,7 @@ export async function GET() {
   const access = await getShopAccess(user);
   if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
   const row = await env.DB.prepare("SELECT payload, updated_at FROM user_snapshots WHERE owner_id = ?").bind(access.ownerId).first<{ payload: string; updated_at: string }>();
-  const snapshot = row ? JSON.parse(row.payload) as Snapshot : null;
+  const snapshot = row ? withRecentSales(JSON.parse(row.payload) as Snapshot) : null;
   return Response.json({
     user: publicUser(user, access),
     snapshot: snapshot && !access.permissions.viewSensitiveFinance ? snapshotForPermissions(snapshot, access.permissions) : snapshot,
@@ -223,7 +229,7 @@ export async function PUT(request: Request) {
   // (AUDIT D1). The answer carries the server revision and state so the client can show
   // an explicit choice instead of losing data.
   if (currentVersion && expectedVersion !== currentVersion.updated_at) {
-    const current = existing ? JSON.parse(existing.payload) as Snapshot : null;
+    const current = existing ? withRecentSales(JSON.parse(existing.payload) as Snapshot) : null;
     return Response.json({
       error: expectedVersion
         ? "La boutique a été modifiée sur un autre appareil. Choisissez la version à conserver."
@@ -234,11 +240,14 @@ export async function PUT(request: Request) {
     }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
   }
   const current = existing ? JSON.parse(existing.payload) as Snapshot : {};
+  if (incoming.sales !== undefined && !Array.isArray(incoming.sales)) return Response.json({ error: "Données invalides" }, { status: 400 });
+  const currentSales = new Map((current.sales || []).map((sale) => [sale.id, sale]));
+  const archived = await archivedSaleIds(access.ownerId, (incoming.sales || []).map((sale) => sale?.id).filter((id): id is string => typeof id === "string" && !currentSales.has(id)).slice(0, 5000));
   if (access.role === "cashier") {
-    const stockError = cashierStockAdjustmentError(incoming, current);
+    const stockError = cashierStockAdjustmentError(incoming, current, archived);
     if (stockError) return Response.json({ error: stockError, code: "cashier_stock_limit" }, { status: 422 });
   }
-  const next = withSafeImages(access.role === "owner" ? incoming : mergeStaffSnapshot(incoming, current, access.permissions));
+  const next = withSafeImages(access.role === "owner" ? incoming : mergeStaffSnapshot(incoming, current, access.permissions, archived));
   const expenses = next.expenses===undefined ? undefined :
     Array.isArray(next.expenses) ? splitLegacyExpenses(next.expenses,Array.isArray(current.expenses)?current.expenses:[]) : null;
   if(expenses===null || (expenses?.staged.length && (!access.permissions.manageExpenses || !next.shop?.currency || next.shop.currency.length>12)))
@@ -250,12 +259,24 @@ export async function PUT(request: Request) {
       VALUES(?,?,?,?,?,?,?,?,'Ancienne dépense récupérée lors de la synchronisation.','draft')`)
       .bind(id,access.ownerId,user.userId,row.occurredOn,row.label,row.category,row.amount,next.shop?.currency);
   });
+  const savedAt = new Date(Math.max(Date.now(), Date.parse(currentVersion?.updated_at || "") + 1 || 0)).toISOString();
+  // Every new sale and every cancellation goes to the sales history; the shop copy then
+  // keeps only recent sales so it stays small however long the shop has been running.
+  const nextSales = next.sales || [];
+  const toArchive = nextSales.filter((sale) => {
+    const before = currentSales.get(sale.id);
+    return before ? sale.cancelled === true && before.cancelled !== true : !archived.has(sale.id) || sale.cancelled === true;
+  });
+  const historyCancels = access.role !== "owner" && access.permissions.cancelSales
+    ? (incoming.sales || []).filter((sale) => archived.has(sale.id) && sale.cancelled === true).map((sale) => sale.id)
+    : [];
+  const catalog = catalogStatements(access.ownerId, next);
+  if (next.sales) next.sales = recentSales(next.sales);
   const payload = JSON.stringify(next);
   if (payload.length > MAX_PAYLOAD) return Response.json({ error: "Données trop volumineuses" }, { status: 413 });
-  const savedAt = new Date(Math.max(Date.now(), Date.parse(currentVersion?.updated_at || "") + 1 || 0)).toISOString();
   await env.DB.batch([env.DB.prepare(
     "INSERT INTO user_snapshots(owner_id, owner_email, payload, updated_at) VALUES(?, ?, ?, ?) ON CONFLICT(owner_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at",
-  ).bind(access.ownerId, access.ownerEmail, payload, savedAt), ...catalogStatements(access.ownerId, next),...historicalDrafts]);
+  ).bind(access.ownerId, access.ownerEmail, payload, savedAt), ...archiveStatements(access.ownerId, toArchive, savedAt), ...archiveCancellationStatements(access.ownerId, historyCancels, savedAt), ...catalog, ...historicalDrafts]);
   await auditProductChanges(current, next, access, user, savedAt);
   if (access.memberId && JSON.stringify(current.products || []) !== JSON.stringify(next.products || [])) {
     for (const permissionKey of ["adjustStock", "manageCatalog", "manageQr"] as const) {
