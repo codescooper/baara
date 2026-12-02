@@ -108,9 +108,15 @@ def main():
  if s3:
   try:
    for key in offsite_keys(s3,KIND,name,now):
+    # Le stockage refuse l'envoi si l'empreinte SHA-256 signée ou le MD5 ne correspondent pas.
     barafor_s3.put_file(s3,key,encrypted,digest)
-    meta=barafor_s3.head(s3,key)
-    assert int(meta.get('content-length','-1'))==encrypted.stat().st_size,'taille distante différente : '+key
+    try:meta=barafor_s3.head(s3,key)
+    except barafor_s3.S3Error as e:
+     # Une clé « écriture seule » (recommandée : elle ne peut ni lire ni effacer) refuse la relecture.
+     if 'HTTP 403' not in str(e):raise
+     meta=None
+    if meta is not None:
+     assert int(meta.get('content-length','-1'))==encrypted.stat().st_size,'taille distante différente : '+key
     offsite.append(key)
   except Exception as e:offsite_error=str(e)[:300]
  report={'timestamp':stamp,'kind':KIND,'status':'PASS','restore_integrity':'ok','users':users,'archive':name,'sha256':digest,
