@@ -23,6 +23,7 @@ const loginRoute = await import("../app/api/auth/login/route.ts");
 const registerRoute = await import("../app/api/auth/register/route.ts");
 const imageRoute = await import("../app/api/product-images/route.ts");
 const shopCreateRoute = await import("../app/api/shop/create/route.ts");
+const salesRoute = await import("../app/api/sales/route.ts");
 
 migrate(env.DB, resolve("drizzle"));
 
@@ -592,4 +593,65 @@ test('proxy — configured public origin authenticates through internal Next URL
     if (previousOrigin === undefined) delete process.env.BAARA_PUBLIC_ORIGIN; else process.env.BAARA_PUBLIC_ORIGIN = previousOrigin;
     if (previousNodeEnv === undefined) delete runtimeEnv.NODE_ENV; else runtimeEnv.NODE_ENV = previousNodeEnv;
   }
+});
+
+test("historique des ventes — la copie garde un mois, le reste part dans l'historique, sans double baisse de stock", async () => {
+  const ownerId = await createUser("Proprietaire historique", "owner-history@fixture.test");
+  const cashierId = await createUser("Caissier historique", "cashier-history@fixture.test");
+  await addMember(ownerId, cashierId, "cashier", "active");
+  const version = "2026-09-27T06:00:00.000Z";
+  const base = { ...shopPayload("Boutique historique"), products: [{ ...shopPayload("x").products[0], stock: 50 }] };
+  await seedSnapshot(ownerId, "owner-history@fixture.test", base, version);
+  actAs(await sessionFor(ownerId));
+
+  const old = { id: "BA-VIEILLE", qrToken: crypto.randomUUID(), total: 1000, method: "Espèces", date: "", createdAt: new Date(Date.now() - 45 * 86_400_000).toISOString(), items: [{ productId: 1, name: "Riz", qty: 1, price: 1000, cost: 700 }] };
+  const today = { ...old, id: "BA-DU-JOUR", qrToken: crypto.randomUUID(), createdAt: new Date().toISOString() };
+  const pushed = await syncRoute.PUT(jsonRequest("http://localhost/api/sync", "PUT", { ...base, products: [{ ...base.products[0], stock: 48 }], sales: [today, old] }, { "x-barafor-shop": ownerId, "x-barafor-version": version }));
+  assert.equal(pushed.status, 200);
+  const v2 = String((await pushed.json() as { updatedAt?: string }).updatedAt);
+  const stored = JSON.parse(String((await snapshotOf(ownerId))?.payload)) as { sales: Array<{ id: string }>; products: Array<{ stock: number }> };
+  assert.deepEqual(stored.sales.map((row) => row.id), ["BA-DU-JOUR"], "la vente de 45 jours quitte la copie");
+  const history = await env.DB.prepare("SELECT sale_id FROM shop_sales WHERE owner_id = ? ORDER BY created_at DESC").bind(ownerId).all<{ sale_id: string }>();
+  assert.deepEqual(history.results.map((row) => row.sale_id), ["BA-DU-JOUR", "BA-VIEILLE"]);
+
+  // A cashier's phone still holding the old sale sends it again: not a new sale.
+  actAs(await sessionFor(cashierId));
+  const stale = await syncRoute.PUT(jsonRequest("http://localhost/api/sync", "PUT", { ...base, products: [{ ...base.products[0], stock: 48 }], sales: [today, old] }, { "x-barafor-shop": ownerId, "x-barafor-version": v2 }));
+  assert.equal(stale.status, 200);
+  const after = JSON.parse(String((await snapshotOf(ownerId))?.payload)) as { sales: Array<{ id: string }>; products: Array<{ stock: number }> };
+  assert.equal(after.products[0].stock, 48, "le stock n'est pas retiré une seconde fois");
+  assert.deepEqual(after.sales.map((row) => row.id), ["BA-DU-JOUR"]);
+
+  // History pages: newest first, costs hidden from the cashier, cursor reaches the old sale.
+  const first = await salesRoute.GET(new Request("http://localhost/api/sales"));
+  assert.equal(first.status, 200);
+  const page = await first.json() as { sales: Array<{ id: string; items: Array<{ cost?: number }> }>; next: unknown };
+  assert.deepEqual(page.sales.map((row) => row.id), ["BA-DU-JOUR", "BA-VIEILLE"]);
+  assert.equal(page.sales[1].items[0].cost, undefined);
+  assert.equal(page.next, null);
+  const older = await salesRoute.GET(new Request(`http://localhost/api/sales?before=${encodeURIComponent(today.createdAt)}&id=BA-DU-JOUR`));
+  assert.deepEqual((await older.json() as { sales: Array<{ id: string }> }).sales.map((row) => row.id), ["BA-VIEILLE"]);
+
+  // The owner cancels the old sale from an old copy: the history records it, never undone.
+  actAs(await sessionFor(ownerId));
+  const v3 = String((await snapshotOf(ownerId))?.updated_at);
+  const cancel = await syncRoute.PUT(jsonRequest("http://localhost/api/sync", "PUT", { ...base, sales: [today, { ...old, cancelled: true }] }, { "x-barafor-shop": ownerId, "x-barafor-version": v3 }));
+  assert.equal(cancel.status, 200);
+  const cancelled = await env.DB.prepare("SELECT cancelled, json_extract(payload, '$.cancelled') AS flag FROM shop_sales WHERE owner_id = ? AND sale_id = 'BA-VIEILLE'").bind(ownerId).first<{ cancelled: number; flag: number }>();
+  assert.deepEqual({ ...cancelled }, { cancelled: 1, flag: 1 });
+});
+
+test("historique des ventes — la migration reprend les ventes déjà présentes dans les copies", async () => {
+  const ownerId = await createUser("Proprietaire reprise", "owner-backfill@fixture.test");
+  const sales = [{ id: "BA-R1", total: 1, method: "Espèces", createdAt: "2026-01-02T10:00:00.000Z", cancelled: true, items: [] }, { id: "BA-R2", total: 2, method: "Espèces", items: [] }];
+  await seedSnapshot(ownerId, "owner-backfill@fixture.test", { ...shopPayload("Boutique reprise"), sales }, "2026-09-27T07:00:00.000Z");
+  const { readFile } = await import("node:fs/promises");
+  const migration = await readFile(resolve("drizzle/0020_shop_sales.sql"), "utf8");
+  const backfill = migration.split("--> statement-breakpoint").pop() as string;
+  await env.DB.prepare(backfill.trim().replace(/;$/, "")).run();
+  const rows = await env.DB.prepare("SELECT sale_id, created_at, cancelled FROM shop_sales WHERE owner_id = ? ORDER BY sale_id").bind(ownerId).all<{ sale_id: string; created_at: string; cancelled: number }>();
+  assert.deepEqual(rows.results.map((row) => ({ ...row })), [
+    { sale_id: "BA-R1", created_at: "2026-01-02T10:00:00.000Z", cancelled: 1 },
+    { sale_id: "BA-R2", created_at: "2026-09-27T07:00:00.000Z", cancelled: 0 },
+  ]);
 });

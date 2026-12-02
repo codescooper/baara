@@ -41,6 +41,32 @@ export function PilotTools({
   canCancelSales,
 }: Props) {
   const [error, setError] = useState("");
+  // Older sales are no longer on the phone: they are read page by page from the server.
+  const [older, setOlder] = useState<Receipt[]>([]);
+  const [cursor, setCursor] = useState<{ createdAt: string; id: string } | null | undefined>(undefined);
+  const [visible, setVisible] = useState(20);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderError, setOlderError] = useState("");
+  const localIds = new Set(sales.map((sale) => sale.id));
+  const history = [...sales, ...older.filter((sale) => !localIds.has(sale.id))];
+  const moreAvailable = visible < history.length || cursor !== null;
+  const showOlder = async () => {
+    if (visible < history.length) { setVisible((count) => count + 20); return; }
+    const dated = sales.filter((sale) => sale.createdAt).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    const start = cursor ?? (dated[0]?.createdAt ? { createdAt: dated[0].createdAt, id: dated[0].id } : null);
+    setLoadingOlder(true); setOlderError("");
+    try {
+      const query = start ? `?before=${encodeURIComponent(start.createdAt)}&id=${encodeURIComponent(start.id)}` : "";
+      const response = await fetch(`/api/sales${query}`, { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      const page = await response.json() as { sales: Receipt[]; next: { createdAt: string; id: string } | null };
+      setOlder((rows) => [...rows, ...page.sales.filter((sale) => !rows.some((row) => row.id === sale.id))]);
+      setCursor(page.next);
+      setVisible((count) => count + 20);
+    } catch {
+      setOlderError("Historique indisponible sans réseau. Réessayez une fois connecté.");
+    } finally { setLoadingOlder(false); }
+  };
   const activeSales = dailySales.filter((sale) => !sale.cancelled);
   const revenue = activeSales.reduce((sum, s) => sum + s.total, 0);
   const spent = dailyExpenses.reduce((sum, expense) => sum + expense.amount, 0);
@@ -142,7 +168,8 @@ export function PilotTools({
         <small>Archive de récupération uniquement. Ces données ne sont jamais chargées dans la boutique actuelle automatiquement.</small>
         <p>
           Conservez une copie portable de votre boutique, catalogue, ventes,
-          dépenses et crédits.
+          dépenses et crédits. Les ventes de plus d&rsquo;un mois n&rsquo;y figurent
+          pas : elles restent dans l&rsquo;historique en ligne de la boutique.
         </p>
         <button className="solid-button" onClick={download}>
           ↓ Télécharger ma sauvegarde
@@ -166,7 +193,7 @@ export function PilotTools({
             <h2>Dernières ventes</h2>
           </div>
         </div>
-        {sales.slice(0, 20).map((sale) => (
+        {history.slice(0, visible).map((sale) => (
           <article
             key={sale.id}
             className={sale.cancelled ? "is-cancelled" : ""}
@@ -180,14 +207,20 @@ export function PilotTools({
             <strong>{money(sale.total, currency)}</strong>
             {sale.cancelled ? (
               <span>Annulée</span>
-            ) : canCancelSales ? (
+            ) : canCancelSales && localIds.has(sale.id) ? (
               <button onClick={() => onCancel(sale)}>Annuler</button>
             ) : <span>Validée</span>}
           </article>
         ))}
-        {!sales.length && (
+        {!history.length && (
           <div className="journal-empty">Aucune vente enregistrée.</div>
         )}
+        {moreAvailable && (
+          <button type="button" className="outline-button" disabled={loadingOlder} onClick={() => void showOlder()}>
+            {loadingOlder ? "Chargement…" : "Voir des ventes plus anciennes"}
+          </button>
+        )}
+        {olderError && <p className="restore-error">{olderError}</p>}
       </section>
     </div>
   );

@@ -4,6 +4,7 @@ import { getChatGPTUser } from "../../chatgpt-auth";
 import { getShopAccess, isShopAccessDenied, shopAccessDeniedResponse } from "../../lib/shop-access";
 import { appendAccessAudit } from "../../lib/access-audit";
 import type { JournalEvent, ShopPermissions } from "../../types";
+import { archivedSalesById } from "../../lib/sales-archive";
 
 const ALLOWED_EVENTS = new Set([
   "sale", "expense", "expense_update", "expense_delete", "credit", "payment",
@@ -73,11 +74,12 @@ export async function GET(request: Request) {
 
   let sales = new Map<string, StoredSale>();
   if (access.permissions.viewSensitiveFinance) {
-    const snapshotRow = await env.DB.prepare("SELECT payload FROM user_snapshots WHERE owner_id=?").bind(access.ownerId).first<{ payload: string }>();
-    try {
-      const snapshot = snapshotRow ? JSON.parse(snapshotRow.payload) as { sales?: StoredSale[] } : {};
-      sales = new Map((snapshot.sales || []).map((sale) => [sale.id, sale]));
-    } catch { sales = new Map(); }
+    // Costs come from the sales history, which keeps every sale (the shop copy only keeps recent ones).
+    const saleIds = transactions.results.filter((row) => row.event_type === "sale").map((row) => {
+      const raw = parseObject(row.metadata);
+      return typeof raw.saleId === "string" ? raw.saleId : row.label.startsWith("Vente ") ? row.label.slice(6) : "";
+    }).filter(Boolean);
+    sales = await archivedSalesById<StoredSale>(access.ownerId, saleIds);
   }
 
   const events: JournalEvent[] = transactions.results.map((row) => {
