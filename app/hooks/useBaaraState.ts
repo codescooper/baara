@@ -38,6 +38,8 @@ export function useBaaraState() {
   const conflictRef = useRef<PendingConflict | null>(null);
   const [expenseDraftNotice,setExpenseDraftNotice]=useState(false);
   const [syncError, setSyncError] = useState("");
+  // Information the shopkeeper must see after a sync (oversold stock, refused correction).
+  const [syncNotice, setSyncNotice] = useState("");
   const [syncTick, setSyncTick] = useState(0);
   const inFlight = useRef(false);
   const acknowledged = useRef("");
@@ -73,11 +75,12 @@ export function useBaaraState() {
   // Only the same field changed differently on both sides still asks the shopkeeper.
   const adoptCloud = useCallback((scope: string, cloud: AppState | null, version: string | null, local: AppState): boolean => {
     const base = readAcknowledged(scope);
-    const { state: merged, conflicts } = mergeSnapshots(base, local, cloud);
+    const { state: merged, conflicts, oversold } = mergeSnapshots(base, local, cloud);
     if (conflicts.length) {
-      openConflict(scope, { local, cloud, cloudUpdatedAt: version, savedAt: new Date().toISOString() });
+      openConflict(scope, { local, cloud, cloudUpdatedAt: version, savedAt: new Date().toISOString(), conflicts });
       return false;
     }
+    if (oversold.length) setSyncNotice(`Vendu sur plusieurs appareils au-delà du stock — ${oversold.join(" ; ")}. Stock mis à 0 : comptez le rayon et corrigez si besoin.`);
     cloudVersionRef.current = version; saveCloudVersion(scope, version);
     if (cloud) { acknowledgeLocal(scope, cloud); acknowledged.current = JSON.stringify(cloud); }
     applyState(merged);
@@ -207,11 +210,24 @@ export function useBaaraState() {
           setSyncError("");
           setSyncState("synced");
           if(staged.size) discardStagedExpenseEvents(identityKey, outgoing.expenses.filter(row=>staged.has(row.id)));
+          if (outcome.corrected?.length) {
+            // The server kept the sales but not a stock correction beyond the cashier's
+            // limit: take its stock back and say so.
+            setSyncNotice(`Correction de stock non appliquée (limite du profil Caisse : 10 unités) pour ${outcome.corrected.join(", ")}. Les ventes sont bien enregistrées ; demandez au responsable de corriger le stock.`);
+            const scope = identityKey;
+            void fetchSnapshot().then(({ snapshot, updatedAt }) => {
+              if (scopeRef.current === scope && !conflictRef.current) adoptCloud(scope, snapshot, updatedAt, latestState.current);
+            }).catch(() => undefined);
+          }
           void drainOfflineQueue(identityKey);
         })
         .catch((error) => {
           setSyncState("error");
           if (error instanceof SyncHttpError && error.status === 401) { clearLastSession(); setSyncError(error.message); return; }
+          if (error instanceof SyncHttpError && error.status === 412) { window.location.reload(); return; }
+          // Refused by the server (4xx): sending the same copy again would be refused again.
+          // Show why; a new change on this device tries again.
+          if (error instanceof SyncHttpError && error.status >= 400 && error.status < 500) { setSyncError(error.message); return; }
           // Unstable 3G: keep trying with a growing delay; data stays on this device meanwhile.
           const delay = RETRY_MS[Math.min(retryRef.current, RETRY_MS.length - 1)];
           retryRef.current += 1;
@@ -298,7 +314,7 @@ export function useBaaraState() {
     try {
       // Both versions must be retained successfully before adopting either one.
       saveConflictCopy(identityKey, pending);
-      const decision = resolveConflict(choice, pending);
+      const decision = resolveConflict(choice, pending, readAcknowledged(identityKey));
       let version = decision.version;
       let normalized = decision.state;
       if (decision.push) {
@@ -334,6 +350,8 @@ export function useBaaraState() {
     online,
     syncState,
     syncError,
+    syncNotice,
+    dismissSyncNotice: () => setSyncNotice(""),
     expenseDraftNotice,
     conflict,
     syncReady,

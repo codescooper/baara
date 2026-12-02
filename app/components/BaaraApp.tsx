@@ -231,6 +231,8 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
 
 
 
+          {state.syncError && <p role="alert" className="sync-alert">{state.syncError}</p>}
+          {state.syncNotice && <p role="status" className="sync-alert sync-notice">{state.syncNotice} <button type="button" className="outline-button" onClick={state.dismissSyncNotice}>J’ai compris</button></p>}
           {state.role === "owner" && view === "accueil" && isElectronicsWorkshop(state.shop.activity) && (
             <section className="onboarding-card" aria-label="Atelier électronique">
               <h2>Atelier de réparation</h2>

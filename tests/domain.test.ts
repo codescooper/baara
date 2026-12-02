@@ -262,7 +262,7 @@ test("cashier stock corrections require a reason and a server-side limit", async
   assert.match(stock, /Pourquoi cette correction/);
   assert.match(stock, /reason\.trim\(\)\.length < 5/);
   assert.match(app, /state\.role === "cashier" \? 10/);
-  assert.match(sync, /cashier_stock_limit/);
+  assert.match(sync, /limitCashierStock/);
   assert.match(sync, /Math\.abs\(manualDelta\) > 10/);
   assert.match(events, /body\.eventType === "stock" \? access\.permissions\.adjustStock/);
 });

@@ -108,7 +108,10 @@ function mergeStaffSnapshot(incoming: Snapshot, current: Snapshot, permissions: 
   };
 }
 
-function cashierStockAdjustmentError(incoming: Snapshot, current: Snapshot, archived: Set<string>): string | null {
+// The cashier profile may correct stock by at most 10 units. A larger correction is not
+// applied (the stock only follows the sales) but the sales themselves are always kept:
+// refusing the whole copy used to leave every later sale stuck on the phone.
+function limitCashierStock(incoming: Snapshot, current: Snapshot, archived: Set<string>): { snapshot: Snapshot; corrected: string[] } {
   const currentProducts = new Map((current.products || []).map((product) => [product.id, product]));
   const currentSales = new Set([...(current.sales || []).map((sale) => sale.id), ...archived]);
   const sold = new Map<number, number>();
@@ -119,6 +122,7 @@ function cashierStockAdjustmentError(incoming: Snapshot, current: Snapshot, arch
       sold.set(item.productId, (sold.get(item.productId) || 0) + Math.max(0, Math.round(item.qty)));
     }
   }
+  const limited = new Map<number, number>();
   for (const candidate of incoming.products || []) {
     const existing = currentProducts.get(candidate.id);
     if (!existing) continue;
@@ -127,12 +131,19 @@ function cashierStockAdjustmentError(incoming: Snapshot, current: Snapshot, arch
     if (!Number.isFinite(after)) continue;
     const expectedAfterSales = Math.max(0, before - (sold.get(candidate.id) || 0));
     const manualDelta = Math.round(after - expectedAfterSales);
-    if (Math.abs(manualDelta) > 10) return `Le profil Caisse est limité à 10 unités par correction de stock pour ${existing.name}. Demandez au propriétaire ou au responsable.`;
+    if (Math.abs(manualDelta) > 10) limited.set(candidate.id, expectedAfterSales);
   }
-  return null;
+  if (!limited.size) return { snapshot: incoming, corrected: [] };
+  return {
+    snapshot: { ...incoming, products: (incoming.products || []).map((product) => limited.has(product.id) ? { ...product, stock: limited.get(product.id) } : product) },
+    corrected: (incoming.products || []).filter((product) => limited.has(product.id)).map((product) => currentProducts.get(product.id)?.name || product.name),
+  };
 }
 
-function catalogStatements(ownerId: string, body: Snapshot) {
+// Public receipts are written once, for new sales only, and can then only be cancelled.
+// Rewriting them from a synced copy let a seller turn a cancelled receipt back into a
+// "verified payment" by reusing its QR token in a new sale.
+function catalogStatements(ownerId: string, body: Snapshot, receiptSales: NonNullable<Snapshot["sales"]>, cancelledIds: string[]) {
   const statements = [env.DB.prepare("UPDATE product_qr_catalog SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE owner_id = ?").bind(ownerId)];
   if (!body.shop) return statements;
   for (const product of (body.products || []).slice(0, 500)) {
@@ -141,9 +152,12 @@ function catalogStatements(ownerId: string, body: Snapshot) {
     statements.push(env.DB.prepare("DELETE FROM product_qr_catalog WHERE owner_id = ? AND product_id = ? AND qr_id <> ?").bind(ownerId, product.id, product.qrId));
     statements.push(env.DB.prepare("INSERT INTO product_qr_catalog(qr_id, owner_id, product_id, product_name, shop_name, price, currency, unit, active, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP) ON CONFLICT(qr_id) DO UPDATE SET product_name=excluded.product_name, shop_name=excluded.shop_name, price=excluded.price, currency=excluded.currency, unit=excluded.unit, active=1, updated_at=CURRENT_TIMESTAMP WHERE product_qr_catalog.owner_id=excluded.owner_id").bind(product.qrId, ownerId, product.id, product.name.slice(0,160), body.shop.name.slice(0,160), Math.max(0,Math.round(product.price)), body.shop.currency.slice(0,12), product.unit.slice(0,40)));
   }
-  for (const receipt of (body.sales || []).slice(0, 1000)) {
+  for (const receipt of receiptSales.slice(0, 1000)) {
     if (typeof receipt.id !== "string" || !/^[0-9a-f-]{36}$/i.test(receipt.qrToken || "") || typeof receipt.total !== "number" || typeof receipt.method !== "string" || typeof receipt.createdAt !== "string" || !Array.isArray(receipt.items)) continue;
-    statements.push(env.DB.prepare("INSERT INTO receipt_qr_catalog(qr_token, owner_id, receipt_id, shop_name, currency, total, payment_method, items_json, cancelled, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(qr_token) DO UPDATE SET shop_name=excluded.shop_name, currency=excluded.currency, total=excluded.total, payment_method=excluded.payment_method, items_json=excluded.items_json, cancelled=excluded.cancelled, updated_at=CURRENT_TIMESTAMP WHERE receipt_qr_catalog.owner_id=excluded.owner_id").bind(receipt.qrToken,ownerId,receipt.id.slice(0,80),body.shop.name.slice(0,160),body.shop.currency.slice(0,12),Math.max(0,Math.round(receipt.total)),receipt.method.slice(0,40),JSON.stringify(receipt.items.slice(0,100).map(({name,qty,price})=>({name:name.slice(0,160),qty,price}))),receipt.cancelled?1:0,receipt.createdAt));
+    statements.push(env.DB.prepare("INSERT INTO receipt_qr_catalog(qr_token, owner_id, receipt_id, shop_name, currency, total, payment_method, items_json, cancelled, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING").bind(receipt.qrToken,ownerId,receipt.id.slice(0,80),body.shop.name.slice(0,160),body.shop.currency.slice(0,12),Math.max(0,Math.round(receipt.total)),receipt.method.slice(0,40),JSON.stringify(receipt.items.slice(0,100).map(({name,qty,price})=>({name:name.slice(0,160),qty,price}))),receipt.cancelled?1:0,receipt.createdAt));
+  }
+  for (const id of cancelledIds.slice(0, 1000)) {
+    statements.push(env.DB.prepare("UPDATE receipt_qr_catalog SET cancelled = 1, updated_at = CURRENT_TIMESTAMP WHERE owner_id = ? AND receipt_id = ? AND cancelled = 0").bind(ownerId, id.slice(0, 80)));
   }
   return statements;
 }
@@ -243,10 +257,8 @@ export async function PUT(request: Request) {
   if (incoming.sales !== undefined && !Array.isArray(incoming.sales)) return Response.json({ error: "Données invalides" }, { status: 400 });
   const currentSales = new Map((current.sales || []).map((sale) => [sale.id, sale]));
   const archived = await archivedSaleIds(access.ownerId, (incoming.sales || []).map((sale) => sale?.id).filter((id): id is string => typeof id === "string" && !currentSales.has(id)).slice(0, 5000));
-  if (access.role === "cashier") {
-    const stockError = cashierStockAdjustmentError(incoming, current, archived);
-    if (stockError) return Response.json({ error: stockError, code: "cashier_stock_limit" }, { status: 422 });
-  }
+  let corrected: string[] = [];
+  if (access.role === "cashier") ({ snapshot: incoming, corrected } = limitCashierStock(incoming, current, archived));
   const next = withSafeImages(access.role === "owner" ? incoming : mergeStaffSnapshot(incoming, current, access.permissions, archived));
   const expenses = next.expenses===undefined ? undefined :
     Array.isArray(next.expenses) ? splitLegacyExpenses(next.expenses,Array.isArray(current.expenses)?current.expenses:[]) : null;
@@ -270,7 +282,11 @@ export async function PUT(request: Request) {
   const historyCancels = access.role !== "owner" && access.permissions.cancelSales
     ? (incoming.sales || []).filter((sale) => archived.has(sale.id) && sale.cancelled === true).map((sale) => sale.id)
     : [];
-  const catalog = catalogStatements(access.ownerId, next);
+  // A cancellation is final: a copy sent back with the sale still active does not revive it.
+  if (next.sales) next.sales = next.sales.map((sale) => currentSales.get(sale.id)?.cancelled === true && sale.cancelled !== true ? { ...sale, cancelled: true } : sale);
+  const newReceipts = (next.sales || []).filter((sale) => !currentSales.has(sale.id) && !archived.has(sale.id));
+  const receiptCancels = [...(next.sales || []).filter((sale) => sale.cancelled === true && currentSales.get(sale.id)?.cancelled !== true).map((sale) => sale.id), ...historyCancels];
+  const catalog = catalogStatements(access.ownerId, next, newReceipts, receiptCancels);
   if (next.sales) next.sales = recentSales(next.sales);
   const payload = JSON.stringify(next);
   if (payload.length > MAX_PAYLOAD) return Response.json({ error: "Données trop volumineuses" }, { status: 413 });
@@ -285,6 +301,6 @@ export async function PUT(request: Request) {
       }
     }
   }
-  return Response.json({ ok: true, updatedAt: savedAt, stagedExpenseIds:expenses?.staged.map(row=>row.id) || [] });
+  return Response.json({ ok: true, updatedAt: savedAt, stagedExpenseIds:expenses?.staged.map(row=>row.id) || [], ...(corrected.length ? { corrected } : {}) });
   });
 }

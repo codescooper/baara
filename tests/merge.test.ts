@@ -83,3 +83,25 @@ test("deux ventes d'une unité du même produit donnent la même ligne des deux 
   assert.equal(merged.products.find((p) => p.id === 1)!.stock, 8);
   assert.equal(merged.products.find((p) => p.id === 2)!.stock, 5);
 });
+
+test("survente sur deux appareils : stock à 0, jamais négatif, et signalée", () => {
+  const base = state({ products: [{ ...riz, stock: 20 }, savon] });
+  const local = state({ products: [{ ...riz, stock: 4 }, savon], sales: [sale("A", 1, 16)] } as unknown as Partial<AppState>);
+  const cloud = state({ products: [{ ...riz, stock: 4 }, savon], sales: [sale("B", 1, 16)] } as unknown as Partial<AppState>);
+  const { state: merged, oversold } = mergeSnapshots(base, local, cloud);
+  assert.equal(merged.products.find((p) => p.id === 1)!.stock, 0);
+  assert.equal(merged.sales.length, 2, "les deux ventes sont gardées");
+  assert.equal(oversold.length, 1);
+  assert.match(oversold[0], /Riz : 12 vendus en trop/);
+});
+
+test("conflit : le choix ne décide que du champ en conflit, les ventes des deux côtés restent", () => {
+  const base = state();
+  const local = state({ products: [{ ...riz, price: 600 }, savon], sales: [sale("A", 2, 1)] } as unknown as Partial<AppState>);
+  const cloud = state({ products: [{ ...riz, price: 450 }, savon], sales: [sale("B", 2, 1)] } as unknown as Partial<AppState>);
+  const mine = mergeSnapshots(base, local, cloud, "local").state;
+  const theirs = mergeSnapshots(base, local, cloud, "cloud").state;
+  assert.equal(mine.products[0].price, 600);
+  assert.equal(theirs.products[0].price, 450);
+  for (const merged of [mine, theirs]) assert.deepEqual(merged.sales.map((s) => s.id).sort(), ["A", "B"]);
+});
