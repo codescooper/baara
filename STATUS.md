@@ -1,8 +1,17 @@
 # BARAFOR
 
-**Dernière MAJ : 2026-11-13 — capitalisation complétée et alerte sécurité Next.js reconfirmée**
+**Dernière MAJ : 2026-12-02 — reprise sous Claude Code, CI réparée, sauvegardes locales et prod à jour**
 
-## Actualisation vérifiée le 13 novembre 2026
+## Actualisation vérifiée le 2 décembre 2026
+
+- Prod KVM4 sur `898759b` (conteneur `healthy`), `https://barafort.awema.cloud/api/health` et `/connexion` répondent `200`.
+- Next.js 16.4.5 depuis le 27/11 : `npm audit --omit=dev` ne signale plus de vulnérabilité ; la CI exécute désormais cet audit (PR #9).
+- CI `Qualité` de `main` réparée (PR #9 : course entre création de boutique et recherche admin dans le parcours Playwright).
+- KVM1 injoignable depuis le 28/11 : les sauvegardes BARAFOR restent chiffrées et vérifiées **en local sur KVM4 uniquement** (`BARAFOR_BACKUP_OFFSITE` vide) ; le script de sauvegarde est versionné dans `deploy/kvm4/backup.py` (PR #10).
+- Le timer `awema-barafort-deploy.timer` est **désactivé** : déploiement manuel par `sudo systemctl start awema-barafort-deploy.service`. `update.sh` ne reconstruit plus l'image en boucle après un échec de sauvegarde (PR #10).
+- `baara.awema.cloud` ne résout toujours pas.
+
+## Actualisation du 13 novembre 2026 (historique)
 
 - `origin/main`, le dépôt KVM4 et le conteneur actif pointent sur `4f5388dfd859d995c72c9e031831c9ed41ced8fa` ; le conteneur est `healthy` et le timer automatique est `active`.
 - `https://barafort.awema.cloud/api/health` et `/connexion` répondent `200`.
@@ -68,13 +77,14 @@ Finalisation du MVP, bêta terrain fermée et bascule contrôlée vers `baara.aw
 - [ ] Mener une bêta fermée avec 3 à 5 boutiques pendant sept jours.
 
 ## ⏭️ Prochaine action
-Créer un worktree propre depuis `origin/main`, mettre Next.js à niveau vers une version corrigée, puis exécuter `npm audit --omit=dev`, `npm run check` et `npm run test:e2e` avant fusion dans `main` et vérification du déploiement KVM4.
+Audit fonctionnel de la plateforme (caisse, stock, dépenses, crédits, reçus, QR, hors ligne) et correction des défauts bloquants avant la bêta fermée ; en parallèle, DNS de `baara.awema.cloud`, relance GeniusPay et rétablissement d'une copie hors site des sauvegardes.
 
 ## ⚠️ Risques
 - Les tests des routes d’authentification restent principalement manuels.
 - GeniusPay reste volontairement désactivé tant que les clés sandbox ne sont pas configurées côté serveur.
 - La récupération de mot de passe et la vérification d’e-mail nécessitent encore un fournisseur d’e-mail transactionnel.
-- La CI actuelle est verte, mais elle n'exécute pas `npm audit --omit=dev` ; une dépendance critique peut donc passer malgré les tests.
+- Pas de copie hors site des sauvegardes tant que KVM1 est indisponible : une perte du KVM4 entraînerait la perte des données.
+- `update.sh` déploie `origin/main` sans vérifier l'état de la CI ; le timer étant désactivé, chaque déploiement est déclenché à la main.
 - Le runtime KVM4 utilise désormais Next.js standalone et SQLite ; les références Sites/D1 restent historiques et exigent une procédure d'import séparée.
 - Deux appareils ouverts sur la même boutique peuvent encore écraser leur instantané respectif lors de la synchronisation.
 - La chaîne de développement Vinext/Cloudflare conserve des alertes npm ; le serveur de développement ne doit jamais être exposé publiquement.
