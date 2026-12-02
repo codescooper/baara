@@ -160,7 +160,7 @@ test("A1 — un membre suspendu peut ouvrir explicitement sa propre boutique (PO
   assert.match(String(untouched?.payload), /Boutique d'origine/);
 });
 
-test("stock caisse — une correction importante est refusée côté serveur mais les ventes restent autorisées", async () => {
+test("stock caisse — une correction importante n'est pas appliquée, sans bloquer la synchronisation ni les ventes", async () => {
   const ownerId = await createUser("Proprietaire stock", "owner-stock-limit@fixture.test");
   const cashierId = await createUser("Caissiere stock", "cashier-stock-limit@fixture.test");
   await addMember(ownerId, cashierId, "cashier", "active");
@@ -169,16 +169,23 @@ test("stock caisse — une correction importante est refusée côté serveur mai
   await seedSnapshot(ownerId, "owner-stock-limit@fixture.test", initial, version);
   actAs(await sessionFor(cashierId));
 
-  const excessive = { ...initial, products: [{ ...initial.products[0], stock: 45 }] };
-  const refused = await syncRoute.PUT(jsonRequest("http://localhost/api/sync", "PUT", excessive, { "x-barafor-shop": ownerId, "x-barafor-version": version }));
-  assert.equal(refused.status, 422);
-  assert.equal((await refused.json() as { code?: string }).code, "cashier_stock_limit");
-  assert.equal((JSON.parse(String((await snapshotOf(ownerId))?.payload)) as typeof initial).products[0].stock, 20);
+  // A sale and a too-large correction in the same copy (e.g. two offline corrections
+  // of +8 and +5): the sale is kept, the stock only follows the sale, the phone is told.
+  const sale = { id: "BA-STOCK-LIMIT", qrToken: crypto.randomUUID(), total: 2000, method: "Espèces", createdAt: new Date().toISOString(), items: [{ productId: 1, name: "Riz", qty: 2, price: 1000 }] };
+  const excessive = { ...initial, products: [{ ...initial.products[0], stock: 31 }], sales: [sale] };
+  const limited = await syncRoute.PUT(jsonRequest("http://localhost/api/sync", "PUT", excessive, { "x-barafor-shop": ownerId, "x-barafor-version": version }));
+  assert.equal(limited.status, 200);
+  const body = await limited.json() as { corrected?: string[]; updatedAt: string };
+  assert.deepEqual(body.corrected, ["Riz"]);
+  const stored = JSON.parse(String((await snapshotOf(ownerId))?.payload)) as { products: Array<{ stock: number }>; sales: Array<{ id: string }> };
+  assert.equal(stored.products[0].stock, 18, "seule la vente de 2 est déduite");
+  assert.deepEqual(stored.sales.map((row) => row.id), ["BA-STOCK-LIMIT"]);
 
-  const sale = { id: "BA-STOCK-LIMIT", qrToken: crypto.randomUUID(), total: 15000, method: "Espèces", createdAt: new Date().toISOString(), items: [{ productId: 1, name: "Riz", qty: 15, price: 1000 }] };
-  const afterSale = { ...initial, products: [{ ...initial.products[0], stock: 5 }], sales: [sale] };
-  const accepted = await syncRoute.PUT(jsonRequest("http://localhost/api/sync", "PUT", afterSale, { "x-barafor-shop": ownerId, "x-barafor-version": version }));
+  const sale2 = { ...sale, id: "BA-STOCK-LIMIT-2", qrToken: crypto.randomUUID(), items: [{ productId: 1, name: "Riz", qty: 15, price: 1000 }], total: 15000 };
+  const afterSale = { ...initial, products: [{ ...initial.products[0], stock: 3 }], sales: [sale2, sale] };
+  const accepted = await syncRoute.PUT(jsonRequest("http://localhost/api/sync", "PUT", afterSale, { "x-barafor-shop": ownerId, "x-barafor-version": body.updatedAt }));
   assert.equal(accepted.status, 200, "la baisse automatique correspondant à la vente ne doit pas être traitée comme une correction manuelle");
+  assert.equal((await accepted.json() as { corrected?: string[] }).corrected, undefined);
 });
 
 test("A3 — deux clients simules: 409 explicite avec version serveur, puis ecriture acceptee, sans ecrasement silencieux", async () => {
@@ -453,8 +460,9 @@ test('A3/A4 — client conflict choices and restore checkpoints preserve both ve
     saveConflictCopy('account-a', pending);
     assert.deepEqual(readConflictCopy('account-a'), pending);
     assert.equal(readConflictCopy('account-b'), null);
+    // Both choices keep what each side added; the choice only settles differing fields.
     assert.deepEqual(resolveConflict('local', pending), { state: local, version: 'v2', push: true });
-    assert.deepEqual(resolveConflict('cloud', pending), { state: empty, version: 'v2', push: false });
+    assert.deepEqual(resolveConflict('cloud', pending), { state: local, version: 'v2', push: true });
     completeConflictCopy('account-a'); assert.equal(readConflictCopy('account-a'), null);
     assert.match(entries.get('baara-conflict-copy:account-a')!, /Fixture/);
     saveRestoreCheckpoint('account-a', local, storage);
@@ -654,4 +662,38 @@ test("historique des ventes — la migration reprend les ventes déjà présente
     { sale_id: "BA-R1", created_at: "2026-01-02T10:00:00.000Z", cancelled: 1 },
     { sale_id: "BA-R2", created_at: "2026-09-27T07:00:00.000Z", cancelled: 0 },
   ]);
+});
+
+test("reçus — une vente synchronisée ne peut ni réécrire ni réactiver un reçu public existant", async () => {
+  const ownerId = await createUser("Proprietaire recu", "owner-receipt@fixture.test");
+  const sellerId = await createUser("Vendeur recu", "seller-receipt@fixture.test");
+  await addMember(ownerId, sellerId, "seller", "active");
+  const base = { ...shopPayload("Boutique recu"), products: [{ ...shopPayload("x").products[0], stock: 50 }] };
+  await seedSnapshot(ownerId, "owner-receipt@fixture.test", base, "2026-09-27T08:00:00.000Z");
+  actAs(await sessionFor(ownerId));
+  const token = crypto.randomUUID();
+  const original = { id: "BA-ORIGINAL", qrToken: token, total: 1000, method: "Espèces", date: "", createdAt: new Date().toISOString(), items: [{ productId: 1, name: "Riz", qty: 1, price: 1000 }] };
+  const first = await syncRoute.PUT(jsonRequest("http://localhost/api/sync", "PUT", { ...base, sales: [original] }, { "x-barafor-shop": ownerId, "x-barafor-version": "2026-09-27T08:00:00.000Z" }));
+  assert.equal(first.status, 200);
+  const v2 = (await first.json() as { updatedAt: string }).updatedAt;
+  const cancel = await syncRoute.PUT(jsonRequest("http://localhost/api/sync", "PUT", { ...base, sales: [{ ...original, cancelled: true }] }, { "x-barafor-shop": ownerId, "x-barafor-version": v2 }));
+  assert.equal(cancel.status, 200);
+  const v3 = (await cancel.json() as { updatedAt: string }).updatedAt;
+
+  // The seller reuses the printed QR token in a "new" sale with another total.
+  actAs(await sessionFor(sellerId));
+  const forged = { ...original, id: "BA-FORGED", total: 99000, items: [{ productId: 1, name: "Riz", qty: 1, price: 99000 }] };
+  const attempt = await syncRoute.PUT(jsonRequest("http://localhost/api/sync", "PUT", { ...base, sales: [forged, { ...original, cancelled: true }] }, { "x-barafor-shop": ownerId, "x-barafor-version": v3 }));
+  assert.equal(attempt.status, 200);
+  const receipt = await env.DB.prepare("SELECT receipt_id, total, cancelled FROM receipt_qr_catalog WHERE qr_token = ?").bind(token).first<{ receipt_id: string; total: number; cancelled: number }>();
+  assert.deepEqual({ ...receipt }, { receipt_id: "BA-ORIGINAL", total: 1000, cancelled: 1 });
+
+  // The owner sends back an old copy where the sale is still active: it stays cancelled.
+  actAs(await sessionFor(ownerId));
+  const v4 = String((await snapshotOf(ownerId))?.updated_at);
+  const revive = await syncRoute.PUT(jsonRequest("http://localhost/api/sync", "PUT", { ...base, sales: [original] }, { "x-barafor-shop": ownerId, "x-barafor-version": v4 }));
+  assert.equal(revive.status, 200);
+  const stored = JSON.parse(String((await snapshotOf(ownerId))?.payload)) as { sales: Array<{ id: string; cancelled?: boolean }> };
+  assert.equal(stored.sales.find((row) => row.id === "BA-ORIGINAL")?.cancelled, true);
+  assert.equal((await env.DB.prepare("SELECT cancelled FROM receipt_qr_catalog WHERE qr_token = ?").bind(token).first<{ cancelled: number }>())?.cancelled, 1);
 });

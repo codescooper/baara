@@ -1,6 +1,7 @@
 import type { Shop, Product, Expense, Receipt, Credit, ShopPermissions, ShopRole } from "../types";
 import { readApiJson } from "./http";
 import { permissionsForRole } from "./permissions";
+import { mergeSnapshots } from "./merge";
 
 export type AppState = {
   shop: Shop | null;
@@ -122,7 +123,7 @@ export const fetchSnapshot = async (): Promise<{
 };
 
 export type PushOutcome =
-  | { status: "synced"; updatedAt: string; stagedExpenseIds?: number[] }
+  | { status: "synced"; updatedAt: string; stagedExpenseIds?: number[]; corrected?: string[] }
   | { status: "conflict"; updatedAt: string | null; cloud: AppState | null };
 
 // A 409 is data, not a dead end: the server revision and state travel back with the
@@ -144,8 +145,14 @@ export const pushSnapshot = async (state: AppState, expectedVersion: string | nu
     };
   }
   if (response.status === 401) throw new SyncHttpError("Votre session a expiré. Reconnectez-vous : vos données restent sur cet appareil.", 401);
-  const data = await readApiJson<{ ok?: boolean; updatedAt?: string; stagedExpenseIds?:number[] }>(response, "La sauvegarde en ligne a échoué. Vos données restent sur cet appareil.");
-  return { status: "synced", updatedAt: data.updatedAt || expectedVersion || "", stagedExpenseIds:data.stagedExpenseIds };
+  // Any other refusal is final: sending the same copy again would be refused again.
+  if (response.status >= 400 && response.status < 500) {
+    let message = "La sauvegarde en ligne a été refusée. Vos données restent sur cet appareil.";
+    try { const body = await response.json() as { error?: unknown }; if (typeof body.error === "string" && body.error) message = `${body.error} Vos données restent sur cet appareil.`; } catch { /* keep default */ }
+    throw new SyncHttpError(message, response.status);
+  }
+  const data = await readApiJson<{ ok?: boolean; updatedAt?: string; stagedExpenseIds?:number[]; corrected?: string[] }>(response, "La sauvegarde en ligne a échoué. Vos données restent sur cet appareil.");
+  return { status: "synced", updatedAt: data.updatedAt || expectedVersion || "", stagedExpenseIds:data.stagedExpenseIds, corrected: Array.isArray(data.corrected) ? data.corrected : undefined };
 };
 
 export type PendingConflict = {
@@ -153,6 +160,8 @@ export type PendingConflict = {
   cloud: AppState | null;
   cloudUpdatedAt: string | null;
   savedAt: string;
+  // Fields changed differently on both devices, shown to the shopkeeper.
+  conflicts?: string[];
 };
 
 const conflictCopyKey = (key: string) => `baara-conflict-copy:${key}`;
@@ -180,16 +189,16 @@ export const readConflictCopy = (key: string): PendingConflict | null => {
 
 export type ConflictDecision = { state: AppState; version: string | null; push: boolean };
 
-// Pure decision table for the two explicit choices. Sending local data back always
-// requires adopting the version the server just reported, and choosing the cloud copy
-// always means not pushing the local one: neither path can overwrite silently.
+// The choice only decides the fields changed differently on both devices. Sales,
+// expenses, credits and stock movements of both devices are always kept (merged from
+// the last copy they agreed on), so neither button can erase the other device's work.
+// The result is sent with the version the server just reported.
 export const resolveConflict = (
   choice: "local" | "cloud",
   conflict: Pick<PendingConflict, "local" | "cloud" | "cloudUpdatedAt">,
+  base: AppState | null = null,
 ): ConflictDecision =>
-  choice === "cloud"
-    ? { state: conflict.cloud || { shop: null, products: [], expenses: [], sales: [], credits: [] }, version: conflict.cloudUpdatedAt, push: false }
-    : { state: conflict.local, version: conflict.cloudUpdatedAt, push: true };
+  ({ state: mergeSnapshots(base, conflict.local, conflict.cloud, choice).state, version: conflict.cloudUpdatedAt, push: true });
 
 export const publishReceipt = async (receipt: Receipt, shop: Shop, scope: string): Promise<void> => {
   const response = await fetch("/api/receipts", {
