@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { addProduct, login, openView, registerAndCreateShop, sellProduct } from "./helpers/barafor";
 
-type Snapshot = { snapshot: { sales: Array<{ id: string }>; products: Array<{ name: string; stock: number }> } };
+type Snapshot = { snapshot: null | { sales: Array<{ id: string }>; products: Array<{ name: string; stock: number }> } };
 
 test("deux téléphones de la même boutique vendent sans conflit : les deux ventes et le stock sont gardés", async ({ page, browser, baseURL }) => {
   test.setTimeout(120_000);
@@ -16,7 +16,7 @@ test("deux téléphones de la même boutique vendent sans conflit : les deux ven
   // Phone A sells first and saves; phone B still holds the older copy of the shop.
   const first = await sellProduct(page, "Riz test");
   await first.getByRole("button", { name: "Terminer" }).click();
-  await expect.poll(async () => ((await (await page.request.get("/api/sync")).json()) as Snapshot).snapshot.sales.length, { timeout: 20_000 }).toBe(1);
+  await expect.poll(async () => ((await (await page.request.get("/api/sync")).json()) as Snapshot).snapshot?.sales.length, { timeout: 20_000 }).toBe(1);
 
   const other = await sellProduct(second, "Riz test");
   await other.getByRole("button", { name: "Terminer" }).click();
@@ -24,7 +24,7 @@ test("deux téléphones de la même boutique vendent sans conflit : les deux ven
   // No "choose a version" screen: both sales are merged on the server.
   await expect.poll(async () => {
     const data = (await (await second.request.get("/api/sync")).json()) as Snapshot;
-    return [data.snapshot.sales.length, data.snapshot.products.find((p) => p.name === "Riz test")?.stock];
+    return [data.snapshot?.sales.length, data.snapshot?.products.find((p) => p.name === "Riz test")?.stock];
   }, { timeout: 30_000 }).toEqual([2, 3]);
   await expect(second.getByRole("alertdialog")).toHaveCount(0);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
@@ -42,7 +42,7 @@ test("sans réseau au démarrage, la boutique s'ouvre depuis le téléphone et l
   const shopName = "Boutique hors ligne";
   await registerAndCreateShop(page, "demarrage-hors-ligne@barafor.test", shopName);
   await addProduct(page, "Mil test");
-  await expect.poll(async () => ((await (await page.request.get("/api/sync")).json()) as Snapshot).snapshot.products.length, { timeout: 20_000 }).toBe(1);
+  await expect.poll(async () => ((await (await page.request.get("/api/sync")).json()) as Snapshot).snapshot?.products.length, { timeout: 20_000 }).toBe(1);
 
   // The server cannot be reached: the shop must open from this phone's copy.
   await page.route("**/api/sync", (route) => route.abort("internetdisconnected"));
@@ -54,5 +54,5 @@ test("sans réseau au démarrage, la boutique s'ouvre depuis le téléphone et l
 
   // Network back: the sale made offline reaches the server without a reload.
   await page.unroute("**/api/sync");
-  await expect.poll(async () => ((await (await page.request.get("/api/sync")).json()) as Snapshot).snapshot.sales.length, { timeout: 60_000 }).toBe(1);
+  await expect.poll(async () => ((await (await page.request.get("/api/sync")).json()) as Snapshot).snapshot?.sales.length, { timeout: 60_000 }).toBe(1);
 });
