@@ -36,6 +36,39 @@ const acknowledgementKey = (key: string) => `baara-sync-ack:${key}`;
 export function acknowledgeLocal(key: string, state: AppState) {
   try { localStorage.setItem(acknowledgementKey(key), JSON.stringify(state)); } catch { /* fail safe: next load presents a conflict */ }
 }
+export function readAcknowledged(key: string): AppState | null {
+  try { const raw = localStorage.getItem(acknowledgementKey(key)); return raw ? JSON.parse(raw) as AppState : null; } catch { return null; }
+}
+
+// Last server revision and signed-in scope, kept so the shop still opens without network.
+const versionKey = (key: string) => `baara-sync-version:${key}`;
+export function saveCloudVersion(key: string, version: string | null) {
+  try { if (version) localStorage.setItem(versionKey(key), version); } catch { /* best effort */ }
+}
+export function readCloudVersion(key: string): string | null {
+  try { return localStorage.getItem(versionKey(key)); } catch { return null; }
+}
+export type SessionUser = Awaited<ReturnType<typeof fetchSnapshot>>["user"];
+const LAST_SESSION = "baara-last-session";
+export function saveLastSession(user: SessionUser) {
+  try { localStorage.setItem(LAST_SESSION, JSON.stringify(user)); } catch { /* best effort */ }
+}
+export function readLastSession(): SessionUser | null {
+  try {
+    const user = JSON.parse(localStorage.getItem(LAST_SESSION) || "null") as SessionUser | null;
+    return user?.email && user.shopId ? user : null;
+  } catch { return null; }
+}
+export function clearLastSession() {
+  try { localStorage.removeItem(LAST_SESSION); } catch { /* best effort */ }
+}
+
+// Error carrying the HTTP status, so "no network" can be told apart from "signed out".
+export class SyncHttpError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) { super(message); this.status = status; }
+}
+
 export function hasUnsyncedLocal(key: string, cached: AppState, cloud: AppState | null) {
   const local = JSON.stringify(cached);
   return local !== JSON.stringify(cloud) && localStorage.getItem(acknowledgementKey(key)) !== local;
@@ -65,6 +98,11 @@ export const fetchSnapshot = async (): Promise<{
   updatedAt: string | null;
 }> => {
   const response = await fetch("/api/sync");
+  if (!response.ok) {
+    let message = "Impossible de récupérer vos données. Vérifiez votre connexion.";
+    try { const body = await response.json() as { error?: unknown }; if (typeof body.error === "string") message = body.error; } catch { /* keep default */ }
+    throw new SyncHttpError(message, response.status);
+  }
   const cloud = await readApiJson<{ user?: { shopId?: string; email?: string; name?: string; provider?: string; isAdmin?: boolean; role?: ShopRole; permissions?: ShopPermissions }; snapshot?: AppState | null }>(response, "Impossible de récupérer vos données. Vérifiez votre connexion.");
   if (!cloud.user?.shopId || !cloud.user?.email) throw new Error("Périmètre boutique absent. Rechargez la page.");
   const ownerPermissions = permissionsForRole("owner");
@@ -105,6 +143,7 @@ export const pushSnapshot = async (state: AppState, expectedVersion: string | nu
       cloud: (payload.snapshot as AppState | null) ?? null,
     };
   }
+  if (response.status === 401) throw new SyncHttpError("Votre session a expiré. Reconnectez-vous : vos données restent sur cet appareil.", 401);
   const data = await readApiJson<{ ok?: boolean; updatedAt?: string; stagedExpenseIds?:number[] }>(response, "La sauvegarde en ligne a échoué. Vos données restent sur cet appareil.");
   return { status: "synced", updatedAt: data.updatedAt || expectedVersion || "", stagedExpenseIds:data.stagedExpenseIds };
 };

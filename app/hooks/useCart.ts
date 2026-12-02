@@ -9,17 +9,20 @@ export function useCart(products: Product[], ownerKey: string) {
   const [cart, setCart] = useState<Cart>({});
   const [salePrices, setSalePrices] = useState<Record<number, number>>({});
 
+  // The stock may have changed since an item was put in the cart (stock correction,
+  // another device): never sell more than what is left.
   const cartItems = products
-    .filter((p) => cart[p.id])
-    .map((p) => ({
+    .map((p) => ({ product: p, qty: clampCartQuantity(cart[p.id] || 0, p.stock) }))
+    .filter(({ qty }) => qty > 0)
+    .map(({ product: p, qty }) => ({
       ...p,
-      qty: cart[p.id],
+      qty,
       price: salePrices[p.id] ?? p.price,
       cost: p.cost,
     }));
 
   const total = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
-  const totalItems = Object.values(cart).reduce((a, b) => a + b, 0);
+  const totalItems = cartItems.reduce((sum, item) => sum + item.qty, 0);
 
   const addToCart = useCallback(
     (id: number) => {
@@ -27,7 +30,7 @@ export function useCart(products: Product[], ownerKey: string) {
       if (!product) return;
       setCart((current) => ({
         ...current,
-        [id]: Math.min((current[id] || 0) + 1, product.stock),
+        [id]: clampCartQuantity((current[id] || 0) + 1, product.stock),
       }));
       return product.name;
     },
@@ -102,11 +105,9 @@ export function useCart(products: Product[], ownerKey: string) {
   /** Get a map of product id -> qty to decrement from stock */
   const getStockDecrement = useCallback(() => {
     const decrement: Record<number, number> = {};
-    for (const [id, qty] of Object.entries(cart)) {
-      if (qty > 0) decrement[Number(id)] = qty;
-    }
+    for (const item of cartItems) decrement[item.id] = item.qty;
     return decrement;
-  }, [cart]);
+  }, [cartItems]);
 
   return {
     cart,

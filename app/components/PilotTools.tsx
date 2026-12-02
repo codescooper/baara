@@ -44,6 +44,9 @@ export function PilotTools({
   const activeSales = dailySales.filter((sale) => !sale.cancelled);
   const revenue = activeSales.reduce((sum, s) => sum + s.total, 0);
   const spent = dailyExpenses.reduce((sum, expense) => sum + expense.amount, 0);
+  const cash = activeSales.filter((sale) => sale.method === "Espèces").reduce((sum, s) => sum + s.total, 0);
+  const mobile = activeSales.filter((sale) => sale.method === "Mobile money").reduce((sum, s) => sum + s.total, 0);
+  const onCredit = revenue - cash - mobile;
 
   const download = () => {
     const payload = {
@@ -102,6 +105,25 @@ export function PilotTools({
             <strong>{money(revenue - spent, currency)}</strong>
           </span>
         </div>
+        <div className="closing-stats">
+          <span>
+            <small>Ventes en espèces</small>
+            <strong>{money(cash, currency)}</strong>
+          </span>
+          <span>
+            <small>Ventes Mobile money</small>
+            <strong>{money(mobile, currency)}</strong>
+          </span>
+          {onCredit > 0 && <span>
+            <small>Ventes à crédit</small>
+            <strong>{money(onCredit, currency)}</strong>
+          </span>}
+          <span>
+            <small>Espèces attendues en caisse</small>
+            <strong>{money(cash - spent, currency)}</strong>
+          </span>
+        </div>
+        <small>Les dépenses sont supposées payées en espèces ; les remboursements de crédit ne sont pas inclus.</small>
         <button className="confirm" onClick={onCloseDay}>
           Clôturer et créer la preuve
         </button>

@@ -3,6 +3,7 @@
 import type { ShopRole, SyncState } from "../types";
 import { formatFullDate } from "../lib/utils";
 import { roleLabels } from "../lib/permissions";
+import { clearLastSession } from "../lib/sync";
 
 type Props = {
   title: string;
@@ -50,7 +51,7 @@ export function Topbar({ title, identity, syncState, online, lowStockCount, auth
           ● {online ? "En ligne" : "Hors connexion"}
         </span>
         {authProvider === "local" ? (
-          <form action="/api/auth/logout" method="post" className="topbar-logout-form">
+          <form action="/api/auth/logout" method="post" className="topbar-logout-form" onSubmit={clearLastSession}>
             <button className="logout-button" type="submit" aria-label="Se déconnecter de la boutique">
               <span aria-hidden="true">↪</span><b>Déconnexion</b>
             </button>
@@ -59,6 +60,7 @@ export function Topbar({ title, identity, syncState, online, lowStockCount, auth
           <a
             className="logout-button"
             href="/signout-with-chatgpt?return_to=%2F"
+            onClick={clearLastSession}
             target="_top"
             aria-label="Se déconnecter de la boutique"
           >

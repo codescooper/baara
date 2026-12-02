@@ -44,9 +44,26 @@ function snapshotForPermissions(snapshot: Snapshot, permissions: ShopPermissions
   };
 }
 
+// Product photos must be images uploaded to this application: an outside address would
+// reveal every viewer's IP address, a crafted path could hit another API route.
+const PRODUCT_IMAGE = /^\/api\/product-images\/[0-9a-f-]{36}$/i;
+const safeImageUrl = (value: unknown) => typeof value === "string" && PRODUCT_IMAGE.test(value) ? value : undefined;
+function withSafeImages(snapshot: Snapshot): Snapshot {
+  return { ...snapshot, products: snapshot.products?.map((product) => ({ ...product, imageUrl: safeImageUrl(product.imageUrl) })) };
+}
+
 function mergeStaffSnapshot(incoming: Snapshot, current: Snapshot, permissions: ShopPermissions): Snapshot {
   const currentProducts = new Map((current.products || []).map((product) => [product.id, product]));
   const currentSales = new Map((current.sales || []).map((sale) => [sale.id, sale]));
+  // Without the stock right, stock only moves through sales recorded here: the server
+  // removes the quantities of the new sales instead of trusting the stock sent.
+  const soldNow = new Map<number, number>();
+  for (const sale of incoming.sales || []) {
+    if (currentSales.has(sale.id) || sale.cancelled) continue;
+    for (const item of sale.items || []) {
+      if (item.productId && Number.isFinite(item.qty)) soldNow.set(item.productId, (soldNow.get(item.productId) || 0) + Math.max(0, item.qty));
+    }
+  }
   const incomingProducts = new Map((incoming.products || []).map((product) => [product.id, product]));
   const productIds = permissions.manageCatalog ? [...incomingProducts.keys()] : [...currentProducts.keys()];
   const products = productIds.flatMap((id) => {
@@ -59,7 +76,7 @@ function mergeStaffSnapshot(incoming: Snapshot, current: Snapshot, permissions: 
       ...base,
       ...(permissions.manageCatalog ? { name: candidate.name, emoji: candidate.emoji, imageUrl: candidate.imageUrl, price: candidate.price, min: candidate.min, unit: candidate.unit } : {}),
       ...(permissions.manageQr ? { qrId: candidate.qrId } : {}),
-      ...((permissions.adjustStock || permissions.sell) ? { stock: candidate.stock } : {}),
+      ...(permissions.adjustStock ? { stock: candidate.stock } : permissions.sell && existing ? { stock: Math.max(0, (Number(existing.stock) || 0) - (soldNow.get(id) || 0)) } : {}),
       cost: existing?.cost || 0,
     }];
   });
@@ -221,7 +238,7 @@ export async function PUT(request: Request) {
     const stockError = cashierStockAdjustmentError(incoming, current);
     if (stockError) return Response.json({ error: stockError, code: "cashier_stock_limit" }, { status: 422 });
   }
-  const next = access.role === "owner" ? incoming : mergeStaffSnapshot(incoming, current, access.permissions);
+  const next = withSafeImages(access.role === "owner" ? incoming : mergeStaffSnapshot(incoming, current, access.permissions));
   const expenses = next.expenses===undefined ? undefined :
     Array.isArray(next.expenses) ? splitLegacyExpenses(next.expenses,Array.isArray(current.expenses)?current.expenses:[]) : null;
   if(expenses===null || (expenses?.staged.length && (!access.permissions.manageExpenses || !next.shop?.currency || next.shop.currency.length>12)))

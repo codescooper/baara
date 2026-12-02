@@ -2,8 +2,12 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Shop, Product, Expense, Receipt, Credit, SyncState, ShopPermissions, ShopRole } from "../types";
-import { localScopeKey, shopIdFromScope, legacyArchive, loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue, discardStagedExpenseEvents, resolveConflict, saveConflictCopy, readConflictCopy, completeConflictCopy, acknowledgeLocal, hasUnsyncedLocal } from "../lib/sync";
-import type { AppState, PendingConflict } from "../lib/sync";
+import { localScopeKey, shopIdFromScope, legacyArchive, loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue, discardStagedExpenseEvents, resolveConflict, saveConflictCopy, readConflictCopy, completeConflictCopy, acknowledgeLocal, hasUnsyncedLocal, readAcknowledged, saveCloudVersion, readCloudVersion, saveLastSession, readLastSession, clearLastSession, SyncHttpError } from "../lib/sync";
+import type { AppState, PendingConflict, SessionUser } from "../lib/sync";
+import { mergeSnapshots } from "../lib/merge";
+
+const REFRESH_MS = 30_000;
+const RETRY_MS = [5_000, 15_000, 30_000, 60_000];
 import { permissionsForRole } from "../lib/permissions";
 
 const withPersistentQrIds = (products: Product[]) =>
@@ -41,6 +45,43 @@ export function useBaaraState() {
     latestState.current = { shop, products, expenses, sales, credits };
   }, [shop, products, expenses, sales, credits]);
   const [conflict, setConflict] = useState<PendingConflict | null>(null);
+  const scopeRef = useRef("");
+  const retryRef = useRef(0);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const applyState = useCallback((next: AppState) => {
+    setShop(next.shop || null);
+    setProducts(withPersistentQrIds(next.products || []));
+    setExpenses(next.expenses || []);
+    setSales(withPersistentReceiptQrTokens(next.sales || []));
+    setCredits(next.credits || []);
+  }, []);
+
+  const applyUser = useCallback((user: SessionUser) => {
+    setIdentity(user.name); setIdentityEmail(user.email); setAuthProvider(user.provider);
+    setIsAdmin(user.isAdmin); setRole(user.role); setPermissions(user.permissions);
+  }, []);
+
+  const openConflict = useCallback((scope: string, pending: PendingConflict) => {
+    conflictRef.current = pending; setConflict(pending);
+    try { saveConflictCopy(scope, pending); } catch { setSyncError("Copie de sécurité non enregistrée : libérez de l’espace local avant de choisir une version."); }
+    setSyncState("conflict");
+  }, []);
+
+  // Another device saved since our last agreement: fold its work and ours together.
+  // Only the same field changed differently on both sides still asks the shopkeeper.
+  const adoptCloud = useCallback((scope: string, cloud: AppState | null, version: string | null, local: AppState): boolean => {
+    const base = readAcknowledged(scope);
+    const { state: merged, conflicts } = mergeSnapshots(base, local, cloud);
+    if (conflicts.length) {
+      openConflict(scope, { local, cloud, cloudUpdatedAt: version, savedAt: new Date().toISOString() });
+      return false;
+    }
+    cloudVersionRef.current = version; saveCloudVersion(scope, version);
+    if (cloud) { acknowledgeLocal(scope, cloud); acknowledged.current = JSON.stringify(cloud); }
+    applyState(merged);
+    return true;
+  }, [applyState, openConflict]);
 
   // Load data on mount
   useEffect(() => {
@@ -59,44 +100,55 @@ export function useBaaraState() {
     fetchSnapshot()
       .then(({ user, snapshot, updatedAt }) => {
         if (cancelled) return;
-        cloudVersionRef.current = updatedAt;
-        setIdentity(user.name);
         const scope = localScopeKey(user.email, user.shopId);
-        setIdentityEmail(user.email);
+        saveLastSession(user);
+        applyUser(user);
+        scopeRef.current = scope;
         setIdentityKey(scope);
-        setAuthProvider(user.provider);
-        setIsAdmin(user.isAdmin);
-        setRole(user.role);
-        setPermissions(user.permissions);
         const cached = loadLocal(scope);
-        const interrupted = readConflictCopy(scope) || (cached && hasUnsyncedLocal(scope, cached, snapshot) ? { local: cached, cloud: snapshot, cloudUpdatedAt: updatedAt, savedAt: new Date().toISOString() } : null);
+        const interrupted = readConflictCopy(scope);
         if (interrupted) {
           const pending = { ...interrupted, cloud: snapshot, cloudUpdatedAt: updatedAt };
-          conflictRef.current = pending; setConflict(pending);
-          try { saveConflictCopy(scope, pending); } catch { setSyncError('Copie locale non enregistrée. Libérez de l’espace avant de choisir une version.'); }
-          setShop(pending.local.shop); setProducts(pending.local.products); setExpenses(pending.local.expenses); setSales(pending.local.sales); setCredits(pending.local.credits);
-          setSyncState("conflict"); return;
+          applyState(pending.local);
+          openConflict(scope, pending);
+          return;
         }
+        if (cached && hasUnsyncedLocal(scope, cached, snapshot)) {
+          // Work done here while offline: merge it with the server copy and send it.
+          if (!adoptCloud(scope, snapshot, updatedAt, cached)) { applyState(cached); return; }
+          setSyncState("synced");
+          return;
+        }
+        cloudVersionRef.current = updatedAt; saveCloudVersion(scope, updatedAt);
         if (snapshot) {
           acknowledgeLocal(scope, snapshot);
-          setShop(snapshot.shop || null);
-          setProducts(withPersistentQrIds(snapshot.products || []));
-          setExpenses(snapshot.expenses || []);
-          setSales(withPersistentReceiptQrTokens(snapshot.sales || []));
-          setCredits(snapshot.credits || []);
-        } else {
-          const cached = loadLocal(scope);
-          if (cached) {
-            setShop(cached.shop);
-            setProducts(withPersistentQrIds(cached.products));
-            setExpenses(cached.expenses);
-            setSales(withPersistentReceiptQrTokens(cached.sales));
-            setCredits(cached.credits);
-          }
-        }
+          acknowledged.current = JSON.stringify(snapshot);
+          applyState(snapshot);
+        } else if (cached) applyState(cached);
         setSyncState("synced");
       })
-      .catch(() => { if (!cancelled) setSyncState("local"); })
+      .catch((error) => {
+        if (cancelled) return;
+        const status = error instanceof SyncHttpError ? error.status : 0;
+        if (status === 401) clearLastSession();
+        const last = status === 401 || status === 403 ? null : readLastSession();
+        if (!last) {
+          setSyncState(status === 401 ? "error" : "local");
+          if (status === 401) setSyncError(error.message);
+          return;
+        }
+        // No network (or server down): open the shop from this device's last copy.
+        const scope = localScopeKey(last.email, last.shopId);
+        applyUser(last);
+        scopeRef.current = scope;
+        setIdentityKey(scope);
+        cloudVersionRef.current = readCloudVersion(scope);
+        const ack = readAcknowledged(scope);
+        if (ack) acknowledged.current = JSON.stringify(ack);
+        const cached = loadLocal(scope) || ack;
+        if (cached) applyState(cached);
+        setSyncState("local");
+      })
       .finally(() => { if (!cancelled) setSyncReady(true); });
 
     return () => {
@@ -104,7 +156,7 @@ export function useBaaraState() {
       window.removeEventListener("online", updateOnline);
       window.removeEventListener("offline", updateOnline);
     };
-  }, []);
+  }, [adoptCloud, applyState, applyUser, openConflict]);
 
   // Sync to cloud on data change
   useEffect(() => {
@@ -128,19 +180,12 @@ export function useBaaraState() {
       setSyncState("syncing");
       pushSnapshot(outgoing, cloudVersionRef.current, shopIdFromScope(identityKey))
         .then((outcome) => {
+          retryRef.current = 0;
           if (outcome.status === "conflict") {
-            if (!conflictRef.current) {
-              const pending: PendingConflict = {
-                local: latestState.current,
-                cloud: outcome.cloud,
-                cloudUpdatedAt: outcome.updatedAt,
-                savedAt: new Date().toISOString(),
-              };
-              conflictRef.current = pending;
-              setConflict(pending);
-              try { saveConflictCopy(identityKey, pending); } catch { setSyncError("Copie de sécurité non enregistrée : libérez de l’espace local avant de choisir une version."); }
+            if (!conflictRef.current && adoptCloud(identityKey, outcome.cloud, outcome.updatedAt, latestState.current)) {
+              setSyncState("syncing");
+              setSyncTick(n => n + 1);
             }
-            setSyncState("conflict");
             return;
           }
           const staged=new Set(outcome.stagedExpenseIds||[]);
@@ -149,18 +194,65 @@ export function useBaaraState() {
           acknowledgeLocal(identityKey, committed);
           if(staged.size){setExpenses(rows=>rows.filter(row=>!staged.has(row.id)));setExpenseDraftNotice(true); window.dispatchEvent(new Event("barafor-expense-drafts"));}
           cloudVersionRef.current = outcome.updatedAt || cloudVersionRef.current;
+          saveCloudVersion(identityKey, cloudVersionRef.current);
+          setSyncError("");
           setSyncState("synced");
           if(staged.size) discardStagedExpenseEvents(identityKey, outgoing.expenses.filter(row=>staged.has(row.id)));
           void drainOfflineQueue(identityKey);
         })
-        .catch(() => setSyncState("error"))
+        .catch((error) => {
+          setSyncState("error");
+          if (error instanceof SyncHttpError && error.status === 401) { clearLastSession(); setSyncError(error.message); return; }
+          // Unstable 3G: keep trying with a growing delay; data stays on this device meanwhile.
+          const delay = RETRY_MS[Math.min(retryRef.current, RETRY_MS.length - 1)];
+          retryRef.current += 1;
+          if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+          retryTimerRef.current = setTimeout(() => setSyncTick(n => n + 1), delay);
+        })
         .finally(() => { inFlight.current = false; if (!conflictRef.current && JSON.stringify(latestState.current) !== outgoingHash) setSyncTick(n => n + 1); });
     }, 700);
 
     return () => {
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     };
-  }, [shop, products, expenses, sales, credits, syncReady, identityKey, online, syncTick]);
+  }, [shop, products, expenses, sales, credits, syncReady, identityKey, online, syncTick, adoptCloud]);
+
+  // Pick up what other devices saved: on return to the app, when the network comes back
+  // and every 30 s while open. Our own unsent work is merged, never dropped.
+  useEffect(() => {
+    if (!syncReady || !identityKey) return;
+    let stopped = false;
+    const refresh = async () => {
+      if (stopped || !navigator.onLine || document.visibilityState === "hidden" || conflictRef.current || inFlight.current) return;
+      inFlight.current = true;
+      try {
+        const { user, snapshot, updatedAt } = await fetchSnapshot();
+        if (stopped || conflictRef.current) return;
+        if (localScopeKey(user.email, user.shopId) !== scopeRef.current) { window.location.reload(); return; }
+        saveLastSession(user); applyUser(user);
+        if (updatedAt && updatedAt === cloudVersionRef.current) return;
+        if (adoptCloud(scopeRef.current, snapshot, updatedAt, latestState.current)) setSyncState("synced");
+      } catch (error) {
+        if (error instanceof SyncHttpError && error.status === 401) { clearLastSession(); setSyncError(error.message); setSyncState("error"); }
+      } finally {
+        inFlight.current = false;
+        setSyncTick(n => n + 1);
+      }
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+    const timer = setInterval(() => void refresh(), REFRESH_MS);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", onVisible);
+    void refresh();
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [syncReady, identityKey, adoptCloud, applyUser]);
+
+  useEffect(() => () => { if (retryTimerRef.current) clearTimeout(retryTimerRef.current); }, []);
 
   const state: AppState = { shop, products, expenses, sales, credits };
 
@@ -218,6 +310,7 @@ export function useBaaraState() {
       acknowledged.current = JSON.stringify(normalized);
       acknowledgeLocal(identityKey, normalized);
       cloudVersionRef.current = version;
+      saveCloudVersion(identityKey, version);
       setShop(normalized.shop); setProducts(withPersistentQrIds(normalized.products));
       setExpenses(normalized.expenses); setSales(withPersistentReceiptQrTokens(normalized.sales)); setCredits(normalized.credits);
       conflictRef.current = null; setConflict(null); setSyncState("synced");

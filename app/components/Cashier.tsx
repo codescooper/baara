@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Product, Cart } from "../types";
 import { money, normalizeSearch } from "../lib/utils";
 import { ProductVisual } from "./ProductVisual";
@@ -14,12 +14,18 @@ type Props = {
   onAdd: (id: number) => string | undefined;
   onChange: (id: number, qty: number) => void;
   onPriceChange: (id: number, price: number) => boolean;
-  onCheckout: (method: string) => void;
+  onCheckout: (method: string, credit?: { customer: string; phone: string }) => void;
   currency: string;
+  canSellOnCredit?: boolean;
 };
 
-function SalePriceEditor({ product, price, currency, onApply }: { product: Product; price: number; currency: string; onApply: (price: number) => boolean }) {
+function SalePriceEditor({ product, price, currency, onApply, onEditing }: { product: Product; price: number; currency: string; onApply: (price: number) => boolean; onEditing: (editing: boolean) => void }) {
   const [editing, setEditing] = useState(false);
+  // An open editor holds back the sale: a typed price must be applied or cancelled first.
+  const notify = useRef(onEditing);
+  useEffect(() => { notify.current = onEditing; });
+  useEffect(() => { notify.current(editing); }, [editing]);
+  useEffect(() => () => notify.current(false), []);
   const [draft, setDraft] = useState(String(price));
   const [error, setError] = useState("");
   const negotiated = price !== product.price;
@@ -74,10 +80,16 @@ function SalePriceEditor({ product, price, currency, onApply }: { product: Produ
   );
 }
 
-export function Cashier({ products, cart, salePrices, total, onAdd, onChange, onPriceChange, onCheckout, currency }: Props) {
+export function Cashier({ products, cart, salePrices, total, onAdd, onChange, onPriceChange, onCheckout, currency, canSellOnCredit = false }: Props) {
   const [method, setMethod] = useState("Espèces");
+  const [customer, setCustomer] = useState("");
+  const [phone, setPhone] = useState("");
+  const onCredit = method === "Crédit";
+  const creditMissing = onCredit && customer.trim().length < 2;
   const [query, setQuery] = useState("");
   const [scanning, setScanning] = useState(false);
+  const [openEditors, setOpenEditors] = useState<Record<number, boolean>>({});
+  const pricePending = Object.values(openEditors).some(Boolean);
   const normalized = normalizeSearch(query);
   const filtered = products.filter((p) =>
     normalizeSearch(p.name).includes(normalized)
@@ -109,7 +121,7 @@ export function Cashier({ products, cart, salePrices, total, onAdd, onChange, on
               className="product-card"
               type="button"
               onClick={() => onAdd(p.id)}
-              disabled={!p.stock}
+              disabled={p.stock <= 0}
               aria-label={`${p.name}, ${money(p.price, currency)}, ${p.stock} en stock. Ajouter au panier`}
             >
               <ProductVisual product={p} className="product-card-visual" />
@@ -150,7 +162,7 @@ export function Cashier({ products, cart, salePrices, total, onAdd, onChange, on
                 <ProductVisual product={p} className="cart-product-visual" />
                 <div className="cart-product-details">
                   <b>{p.name}</b>
-                  <SalePriceEditor product={p} price={salePrice} currency={currency} onApply={(price) => onPriceChange(p.id, price)} />
+                  <SalePriceEditor product={p} price={salePrice} currency={currency} onApply={(price) => onPriceChange(p.id, price)} onEditing={(open) => setOpenEditors((current) => current[p.id] === open ? current : { ...current, [p.id]: open })} />
                 </div>
                 <div className="stepper">
                   <button aria-label={`Retirer une unité de ${p.name}`} onClick={() => onChange(p.id, cart[p.id] - 1)}>−</button>
@@ -173,23 +185,39 @@ export function Cashier({ products, cart, salePrices, total, onAdd, onChange, on
             <strong>{money(total, currency)}</strong>
           </div>
           <div className="payment">
-            {["Espèces", "Mobile money"].map((m) => (
+            {["Espèces", "Mobile money", ...(canSellOnCredit ? ["Crédit"] : [])].map((m) => (
               <button
                 key={m}
                 className={method === m ? "active" : ""}
                 onClick={() => setMethod(m)}
                 aria-pressed={method === m}
               >
-                {m === "Espèces" ? "💵" : "📱"} {m === "Espèces" ? "Espèces" : "Mobile"}
+                {m === "Espèces" ? "💵 Espèces" : m === "Crédit" ? "📒 Crédit" : "📱 Mobile"}
               </button>
             ))}
           </div>
+          {onCredit && (
+            <div className="credit-sale-fields">
+              <label>
+                Nom du client
+                <input value={customer} onChange={(event) => setCustomer(event.target.value)} maxLength={80} autoComplete="off" />
+              </label>
+              <label>
+                Téléphone (facultatif)
+                <input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" maxLength={30} autoComplete="off" />
+              </label>
+              <small>La vente retire le stock et le montant est ajouté aux crédits clients.</small>
+            </div>
+          )}
           <button
             className="confirm"
-            disabled={!total}
-            onClick={() => onCheckout(method)}
+            disabled={!total || pricePending || creditMissing}
+            onClick={() => {
+              onCheckout(method, onCredit ? { customer: customer.trim(), phone: phone.trim() } : undefined);
+              setCustomer(""); setPhone("");
+            }}
           >
-            {total ? `Confirmer · ${money(total, currency)}` : "Choisissez un produit"} <span>→</span>
+            {pricePending ? "Appliquez ou annulez le prix modifié" : creditMissing && total ? "Indiquez le nom du client" : total ? `Confirmer · ${money(total, currency)}` : "Choisissez un produit"} <span>→</span>
           </button>
         </div>
       </aside>

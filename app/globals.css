@@ -381,3 +381,8 @@ button { cursor:pointer; }
 .receipt-claim-panel p{margin:0 0 7px;font-size:.78rem;line-height:1.4}
 .receipt-claim-panel code{display:block;margin-bottom:8px;color:var(--green)}
 @media print{.receipt-claim-panel{display:none!important}}
+.cart-footer .payment{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr}
+.credit-sale-fields{display:grid;gap:8px;margin:0 0 12px}
+.credit-sale-fields label{display:grid;gap:4px;font-size:.82rem;font-weight:700}
+.credit-sale-fields input{border:1px solid var(--line);border-radius:9px;padding:10px;font-size:16px}
+.credit-sale-fields small{color:var(--muted);font-size:.75rem}
