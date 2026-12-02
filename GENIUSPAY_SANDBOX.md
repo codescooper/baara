@@ -32,8 +32,14 @@ BAARA_BILLING_ENFORCED=false
 Webhook à déclarer dans GeniusPay :
 
 ```text
-https://qr-shop-afrique.codescooper.chatgpt.site/api/webhooks/geniuspay
+https://barafort.awema.cloud/api/webhooks/geniuspay
 ```
+
+Cette URL correspond au déploiement KVM4 actuellement vérifié. Lors de la
+bascule définitive de l'origine canonique vers `baara.awema.cloud`, déclarer
+également `https://baara.awema.cloud/api/webhooks/geniuspay`, exécuter toute la
+recette sandbox sur cette nouvelle URL, puis retirer l'ancienne URL seulement
+après confirmation de GeniusPay.
 
 Événements à activer : `payment.success`, `payment.failed`, `payment.cancelled` et `payment.expired`.
 
@@ -47,3 +53,16 @@ https://qr-shop-afrique.codescooper.chatgpt.site/api/webhooks/geniuspay
 - les autres fonctions bêta restent accessibles pendant cette recette.
 
 `BAARA_BILLING_ENFORCED=true` ne doit être activé qu'après cette recette complète.
+
+## État de l'onboarding GeniusPay au 20 octobre 2026
+
+- dossier enregistré sous la référence `GP-2026-04038` ;
+- business plan préparé dans `output/pdf/BARAFOR-business-plan-GeniusPay.pdf` ;
+- GeniusPay demande au minimum la pièce d'identité recto/verso et le business
+  plan ; le premier e-mail mentionne aussi un justificatif de domicile de moins
+  de trois mois, à faire confirmer par le support ;
+- le lien sécurisé reçu le 19 octobre 2026 redirige vers la nouvelle inscription
+  au lieu du tableau de bord ; un brouillon de demande de correction est prêt
+  dans Gmail ;
+- aucune clé sandbox n'a encore été communiquée. Le paiement doit rester
+  désactivé jusque-là.
