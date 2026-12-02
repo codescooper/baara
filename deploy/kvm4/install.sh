@@ -21,11 +21,9 @@ git -C "$REPOSITORY" fetch --quiet --prune origin main
 git -C "$REPOSITORY" checkout --quiet --detach origin/main
 install -m 0644 "$REPOSITORY/deploy/kvm4/compose.yaml" "$APP_ROOT/compose.yaml"
 install -m 0755 "$REPOSITORY/deploy/kvm4/update.sh" /usr/local/sbin/awema-barafort-update
-install -m 0700 "$REPOSITORY/deploy/kvm4/backup.py" "$APP_ROOT/backup.py"
-install -m 0644 "$REPOSITORY/deploy/kvm4/awema-barafort-backup.service" /etc/systemd/system/awema-barafort-backup.service
-install -m 0644 "$REPOSITORY/deploy/kvm4/awema-barafort-backup.timer" /etc/systemd/system/awema-barafort-backup.timer
+BARAFOR_REPOSITORY="$REPOSITORY" BARAFOR_SKIP_RELOAD=1 bash "$REPOSITORY/deploy/kvm4/install-ops.sh"
 install -m 0644 "$REPOSITORY/deploy/kvm4/awema-barafort-deploy.service" /etc/systemd/system/awema-barafort-deploy.service
 install -m 0644 "$REPOSITORY/deploy/kvm4/awema-barafort-deploy.timer" /etc/systemd/system/awema-barafort-deploy.timer
 systemctl daemon-reload
-systemctl enable --now awema-barafort-backup.timer awema-barafort-deploy.timer
+systemctl enable --now awema-barafort-backup.timer awema-barafort-health.timer awema-barafort-deploy.timer
 echo "Installation terminée. Lancez: systemctl start awema-barafort-deploy.service"

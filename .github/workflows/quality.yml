@@ -42,3 +42,16 @@ jobs:
             test-results/
             playwright-report/
           retention-days: 14
+
+  exploitation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq age
+      - run: pip install --quiet "moto[server]==5.1.18" boto3
+      - name: Sauvegarde, copie S3 et restauration
+        run: python -m unittest deploy/kvm4/test_ops.py -v
