@@ -5,6 +5,11 @@ set -Eeuo pipefail
 APP_ROOT="${BARAFOR_APP_ROOT:-/opt/awema-barafort}"
 SRC="${BARAFOR_REPOSITORY:-$APP_ROOT/repository}/deploy/kvm4"
 [[ "$(id -u)" -eq 0 ]] || { echo "Exécutez ce script avec root." >&2; exit 1; }
+KEYS="${BARAFOR_KEYS_DIR:-/opt/awema-ops/keys}"
+# Clé serveur propre à BARAFOR, post-quantique (age >= 1.3), du même type que la clé hors serveur.
+if [[ ! -f "$KEYS/barafor-backup.agekey" ]]; then
+  ( umask 077; age-keygen -o "$KEYS/barafor-backup.agekey" 2>/dev/null )
+fi
 install -m 0700 "$SRC/backup.py" "$APP_ROOT/backup.py"
 install -m 0600 "$SRC/barafor_s3.py" "$APP_ROOT/barafor_s3.py"
 install -m 0644 "$SRC/awema-barafort-backup.service" /etc/systemd/system/awema-barafort-backup.service

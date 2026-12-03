@@ -218,7 +218,7 @@ class EndToEndTest(unittest.TestCase):
         cfg = barafor_s3.load_config(self.s3env)
         self.assertEqual(len(barafor_s3.list_keys(cfg, "barafor/daily/")), 1)
         # Le serveur a disparu : seule la clé hors serveur reste.
-        (self.keys / "backup.agekey").unlink()
+        (self.keys / "backup.agekey").unlink()  # clé de repli utilisée faute de barafor-backup.agekey
         out = self.tmp / "restauration"
         restored = subprocess.run([sys.executable, str(HERE / "restore-from-s3.py"), "--config", str(self.s3env),
                                    "--identity", str(self.offline), "--out", str(out)], capture_output=True, text=True)
@@ -251,6 +251,12 @@ class EndToEndTest(unittest.TestCase):
         self.assertTrue((self.app / "backups" / report["archive"]).exists(), "l'archive locale reste")
         deploy = self.run_backup("deploy")
         self.assertEqual(deploy.returncode, 0, deploy.stderr)
+
+    def test_mixed_key_types_are_refused(self):
+        (self.keys / "barafor-offline.recipients").write_text("age1pq1" + "q" * 60 + "\n")
+        result = self.run_backup("daily")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("types différents", result.stderr)
 
     def test_local_only_when_storage_not_configured(self):
         self.s3env.unlink()

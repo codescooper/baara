@@ -5,7 +5,8 @@ import barafor_s3
 os.umask(0o077)
 b=pathlib.Path(os.environ.get('BARAFOR_APP_ROOT','/opt/awema-barafort'));out=b/'backups'
 KEYS=pathlib.Path(os.environ.get('BARAFOR_KEYS_DIR','/opt/awema-ops/keys'))
-SERVER_KEY=KEYS/'backup.agekey'
+# Clé propre à BARAFOR (post-quantique, créée par install-ops.sh) ; à défaut, la clé Awema partagée.
+SERVER_KEY=KEYS/'barafor-backup.agekey' if (KEYS/'barafor-backup.agekey').is_file() else KEYS/'backup.agekey'
 # Clés publiques age gardées hors de KVM4 (une par ligne). Sans elles, une copie
 # hors serveur ne servirait à rien si le serveur disparaît avec sa clé.
 OFFLINE_RECIPIENTS=KEYS/'barafor-offline.recipients'
@@ -54,6 +55,9 @@ def recipients():
  if OFFLINE_RECIPIENTS.is_file():
   offline=[l.strip() for l in OFFLINE_RECIPIENTS.read_text().splitlines() if l.strip() and not l.startswith('#')]
   assert all(r.startswith('age1') for r in offline),'clé publique hors serveur invalide'
+ # age refuse de mélanger clés post-quantiques (age1pq1…) et classiques dans un même fichier.
+ if len({r.startswith('age1pq1') for r in [server]+offline})>1:
+  raise SystemExit('Clés de types différents (post-quantique et classique) : '+str(SERVER_KEY)+' et '+str(OFFLINE_RECIPIENTS)+' doivent être du même type.')
  return server,offline
 
 def run(args,**kw):return subprocess.run(args,check=True,**kw)
