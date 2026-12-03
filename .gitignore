@@ -54,3 +54,7 @@ data/
 .env.vps
 *.tsbuildinfo
 __pycache__/
+
+# Clés privées age (sauvegardes) : jamais dans Git
+*.agekey
+s3-*.env
