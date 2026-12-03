@@ -1,0 +1,25 @@
+name: Sonde production
+
+# Sonde externe à KVM4 : si le serveur entier tombe, la surveillance interne
+# ne peut plus alerter. GitHub envoie un e-mail à chaque échec de ce workflow.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  sante:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Page de santé BARAFOR
+        run: |
+          for attempt in 1 2 3; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://barafort.awema.cloud/api/health || true)
+            [ "$code" = "200" ] && { echo "OK (HTTP $code)"; exit 0; }
+            echo "Tentative $attempt : HTTP $code"; sleep 20
+          done
+          echo "::error::BARAFOR ne répond pas (https://barafort.awema.cloud/api/health)"
+          exit 1

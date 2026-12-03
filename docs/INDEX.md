@@ -6,7 +6,7 @@ Révision documentaire : 13 novembre 2026. Référence : code de `github/main` a
 | --- | --- | --- |
 | `produit/` | [Produit et périmètre](produit/BAARA-vue-ensemble.md) | Fonctionnalités et vision |
 | `technique/` | [Architecture et données](technique/architecture-et-donnees.md) | Reprise technique |
-| `exploitation/` | [Pilote et déploiement](exploitation/pilote-et-deploiement.md) | Préparation KVM4 et bêta |
+| `exploitation/` | [Pilote et déploiement](exploitation/pilote-et-deploiement.md), [Sauvegarde et surveillance](exploitation/sauvegarde-et-surveillance.md) | Préparation KVM4 et bêta, copie S3, alertes, restauration |
 | `presentation/` | [Brief porteur](presentation/brief-porteur.md) | Démonstration prudente |
 | `obsidian/` | [Notes Obsidian](obsidian/BAARA%20-%20Plateforme%20de%20gestion%20commerciale.md) | Copie du dossier de connaissances |
 

@@ -3,5 +3,6 @@ Description=Daily BARAFOR backup
 [Timer]
 OnCalendar=*-*-* 04:20:00 UTC
 Persistent=true
+Unit=awema-barafort-backup-daily.service
 [Install]
 WantedBy=timers.target

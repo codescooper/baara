@@ -1,0 +1,9 @@
+[Unit]
+Description=Awema BARAFORT daily encrypted backup, off-site copy and restore verification
+After=docker.service network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+Environment=BARAFOR_BACKUP_KIND=daily
+ExecStart=/usr/bin/python3 /opt/awema-barafort/backup.py
+TimeoutStartSec=600

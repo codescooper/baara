@@ -1,0 +1,8 @@
+[Unit]
+Description=BARAFOR health, backup freshness and alerting
+After=docker.service network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/awema-barafort/health.py
+TimeoutStartSec=120
