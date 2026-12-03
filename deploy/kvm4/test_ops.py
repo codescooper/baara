@@ -101,6 +101,30 @@ class ConfigTest(unittest.TestCase):
                 barafor_s3.load_config(path)
 
 
+class ContainerHealthTest(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("barafor_health", HERE / "health.py")
+        self.health = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.health)
+
+    def state(self, status, streak, running=True):
+        return {"Running": running, "Status": "running" if running else "exited",
+                "Health": {"Status": status, "FailingStreak": streak}}
+
+    def test_unhealthy_right_after_pause_is_not_an_outage(self):
+        # Observé sur KVM4 le 3 décembre 2026 juste après docker pause/unpause.
+        self.assertTrue(self.health.container_ok(self.state("unhealthy", 0))[0])
+
+    def test_real_failures_still_alert(self):
+        self.assertFalse(self.health.container_ok(self.state("unhealthy", 3))[0])
+        self.assertFalse(self.health.container_ok(self.state("starting", 1))[0])
+        self.assertFalse(self.health.container_ok(self.state("healthy", 0, running=False))[0])
+
+    def test_healthy_and_no_healthcheck(self):
+        self.assertTrue(self.health.container_ok(self.state("healthy", 0))[0])
+        self.assertTrue(self.health.container_ok({"Running": True, "Status": "running"})[0])
+
+
 class SignatureTest(unittest.TestCase):
     """La signature doit être identique à celle du SDK officiel (botocore)."""
 

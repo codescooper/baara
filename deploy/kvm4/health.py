@@ -28,10 +28,26 @@ def check_http():
         return False, type(e).__name__ + ': ' + str(e)[:120]
 
 
+def container_ok(state):
+    """Juge l'état Docker du conteneur (champ State de docker inspect).
+
+    Après une pause (la sauvegarde gèle le conteneur quelques secondes), Docker
+    peut afficher « unhealthy » environ une minute alors que ses derniers
+    contrôles réussissent (FailingStreak à 0). Une vraie panne a au moins un échec
+    en cours : seul ce cas compte.
+    """
+    health = state.get('Health') or {}
+    status = health.get('Status', state.get('Status', '?'))
+    if not state.get('Running'):
+        return False, state.get('Status', '?')
+    if status == 'unhealthy' and health.get('FailingStreak', 1) == 0:
+        return True, 'unhealthy sans échec récent (reprise après pause)'
+    return status in ('healthy', 'running'), status
+
+
 def check_container():
     try:
-        s = json.loads(subprocess.check_output(['docker', 'inspect', 'awema-barafort']))[0]['State']
-        return s['Running'] and s.get('Health', {}).get('Status', 'healthy') == 'healthy', s.get('Health', {}).get('Status', s['Status'])
+        return container_ok(json.loads(subprocess.check_output(['docker', 'inspect', 'awema-barafort']))[0]['State'])
     except Exception as e:
         return False, type(e).__name__
 
