@@ -15,6 +15,6 @@ export default async function Atelier() {
     </header>
     <h1>Atelier de réparation</h1>
     {access ? <Workshop shopName={access.shopName} currency={access.currency} /> :
-      <p role="alert">Cet espace est réservé au propriétaire d’un atelier électronique actif.</p>}
+      <p role="alert">Cet espace est réservé à un atelier électronique actif : au propriétaire et aux membres de l’équipe autorisés « Réparation / SAV ».</p>}
   </main>;
 }

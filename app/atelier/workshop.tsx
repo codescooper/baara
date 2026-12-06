@@ -3,7 +3,8 @@ import Link from "next/link";
 import DeviceInspections from "./device-inspections";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import { DevicePicker, MatchingParts, ManualModel, PartsEditor, emptyParts, type PartsData } from "./parts";
-import {labels,moves,type Repair,type Status} from "../lib/bej-repairs";
+import QRCode from "qrcode";
+import {labels,moves,PART_STATUSES,PAYMENT_METHODS,type Repair,type Status} from "../lib/bej-repairs";
 
 
 const date=(x:string)=>new Date(x).toLocaleString("fr-FR",{timeZone:"Africa/Abidjan"});
@@ -19,10 +20,15 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
   const [notice,setNotice]=useState(""),[error,setError]=useState(""),[search,setSearch]=useState(""),[filter,setFilter]=useState("");
   const [partsData,setPartsData] = useState<PartsData>(emptyParts);
   const [deviceModel,setDeviceModel] = useState("");
-  const [printing,setPrinting]=useState<Repair|null>(null);
+  const [printing,setPrinting]=useState<{repair:Repair;qr:string}|null>(null);
   const lock=useRef(false), tasks=useRef(new Map<string,string>());
   useEffect(()=>{let mounted=true;api().then(d=>{if(mounted) {setRecords(d.repairs);setPartsData(d);}}).catch(e=>{if(mounted)setError(e.message)}).finally(()=>{if(mounted)setLoaded(true)});return()=>{mounted=false}},[]);
   useEffect(()=>{if(!printing)return; const frame=window.requestAnimationFrame(()=>{window.print();setPrinting(null)});return()=>window.cancelAnimationFrame(frame)},[printing]);
+  // The tracking code travels in the address fragment: it never reaches a server log.
+  const trackingUrl=(r:Repair)=>window.location.origin+"/suivi#"+r.token;
+  function print(r:Repair){
+    QRCode.toDataURL(trackingUrl(r),{errorCorrectionLevel:"M",margin:1,width:180}).then(qr=>setPrinting({repair:r,qr})).catch(()=>setPrinting({repair:r,qr:""}));
+  }
   function key(payload:object) {
     const value=JSON.stringify(payload);
     if(!tasks.current.has(value)) tasks.current.set(value,crypto.randomUUID());
@@ -40,9 +46,17 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
   }
   function update(event:FormEvent<HTMLFormElement>,r:Repair){
     event.preventDefault();const form=event.currentTarget;const fields=new FormData(form);
-    const payload={action:"statut",id:r.id,rev:r.rev,status:fields.get("status"),note:fields.get("note"),...(fields.has("amount")?{amount:Number(fields.get("amount"))}:{})};
+    const payload={action:"statut",id:r.id,rev:r.rev,status:fields.get("status"),note:fields.get("note"),...(fields.has("amount")?{amount:Number(fields.get("amount"))}:{}),...(fields.has("method")?{method:fields.get("method")}:{})};
     const request=key(payload);
-    void run(async()=>{const d=await api({...payload,command:request.id});replace(d.repair);tasks.current.delete(request.value);setNotice("Statut enregistré.")});
+    void run(async()=>{const d=await api({...payload,command:request.id});replace(d.repair);tasks.current.delete(request.value);setNotice(d.repair.sale?"Appareil restitué. Le règlement est enregistré en caisse ("+d.repair.sale.method+").":"Statut enregistré.")});
+  }
+  function takePart(event:FormEvent<HTMLFormElement>,r:Repair){
+    event.preventDefault();const fields=new FormData(event.currentTarget);
+    const payload={action:"piece",id:r.id,rev:r.rev,productId:Number(fields.get("productId")),qty:Number(fields.get("qty"))};
+    const request=key(payload);
+    void run(async()=>{const d=await api({...payload,command:request.id});replace(d.repair);tasks.current.delete(request.value);
+      if(d.stock)setPartsData(old=>({...old,products:old.products.map(p=>p.id===d.stock.id?{...p,stock:d.stock.stock}:p)}));
+      setNotice("Pièce sortie du stock et rattachée au dossier.")});
   }
   const visible=records.filter(r=>(!filter||r.status===filter)&&(!search||[r.device,r.customer,r.reference,r.id].join(" ").toLowerCase().includes(search.trim().toLowerCase())));
   return <>
@@ -68,8 +82,10 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
           <h3>{r.device}</h3><p className="bej-status">{labels[r.status]}</p><p>{r.customer}{r.reference&&" · "+r.reference}</p><p>{r.issue}</p>
           <p>Suivi client : <code>{r.token}</code></p>
           <p>Référence du bon : <code>{r.id}</code> · <Link href="/clients-boutique">Registre clients</Link></p>
-          <button className="bej-secondary" onClick={()=>setPrinting(r)}>Imprimer le bon de dépôt</button>
-          {r.quote!==null&&<p>Devis : {money(r.quote)}</p>}{r.status==="restitue"&&<p>Règlement déclaré : {money(r.paid)} · non intégré à la caisse</p>}
+          <button className="bej-secondary" onClick={()=>print(r)}>Imprimer le bon de dépôt</button>
+          {r.quote!==null&&<p>Devis : {money(r.quote)}</p>}{r.sale?<p>Encaissé en caisse : {money(r.sale.amount)} · {r.sale.method} · reçu {r.sale.id}</p>:r.status==="restitue"&&r.paid>0&&<p>Règlement déclaré : {money(r.paid)} · non intégré à la caisse</p>}
+          {(r.parts||[]).length>0&&<div><p>Pièces utilisées :</p><ul>{r.parts!.map(p=><li key={p.command}>{p.name} × {p.qty} · {p.actor} · {date(p.at)}</li>)}</ul></div>}
+          {PART_STATUSES.includes(r.status)&&<PartUse key={"p"+r.rev} r={r} products={partsData.products} busy={busy} submit={takePart}/>}
           {r.deviceModel && <MatchingParts data={partsData} modelId={r.deviceModel.id}/>}
           {moves[r.status].length>0&&<Transition key={r.rev} r={r} currency={currency} busy={busy} submit={update}/>}
           <DeviceInspections key={r.rev} id={r.id} closed={moves[r.status].length===0}/>
@@ -77,14 +93,25 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
         </article>)}
       </section>
     </div>
-    {printing&&<div className="bej-print bej-print-active"><h2>{shopName} · Bon de dépôt</h2><p>Justificatif de dépôt, pas une facture</p><p>Référence : {printing.id}</p><p>{printing.device} · {date(printing.created)}</p><p>Code de suivi : {printing.token}</p><p>Saisir le code sur {typeof window !== "undefined" ? window.location.origin : ""}/suivi.</p></div>}
+    {printing&&<div className="bej-print bej-print-active"><h2>{shopName} · Bon de dépôt</h2><p>Justificatif de dépôt, pas une facture</p><p>Référence : {printing.repair.id}</p><p>{printing.repair.device} · {date(printing.repair.created)}</p>
+      {/* eslint-disable-next-line @next/next/no-img-element -- generated data URL, printed as is */}
+      {printing.qr&&<img src={printing.qr} width={150} height={150} alt="QR de suivi de la réparation"/>}
+      <p>Scannez le QR pour suivre la réparation, ou saisissez le code sur {window.location.origin}/suivi.</p><p>Code de suivi : {printing.repair.token}</p></div>}
   </>
 }
 function Transition({r,currency,busy,submit}:{r:Repair;currency:string;busy:boolean;submit:(e:FormEvent<HTMLFormElement>,r:Repair)=>void}){
   const [status,setStatus]=useState<Status>(moves[r.status][0]);
   const prompt = status==="commande" ? "Référence de commande" : status==="pieceRecue" ? "Référence de réception" : status==="reparation" && r.status==="accepte" ? "Pièce disponible ou aucune pièce nécessaire" : ["refuse","irreparable","annule"].includes(status) ? "Motif" : "";
   return <form onSubmit={e=>submit(e,r)}><label>Nouveau statut<select name="status" value={status} onChange={e=>setStatus(e.target.value as Status)}>{moves[r.status].map(s=><option key={s} value={s}>{labels[s]}</option>)}</select></label>
-  {["devis","restitue"].includes(status)&&<label>{(status==="devis"?"Montant du devis":"Montant reçu")+" ("+currency+")"}<input type="number" min={0} max={25000000} step={1} name="amount" required /></label>}
+  {["devis","restitue"].includes(status)&&<label>{(status==="devis"?"Montant du devis":"Montant reçu")+" ("+currency+")"}<input type="number" min={0} max={25000000} step={1} name="amount" required defaultValue={status==="restitue"&&r.quote!==null?r.quote:undefined} /></label>}
+  {status==="restitue"&&<label>Mode de règlement (enregistré en caisse)<select name="method" defaultValue={PAYMENT_METHODS[0]}>{PAYMENT_METHODS.map(m=><option key={m}>{m}</option>)}</select></label>}
   <label>{prompt||"Note interne (facultatif)"}<input name="note" maxLength={220} required={Boolean(prompt)}/></label>
   <button disabled={busy}>Enregistrer le statut</button></form>
+}
+function PartUse({r,products,busy,submit}:{r:Repair;products:PartsData["products"];busy:boolean;submit:(e:FormEvent<HTMLFormElement>,r:Repair)=>void}){
+  const available=products.filter(p=>p.stock>0);
+  if(!available.length)return <p>Aucune pièce en stock. Ajoutez-la dans Stock pour pouvoir la sortir ici.</p>;
+  return <form onSubmit={e=>submit(e,r)}><label>Pièce utilisée (sort du stock)<select name="productId" required>{available.map(p=><option key={p.id} value={p.id}>{p.name} · {p.stock} en stock</option>)}</select></label>
+    <label>Quantité<input type="number" name="qty" min={1} max={20} step={1} defaultValue={1} required/></label>
+    <button disabled={busy}>Sortir la pièce du stock</button></form>
 }

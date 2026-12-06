@@ -48,9 +48,9 @@ test("checklist réception, restitution, reprise et confidentialité de la réf�
   const api="/api/bej-reparations";
   const headers={Origin:baseURL!};
   const getRecord=async()=>((await (await page.request.get(api)).json()).repairs as {id:string;rev:number}[]).find(r=>r.id===id)!;
-  const setStatus=async(status:string,note="",amount?:number)=>{
+  const setStatus=async(status:string,note="",amount?:number,method?:string)=>{
     const record=await getRecord();
-    return page.request.post(api,{headers,data:{action:"statut",id,rev:record.rev,command:crypto.randomUUID(),status,note,amount}});
+    return page.request.post(api,{headers,data:{action:"statut",id,rev:record.rev,command:crypto.randomUUID(),status,note,amount,method}});
   };
   for(const [status,note,amount] of [["diagnostic","",undefined],["devis","",5000],["accepte","",undefined],["reparation","Contrôle et remplacement",undefined],["controle","",undefined],["pret","",undefined]] as const)
     expect((await setStatus(status,note,amount)).status()).toBe(200);
@@ -65,7 +65,8 @@ test("checklist réception, restitution, reprise et confidentialité de la réf�
   await expect(card.getByText(/Écarts observés entre réception et restitution/)).toBeVisible();
   await expect(card.getByText(/Coque, châssis et chocs : Défaut → OK/)).toBeVisible();
   await expect(card.getByText(/Démarrage \/ extinction : Non testable → OK · résultat non comparable/)).toBeVisible();
-  expect((await setStatus("restitue","",5000)).status()).toBe(200);
+  expect((await setStatus("restitue","",5000)).status()).toBe(400);
+  expect((await setStatus("restitue","",5000,"Espèces")).status()).toBe(200);
 
   await page.goto("/boutique");
   const next=await deposit(page,"Téléphone fictif revenu","CLIENT-NOUVEAU");
