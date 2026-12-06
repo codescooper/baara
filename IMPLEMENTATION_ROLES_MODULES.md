@@ -22,11 +22,13 @@ Les prix d’achat, marges, bénéfices, abonnement, sauvegarde complète et ges
    - Chaque ligne d’audit est reliée à la précédente par une empreinte afin de rendre les altérations détectables.
    - Le journal débute au déploiement de cette version ; les actions antérieures ne peuvent pas être reconstituées.
 
-3. **Module Réparation / SAV — prochain lot**
-   - Réception d’un appareil, fiche client, photos et accessoires déposés.
-   - Diagnostic, devis, accord client, pièces utilisées et technicien assigné.
-   - Rendez-vous, retrait/livraison, preuve et historique immuable.
-   - QR persistant de suivi, page client en lecture seule et notifications.
+3. **Module Réparation / SAV — atelier en place, ouvert à l’équipe**
+   - Fait : l’atelier s’ouvre au propriétaire et à toute personne qui a le droit « Réparation / SAV » (Réception/SAV et Technicien par défaut).
+   - Fait : une pièce utilisée sort du stock de la boutique et reste rattachée au dossier (journal d’accès « stock ajusté »).
+   - Fait : la restitution contre règlement crée une vente en caisse (espèces ou mobile money), avec reçu QR et le coût des pièces pour le bénéfice. Elle demande l’accès à la caisse.
+   - Fait : le bon de dépôt porte un QR qui ouvre directement la page de suivi.
+   - Déjà en place : dépôt, diagnostic, devis, accord client, contrôles de réception et de restitution, page client en lecture seule.
+   - Reste : photos et accessoires déposés, technicien assigné, rendez-vous, retrait/livraison et notifications.
 
 4. **Catalogue de modules**
    - Activation par boutique, dépendances déclarées et migrations versionnées.

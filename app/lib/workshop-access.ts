@@ -4,9 +4,13 @@ import type { ChatGPTUser } from "../chatgpt-auth";
 import { isElectronicsWorkshop } from "./establishment-models";
 import { getShopAccess, isShopAccessDenied } from "./shop-access";
 
+// The workshop opens for the owner and for every team member holding the
+// « Réparation / SAV » right (reception and technician profiles by default, or a
+// right granted by the owner). Purchase prices never leave this function: staff
+// only receive product names and quantities.
 export async function getWorkshopAccess(user: ChatGPTUser) {
   const access = await getShopAccess(user);
-  if (isShopAccessDenied(access) || access.role !== "owner") return null;
+  if (isShopAccessDenied(access) || !(access.role === "owner" || access.permissions.manageRepairs)) return null;
   const snapshot = await env.DB.prepare("SELECT payload FROM user_snapshots WHERE owner_id = ?")
     .bind(access.ownerId).first<{payload:string}>();
   if (!snapshot) return null;
@@ -19,5 +23,7 @@ export async function getWorkshopAccess(user: ChatGPTUser) {
     if (sub?.status !== "active" || (sub.current_period_end && Date.parse(sub.current_period_end) <= Date.now())) return null;
   }
   return { owner:access.ownerId, actor:user.displayName, stock, shopName:typeof shop.name === "string" ? shop.name : "Atelier",
-    currency:typeof shop.currency === "string" ? shop.currency : "FCFA" };
+    currency:typeof shop.currency === "string" ? shop.currency : "FCFA",
+    role:access.role, canCollect:access.permissions.sell, memberId:access.memberId,
+    grantIds:access.activeGrantIds.manageRepairs || [], userId:user.userId, email:user.email };
 }
