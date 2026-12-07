@@ -52,7 +52,15 @@ export type Credit = {
   paid: number;
   due: string;
   reason: string;
+  /** Sale that created this debt (sale on credit): cancelling the sale closes it. */
+  saleId?: string;
+  /** Each repayment kept apart, so two identical payments on two phones both count. */
+  payments?: CreditPayment[];
+  /** Closed because its sale was cancelled; `amount` then equals what had been paid. */
+  cancelled?: boolean;
 };
+
+export type CreditPayment = { id: string; amount: number; at: string };
 
 export type ReceiptItem = {
   productId?: number;

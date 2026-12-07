@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Shop, Product, Expense, Receipt, Credit, SyncState, ShopPermissions, ShopRole } from "../types";
-import { localScopeKey, shopIdFromScope, legacyArchive, loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue, discardStagedExpenseEvents, resolveConflict, saveConflictCopy, readConflictCopy, completeConflictCopy, acknowledgeLocal, hasUnsyncedLocal, readAcknowledged, saveCloudVersion, readCloudVersion, saveLastSession, readLastSession, clearLastSession, SyncHttpError } from "../lib/sync";
+import { localScopeKey, shopIdFromScope, legacyArchive, loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue, discardStagedExpenseEvents, resolveConflict, saveConflictCopy, readConflictCopy, completeConflictCopy, acknowledgeLocal, hasUnsyncedLocal, readAcknowledged, saveCloudVersion, readCloudVersion, saveLastSession, readLastSession, clearLastSession, SyncHttpError, mergeBase, readPendingPushes, rememberPush, clearPendingPushes } from "../lib/sync";
 import type { AppState, PendingConflict, SessionUser } from "../lib/sync";
 import { mergeSnapshots } from "../lib/merge";
 import { recentSales } from "../lib/sales-window";
@@ -73,8 +73,9 @@ export function useBaaraState() {
 
   // Another device saved since our last agreement: fold its work and ours together.
   // Only the same field changed differently on both sides still asks the shopkeeper.
-  const adoptCloud = useCallback((scope: string, cloud: AppState | null, version: string | null, local: AppState): boolean => {
-    const base = readAcknowledged(scope);
+  const adoptCloud = useCallback((scope: string, cloud: AppState | null, version: string | null, local: AppState, appliedPushes: string[] = []): boolean => {
+    // A push applied by the server whose answer was lost is the true common base (AUDIT P1-1).
+    const base = mergeBase(scope, appliedPushes);
     const { state: merged, conflicts, oversold } = mergeSnapshots(base, local, cloud);
     if (conflicts.length) {
       openConflict(scope, { local, cloud, cloudUpdatedAt: version, savedAt: new Date().toISOString(), conflicts });
@@ -83,6 +84,7 @@ export function useBaaraState() {
     if (oversold.length) setSyncNotice(`Vendu sur plusieurs appareils au-delà du stock — ${oversold.join(" ; ")}. Stock mis à 0 : comptez le rayon et corrigez si besoin.`);
     cloudVersionRef.current = version; saveCloudVersion(scope, version);
     if (cloud) { acknowledgeLocal(scope, cloud); acknowledged.current = JSON.stringify(cloud); }
+    clearPendingPushes(scope);
     applyState(merged);
     return true;
   }, [applyState, openConflict]);
@@ -101,8 +103,11 @@ export function useBaaraState() {
     if ("serviceWorker" in navigator && !isLocalPreview)
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
 
-    fetchSnapshot()
-      .then(({ user, snapshot, updatedAt }) => {
+    const lastSession = readLastSession();
+    let pendingIds: string[] = [];
+    try { pendingIds = lastSession ? readPendingPushes(localScopeKey(lastSession.email, lastSession.shopId)).map((row) => row.pushId) : []; } catch { pendingIds = []; }
+    fetchSnapshot(pendingIds)
+      .then(({ user, snapshot, updatedAt, appliedPushes }) => {
         if (cancelled) return;
         const scope = localScopeKey(user.email, user.shopId);
         saveLastSession(user);
@@ -119,11 +124,12 @@ export function useBaaraState() {
         }
         if (cached && hasUnsyncedLocal(scope, cached, snapshot)) {
           // Work done here while offline: merge it with the server copy and send it.
-          if (!adoptCloud(scope, snapshot, updatedAt, cached)) { applyState(cached); return; }
+          if (!adoptCloud(scope, snapshot, updatedAt, cached, appliedPushes)) { applyState(cached); return; }
           setSyncState("synced");
           return;
         }
         cloudVersionRef.current = updatedAt; saveCloudVersion(scope, updatedAt);
+        clearPendingPushes(scope);
         if (snapshot) {
           acknowledgeLocal(scope, snapshot);
           acknowledged.current = JSON.stringify(snapshot);
@@ -182,11 +188,14 @@ export function useBaaraState() {
       }
       inFlight.current = true;
       setSyncState("syncing");
-      pushSnapshot(outgoing, cloudVersionRef.current, shopIdFromScope(identityKey))
+      const earlier = readPendingPushes(identityKey).map((row) => row.pushId);
+      const pushId = crypto.randomUUID();
+      rememberPush(identityKey, { pushId, state: outgoing });
+      pushSnapshot(outgoing, cloudVersionRef.current, shopIdFromScope(identityKey), pushId, earlier)
         .then((outcome) => {
           retryRef.current = 0;
           if (outcome.status === "conflict") {
-            if (!conflictRef.current && adoptCloud(identityKey, outcome.cloud, outcome.updatedAt, latestState.current)) {
+            if (!conflictRef.current && adoptCloud(identityKey, outcome.cloud, outcome.updatedAt, latestState.current, outcome.appliedPushes)) {
               setSyncState("syncing");
               setSyncTick(n => n + 1);
             }
@@ -204,6 +213,7 @@ export function useBaaraState() {
           }
           acknowledged.current = JSON.stringify(committed);
           acknowledgeLocal(identityKey, committed);
+          clearPendingPushes(identityKey);
           if(staged.size){setExpenses(rows=>rows.filter(row=>!staged.has(row.id)));setExpenseDraftNotice(true); window.dispatchEvent(new Event("barafor-expense-drafts"));}
           cloudVersionRef.current = outcome.updatedAt || cloudVersionRef.current;
           saveCloudVersion(identityKey, cloudVersionRef.current);
@@ -215,8 +225,8 @@ export function useBaaraState() {
             // limit: take its stock back and say so.
             setSyncNotice(`Correction de stock non appliquée (limite du profil Caisse : 10 unités) pour ${outcome.corrected.join(", ")}. Les ventes sont bien enregistrées ; demandez au responsable de corriger le stock.`);
             const scope = identityKey;
-            void fetchSnapshot().then(({ snapshot, updatedAt }) => {
-              if (scopeRef.current === scope && !conflictRef.current) adoptCloud(scope, snapshot, updatedAt, latestState.current);
+            void fetchSnapshot(readPendingPushes(scope).map((row) => row.pushId)).then(({ snapshot, updatedAt, appliedPushes }) => {
+              if (scopeRef.current === scope && !conflictRef.current) adoptCloud(scope, snapshot, updatedAt, latestState.current, appliedPushes);
             }).catch(() => undefined);
           }
           void drainOfflineQueue(identityKey);
@@ -251,12 +261,12 @@ export function useBaaraState() {
       if (stopped || !navigator.onLine || document.visibilityState === "hidden" || conflictRef.current || inFlight.current) return;
       inFlight.current = true;
       try {
-        const { user, snapshot, updatedAt } = await fetchSnapshot();
+        const { user, snapshot, updatedAt, appliedPushes } = await fetchSnapshot(readPendingPushes(scopeRef.current).map((row) => row.pushId));
         if (stopped || conflictRef.current) return;
         if (localScopeKey(user.email, user.shopId) !== scopeRef.current) { window.location.reload(); return; }
         saveLastSession(user); applyUser(user);
         if (updatedAt && updatedAt === cloudVersionRef.current) return;
-        if (adoptCloud(scopeRef.current, snapshot, updatedAt, latestState.current)) setSyncState("synced");
+        if (adoptCloud(scopeRef.current, snapshot, updatedAt, latestState.current, appliedPushes)) setSyncState("synced");
       } catch (error) {
         if (error instanceof SyncHttpError && error.status === 401) { clearLastSession(); setSyncError(error.message); setSyncState("error"); }
       } finally {

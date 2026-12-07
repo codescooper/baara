@@ -1,5 +1,6 @@
 "use client";
 
+import { addPayment } from "../lib/credit-ledger";
 import { useState } from "react";
 import type { Credit, JournalEvent } from "../types";
 import { money } from "../lib/utils";
@@ -49,7 +50,7 @@ export function Credits({ items, setItems, onEvent, currency }: Props) {
         <div className="credit-list">
           {items.map((item) => {
             const balance = Math.max(0, item.amount - item.paid);
-            const progress = Math.min(100, (item.paid / item.amount) * 100);
+            const progress = item.amount > 0 ? Math.min(100, (item.paid / item.amount) * 100) : 100;
             return (
               <article key={item.id}>
                 <span className="credit-avatar">
@@ -76,7 +77,7 @@ export function Credits({ items, setItems, onEvent, currency }: Props) {
                 {balance > 0 ? (
                   <button onClick={() => setPayment(item)}>＋ Versement</button>
                 ) : (
-                  <span className="paid-badge">Soldé</span>
+                  <span className="paid-badge">{item.cancelled ? "Annulé" : "Soldé"}</span>
                 )}
               </article>
             );
@@ -94,7 +95,7 @@ export function Credits({ items, setItems, onEvent, currency }: Props) {
           onClose={() => setAdding(false)}
           currency={currency}
           onSave={(credit) => {
-            setItems((list) => [{ ...credit, id: Date.now(), paid: 0 }, ...list]);
+            setItems((list) => [{ ...credit, id: Date.now(), paid: 0, payments: [] }, ...list]);
             onEvent(
               "credit",
               `Crédit accordé à ${credit.customer}`,
@@ -114,9 +115,7 @@ export function Credits({ items, setItems, onEvent, currency }: Props) {
           onSave={(amount) => {
             setItems((list) =>
               list.map((x) =>
-                x.id === payment.id
-                  ? { ...x, paid: Math.min(x.amount, x.paid + amount) }
-                  : x
+                x.id === payment.id ? addPayment(x, amount) : x
               )
             );
             onEvent(

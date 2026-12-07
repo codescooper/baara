@@ -118,6 +118,13 @@ export const userSnapshots = sqliteTable("user_snapshots", {
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+/** Applied sync pushes, so a device whose answer was lost does not count its changes twice. */
+export const syncPushes = sqliteTable("sync_pushes", {
+  ownerId: text("owner_id").notNull(),
+  pushId: text("push_id").notNull(),
+  appliedAt: text("applied_at").notNull(),
+}, table => [index("sync_pushes_owner_applied_idx").on(table.ownerId, table.appliedAt)]);
+
 export const shopSales = sqliteTable("shop_sales", {
   ownerId: text("owner_id").notNull(), saleId: text("sale_id").notNull(), createdAt: text("created_at").notNull(),
   cancelled: integer("cancelled").notNull().default(0), payload: text("payload").notNull(),
