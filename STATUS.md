@@ -1,8 +1,102 @@
 # BARAFOR
 
-**Dernière MAJ : 2026-12-02 — reprise sous Claude Code, CI réparée, sauvegardes locales et prod à jour**
+**Dernière MAJ : 2026-12-07 — passation avant changement de PC (aucun déploiement ce jour)**
 
-## Actualisation vérifiée le 2 décembre 2026
+## Objectif
+
+Application de gestion pour les petits commerces africains (FCFA) : caisse, stock, dépenses,
+crédits clients, reçus avec QR vérifiable, étiquettes QR produits, équipe et rôles, atelier de
+réparation, fonctionnement hors ligne (PWA) avec synchronisation. Offre « BARAFOR Boutique »
+à 10 000 FCFA/mois (paiement GeniusPay prévu, encore désactivé).
+
+## État réel au 7 décembre 2026
+
+- **Production** : https://barafort.awema.cloud sur KVM4 (Docker + Traefik, Next.js standalone,
+  SQLite). Version en ligne : `main` = `ff35909` (PR #18 « Atelier pour l'équipe », déployée le 06/12).
+- **PR ouvertes, non fusionnées, non déployées** :
+  - #19 `claude/soldes-justes` : soldes justes P1-1, P1-2, P1-3, P1-5 (111 tests, 7 e2e OK en local).
+    Son déploiement ajoute la table `sync_pushes` (migration sans modification des données).
+  - #14 `claude/audit-production-ready` : document d'audit « prêt pour la production » (P0/P1/P2).
+- **Sauvegardes** : archive chiffrée (age, clé post-quantique) chaque nuit à 04:20 UTC sur KVM4,
+  copie quotidienne sur Backblaze B2 (bucket privé), rotation 7 j / 4 sem. / 3 mois. Restauration
+  testée depuis le PC le 03/12.
+- **Surveillance** : `health.py` toutes les 5 min (santé, conteneur, sauvegarde, copie B2, disque)
+  et sonde GitHub toutes les 15 min. Canal d'alerte ntfy configuré sur le serveur, **mais personne
+  n'est encore abonné** (App Store bloqué sur l'iPhone du propriétaire).
+- **Déploiement automatique désactivé** : chaque mise en ligne se fait à la main.
+- `baara.awema.cloud` ne résout toujours pas (les connexions y échouent) ; le domaine actif est
+  `barafort.awema.cloud`.
+- Limites produit connues : 1 compte = 1 boutique (pas de multi-boutiques) ; un employé n'appartient
+  qu'à un seul magasin.
+
+## Lancer le projet sur un nouveau PC
+
+Prérequis : Node.js **24.16 ou plus**, npm, Git. Pour les tests navigateur : `npx playwright install`.
+
+```bash
+git clone https://github.com/codescooper/baara.git
+cd baara
+npm ci
+npm run dev          # http://localhost:3000
+npm run check        # lint + types + tests unitaires + build
+npm run test:e2e     # parcours Playwright (optionnel)
+```
+
+Variables d'environnement (noms seulement, voir `.env.example`) : `BAARA_DATA_DIR`,
+`BAARA_MIGRATIONS_DIR`, `BAARA_ALLOW_PLATFORM_AUTH`, `BAARA_TRUST_PROXY_IP`,
+`BAARA_BILLING_ENFORCED`, `BAARA_PAYMENTS_ENABLED`, `BAARA_BETA_INVITES_REQUIRED`,
+`NEXT_PUBLIC_BAARA_BETA_MODE`, `BAARA_PUBLIC_ORIGIN`, `NEXT_PUBLIC_BAARA_PUBLIC_ORIGIN`,
+`BAARA_ADMIN_USER_IDS`, `BAARA_BOOTSTRAP_ADMIN_EMAIL`, `BAARA_BOOTSTRAP_ADMIN_USER_ID`,
+`BAARA_BOOTSTRAP_INVITE_CODE`, `GENIUSPAY_API_KEY`, `GENIUSPAY_API_SECRET`,
+`GENIUSPAY_WEBHOOK_SECRET`, `GENIUSPAY_BASE_URL`, `GENIUSPAY_ENVIRONMENT`, `GOOGLE_CLIENT_ID`,
+`GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_ORIGIN`, `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED`.
+En local, aucune n'est obligatoire pour la démo (paiements et Google désactivés par défaut).
+
+Clés d'exploitation hors Git, à transférer par un moyen sûr (gestionnaire de mots de passe) :
+la clé privée hors serveur des sauvegardes (`*.agekey`), le fichier d'accès en lecture Backblaze
+(`s3-lecture.env`) et le nom du canal ntfy. Ne jamais les commiter (`.gitignore` les exclut).
+
+## Production et déploiement
+
+Procédures : `docs/exploitation/pilote-et-deploiement.md` et
+`docs/exploitation/sauvegarde-et-surveillance.md`, scripts dans `deploy/kvm4/`.
+1. Fusionner la PR sur `main` quand la CI « Qualité » est verte.
+2. Sur KVM4 : `sudo systemctl start awema-barafort-deploy.service` (sauvegarde automatique
+   avant déploiement, puis vérification de `/api/health`).
+3. Mise à jour des scripts d'exploitation seuls : relancer `deploy/kvm4/install-ops.sh`
+   (l'application n'est pas redéployée).
+
+## Prochaines étapes proposées
+
+1. Fusionner puis déployer la PR #19 (erreurs d'argent visibles par les commerçants).
+2. P0-8 : pages légales (CGU, confidentialité, mentions) avec relecture juridique ; bloquant
+   avant d'ouvrir à de vrais commerçants.
+3. P1 sécurité : redirection ouverte après connexion (P1-7), blocage de compte par erreurs de mot
+   de passe (P1-8), faux reçu « vérifié » (P1-9).
+4. P1 performance : synchro qui réécrit tout le catalogue (P1-6), journal de stock bruité (P1-10),
+   ventes non envoyées sur Android saturé (P1-11).
+5. Produit : multi-boutiques (gros chantier, migration de la base), suite de l'atelier
+   (technicien assigné, photos, rendez-vous, notifications client).
+6. Rediriger `baara.awema.cloud` vers `barafort.awema.cloud`.
+
+## Décisions en attente de l'utilisateur
+
+- **PR #19** : fusionner et déployer (avec la migration `sync_pushes`) ou attendre.
+- **PR #14** : fusionner le document d'audit pour en garder la trace.
+- **Alertes sur téléphone** : s'abonner au canal ntfy (application Android, ou `ntfy.sh/app`
+  ajoutée à l'écran d'accueil sur iPhone) ou passer par un bot Telegram.
+- Ordre des chantiers après #19 : légal (P0-8), sécurité P1, ou multi-boutiques.
+
+## Fichiers hors Git sur l'ancien PC
+
+- `output/motion-design-barafor/BARAFOR-publicite-*.gif` et `.mp4` : vidéo publicitaire (24 Mo).
+- `tmp/` : artefacts de recettes et de migration (1,9 Go, jetables). Les deux copies de la source
+  Sites qui s'y trouvaient sont sauvegardées dans les branches
+  `sauvegarde/2026-12-07-sites-account-reset` et `sauvegarde/2026-12-07-sites-migration-20261019`.
+- Le script d'impression d'étiquettes P5 (bureau) est sauvegardé dans la branche
+  `sauvegarde/2026-12-07` (`tools/recette-impression/`).
+
+## Actualisation du 2 décembre 2026 (historique)
 
 - Prod KVM4 sur `898759b` (conteneur `healthy`), `https://barafort.awema.cloud/api/health` et `/connexion` répondent `200`.
 - Next.js 16.4.5 depuis le 27/11 : `npm audit --omit=dev` ne signale plus de vulnérabilité ; la CI exécute désormais cet audit (PR #9).
