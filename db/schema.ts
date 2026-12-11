@@ -125,6 +125,14 @@ export const syncPushes = sqliteTable("sync_pushes", {
   appliedAt: text("applied_at").notNull(),
 }, table => [index("sync_pushes_owner_applied_idx").on(table.ownerId, table.appliedAt)]);
 
+export const shops = sqliteTable("shops", {
+  id: text("id").primaryKey(),
+  ownerUserId: text("owner_user_id").notNull(),
+  name: text("name").notNull(),
+  createdAt: text("created_at").notNull(),
+  archivedAt: text("archived_at"),
+}, table => [index("shops_owner_idx").on(table.ownerUserId)]);
+
 export const shopSales = sqliteTable("shop_sales", {
   ownerId: text("owner_id").notNull(), saleId: text("sale_id").notNull(), createdAt: text("created_at").notNull(),
   cancelled: integer("cancelled").notNull().default(0), payload: text("payload").notNull(),

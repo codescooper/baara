@@ -4,6 +4,7 @@ import type { ShopRole, SyncState } from "../types";
 import { formatFullDate } from "../lib/utils";
 import { roleLabels } from "../lib/permissions";
 import { clearLastSession } from "../lib/sync";
+import { ShopSwitcher } from "./ShopSwitcher";
 
 type Props = {
   title: string;
@@ -39,6 +40,7 @@ export function Topbar({ title, identity, syncState, online, lowStockCount, auth
         <h1>{title}</h1>
       </div>
       <div className="top-actions">
+        <ShopSwitcher online={online} compact />
         {isAdmin && <button className="pilotage-shortcut" type="button" onClick={onOpenPilotage} aria-label="Ouvrir le pilotage et inviter des testeurs"><span>◎</span><b>Pilotage</b></button>}
         {canManageTeam && <button className="team-shortcut" type="button" onClick={onOpenTeam} aria-label="Ouvrir la gestion de mon équipe"><span>♙</span><b>Équipe</b></button>}
         {canManageSubscription && <a className="billing-link" href="/abonnement">Abonnement</a>}

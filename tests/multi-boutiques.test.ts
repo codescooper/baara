@@ -1,0 +1,119 @@
+// Multi-boutiques, lot 1 : un propriétaire ouvre plusieurs boutiques, passe de l'une à
+// l'autre, et chaque boutique garde ses propres données. Un cookie forgé n'ouvre rien.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { register } from "node:module";
+
+import { migrate } from "../server/sqlite.ts";
+import { hashPassword, hashSessionToken, randomHex } from "../app/lib/auth-crypto.ts";
+
+register("./helpers/next-resolve.mjs", import.meta.url);
+const dataDir = await mkdtemp(join(tmpdir(), "barafort-multi-"));
+process.env.BAARA_DATA_DIR = dataDir;
+const { env } = await import("../server/runtime.ts");
+const shopsRoute = await import("../app/api/shops/route.ts");
+const syncRoute = await import("../app/api/sync/route.ts");
+migrate(env.DB, resolve("drizzle"));
+test.after(async () => { env.DB.close(); await rm(dataDir, { recursive: true, force: true }); });
+
+const jar = ((globalThis as typeof globalThis & { __baaraTestCookies?: Record<string, string> }).__baaraTestCookies ||= {}) as Record<string, string>;
+type ShopList = { shops: Array<{ id: string; name: string; role: string; primary: boolean }>; activeId: string | null };
+
+async function account(email: string, withShop = true) {
+  const id = crypto.randomUUID(), salt = randomHex(16);
+  await env.DB.prepare("INSERT INTO local_users(id, name, email, password_hash, password_salt, created_at) VALUES(?, ?, ?, ?, ?, CURRENT_TIMESTAMP)").bind(id, email, email, await hashPassword("motdepasse123", salt), salt).run();
+  const token = randomHex(32);
+  await env.DB.prepare("INSERT INTO local_sessions(token_hash, user_id, expires_at, created_at) VALUES(?, ?, ?, CURRENT_TIMESTAMP)").bind(await hashSessionToken(token), id, new Date(Date.now() + 86_400_000).toISOString()).run();
+  if (withShop) await env.DB.prepare("INSERT INTO user_snapshots(owner_id, owner_email, payload, updated_at) VALUES(?, ?, ?, ?)").bind(id, email, JSON.stringify({ shop: { name: "Cocody", currency: "XOF" }, products: [], sales: [], expenses: [], credits: [] }), new Date().toISOString()).run();
+  return { id, token, use: () => { jar["baara-session"] = token; delete jar["baara-shop"]; } };
+}
+
+const json = (method: string, body: unknown) => new Request("http://localhost/api/shops", { method, headers: { "content-type": "application/json", origin: "http://localhost" }, body: JSON.stringify(body) });
+const list = async () => await (await shopsRoute.GET()).json() as ShopList;
+const cookieOf = (response: Response) => /baara-shop=([^;]+)/.exec(response.headers.get("set-cookie") || "")?.[1];
+const syncUser = async () => (await (await syncRoute.GET(new Request("http://localhost/api/sync"))).json() as { user: { shopId: string; role: string }; snapshot: { shop: { name: string } | null } | null });
+
+test("un propriétaire ouvre une 2e boutique, vide, et y bascule", async () => {
+  const owner = await account("trois-magasins@fixture.test");
+  owner.use();
+  const created = await shopsRoute.POST(json("POST", { name: "Yopougon" }));
+  assert.equal(created.status, 201);
+  const shopId = cookieOf(created)!;
+  assert.ok(shopId && shopId !== owner.id);
+  jar["baara-shop"] = shopId;
+  const listed = await list();
+  assert.deepEqual(listed.shops.map((shop) => [shop.name, shop.role, shop.primary]), [["Cocody", "owner", true], ["Yopougon", "owner", false]]);
+  assert.equal(listed.activeId, shopId);
+  const inNewShop = await syncUser();
+  assert.equal(inNewShop.user.shopId, shopId);
+  assert.equal(inNewShop.user.role, "owner");
+  assert.equal(inNewShop.snapshot?.shop, null, "la nouvelle boutique démarre vide (écran de création)");
+  // Retour sur la première boutique : ses données n'ont pas bougé.
+  const back = await shopsRoute.PUT(json("PUT", { shopId: owner.id }));
+  assert.equal(cookieOf(back), owner.id);
+  jar["baara-shop"] = owner.id;
+  const first = await syncUser();
+  assert.equal(first.user.shopId, owner.id);
+  assert.equal(first.snapshot?.shop?.name, "Cocody");
+});
+
+test("une vente dans une boutique n'atterrit jamais dans l'autre", async () => {
+  const owner = await account("deux-caisses@fixture.test");
+  owner.use();
+  const shopId = cookieOf(await shopsRoute.POST(json("POST", { name: "Marcory" })))!;
+  jar["baara-shop"] = shopId;
+  const version = (await (await syncRoute.GET(new Request("http://localhost/api/sync"))).json() as { updatedAt: string }).updatedAt;
+  const put = await syncRoute.PUT(new Request("http://localhost/api/sync", {
+    method: "PUT", headers: { "content-type": "application/json", "x-barafor-shop": shopId, "x-barafor-version": version },
+    body: JSON.stringify({ shop: { name: "Marcory", currency: "XOF" }, products: [{ id: 1, name: "Écran", emoji: "", price: 15000, cost: 9000, stock: 4, min: 1, unit: "pièce" }], sales: [], expenses: [], credits: [] }),
+  }));
+  assert.equal(put.status, 200, await put.clone().text());
+  // L'ancien onglet resté sur la première boutique est refusé, sans rien écrire.
+  const stale = await syncRoute.PUT(new Request("http://localhost/api/sync", {
+    method: "PUT", headers: { "content-type": "application/json", "x-barafor-shop": owner.id },
+    body: JSON.stringify({ shop: { name: "Cocody", currency: "XOF" }, products: [], sales: [], expenses: [], credits: [] }),
+  }));
+  assert.equal(stale.status, 412);
+  const payloads = await env.DB.prepare("SELECT owner_id, json_array_length(payload, '$.products') AS n FROM user_snapshots WHERE owner_id IN (?, ?)").bind(owner.id, shopId).all<{ owner_id: string; n: number }>();
+  assert.deepEqual(Object.fromEntries(payloads.results.map((row) => [row.owner_id, row.n])), { [owner.id]: 0, [shopId]: 1 });
+});
+
+test("un cookie forgé vers la boutique d'un autre n'ouvre rien", async () => {
+  const victim = await account("victime-multi@fixture.test");
+  victim.use();
+  const victimShop = cookieOf(await shopsRoute.POST(json("POST", { name: "Treichville" })))!;
+  const intruder = await account("intrus-multi@fixture.test");
+  intruder.use();
+  jar["baara-shop"] = victimShop;
+  const seen = await syncUser();
+  assert.equal(seen.user.shopId, intruder.id, "l'intrus reste dans sa propre boutique");
+  assert.equal((await shopsRoute.PUT(json("PUT", { shopId: victimShop }))).status, 403);
+  assert.equal((await shopsRoute.PUT(json("PUT", { shopId: victim.id }))).status, 403);
+});
+
+test("5 boutiques au plus, et un nom lisible", async () => {
+  const owner = await account("cinq-boutiques@fixture.test");
+  owner.use();
+  assert.equal((await shopsRoute.POST(json("POST", { name: " " }))).status, 400);
+  for (const name of ["B2", "B3", "B4", "B5"]) assert.equal((await shopsRoute.POST(json("POST", { name }))).status, 201);
+  assert.equal((await shopsRoute.POST(json("POST", { name: "B6" }))).status, 409);
+  assert.equal((await list()).shops.length, 5);
+});
+
+test("un employé d'une 2e boutique y travaille avec son rôle", async () => {
+  const owner = await account("patron-multi@fixture.test");
+  owner.use();
+  const shopId = cookieOf(await shopsRoute.POST(json("POST", { name: "Adjamé" })))!;
+  const cashier = await account("caissier-adjame@fixture.test", false);
+  await env.DB.prepare("INSERT INTO shop_members(id, shop_owner_id, user_id, role, status, permissions_json, created_by, created_at, updated_at) VALUES(?, ?, ?, 'cashier', 'active', '{}', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    .bind(crypto.randomUUID(), shopId, cashier.id, owner.id).run();
+  cashier.use();
+  const seen = await syncUser();
+  assert.equal(seen.user.shopId, shopId);
+  assert.equal(seen.user.role, "cashier");
+  assert.deepEqual((await list()).shops.map((shop) => [shop.name, shop.role]), [["Adjamé", "cashier"]]);
+});

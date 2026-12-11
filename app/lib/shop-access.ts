@@ -1,7 +1,9 @@
+import { cookies } from "next/headers";
 import { env } from "../../server/runtime.ts";
 import type { ChatGPTUser } from "../chatgpt-auth";
 import type { ShopPermissions, ShopRole } from "../types";
 import { isStaffRole, permissionsForRole } from "./permissions";
+import { ACTIVE_SHOP_COOKIE, extraShopId, isShopId } from "./shops";
 
 export type ShopAccess = {
   ownerId: string;
@@ -49,10 +51,32 @@ const ownsIndependentShop = async (userId: string) => {
   return Boolean(ownTeam);
 };
 
+const ownerAccess = (ownerId: string, ownerEmail: string): ShopAccess =>
+  ({ ownerId, ownerEmail, role: "owner", permissions: permissionsForRole("owner"), activeGrantIds: {} });
+
+async function requestedShop(): Promise<string | null> {
+  try {
+    const value = (await cookies()).get(ACTIVE_SHOP_COOKIE)?.value;
+    return isShopId(value) ? value : null;
+  } catch { return null; }
+}
+
+/** Whether this account owns its first shop (the one carrying the account id). */
+export const ownsFirstShop = (userId: string) => ownsIndependentShop(userId);
+
 export async function getShopAccess(user: ChatGPTUser): Promise<ShopAccessResult> {
+  // Multi-boutiques: the shop picked with the cookie wins when this account owns it.
+  // Anything else (a shop of someone else, an archived one, a forged value) is ignored
+  // and the account lands on its usual shop.
+  const requested = await requestedShop();
+  if (requested && requested !== user.userId && await extraShopId(user.userId, requested)) return ownerAccess(requested, user.email);
+  if (requested === user.userId && await ownsIndependentShop(user.userId)) return ownerAccess(user.userId, user.email);
+
+  // A shop that is not the account's first one has no user row: its owner's e-mail comes
+  // from the shops table.
   const member = await env.DB.prepare(
-    "SELECT m.id, m.shop_owner_id, m.role, m.permissions_json, u.email AS owner_email FROM shop_members m JOIN local_users u ON u.id = m.shop_owner_id WHERE m.user_id = ? AND m.status = 'active' LIMIT 1",
-  ).bind(user.userId).first<{ id: string; shop_owner_id: string; role: string; permissions_json: string | null; owner_email: string }>();
+    "SELECT m.id, m.shop_owner_id, m.role, m.permissions_json, COALESCE(u.email, o.email) AS owner_email FROM shop_members m LEFT JOIN local_users u ON u.id = m.shop_owner_id LEFT JOIN shops s ON s.id = m.shop_owner_id AND s.archived_at IS NULL LEFT JOIN local_users o ON o.id = s.owner_user_id WHERE m.user_id = ? AND m.status = 'active' AND COALESCE(u.email, o.email) IS NOT NULL ORDER BY CASE WHEN m.shop_owner_id = ? THEN 0 ELSE 1 END LIMIT 1",
+  ).bind(user.userId, requested || "").first<{ id: string; shop_owner_id: string; role: string; permissions_json: string | null; owner_email: string }>();
 
   if (member && isStaffRole(member.role)) {
     const role = member.role as ShopRole;
@@ -90,5 +114,5 @@ export async function getShopAccess(user: ChatGPTUser): Promise<ShopAccessResult
     return { denied: true, code: "member_suspended", message: suspendedAccessMessage };
   }
 
-  return { ownerId: user.userId, ownerEmail: user.email, role: "owner", permissions: permissionsForRole("owner"), activeGrantIds: {} };
+  return ownerAccess(user.userId, user.email);
 }
