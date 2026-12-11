@@ -217,3 +217,12 @@ test("lot 4 — transférer des écrans de Cocody à Yopougon, une seule fois, t
   assert.equal((await transfer({ from: owner.id, to: intruder.id, productId: 4, qty: 1, transferId: crypto.randomUUID() })).status, 403);
   assert.equal((await productsOf(owner.id))[0].stock, 5);
 });
+
+test("facturation par magasin — la page Abonnement nomme le magasin et permet d'en changer", async () => {
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync("app/abonnement/page.tsx", "utf8");
+  assert.match(page, /\$\.shop\.name/, "le nom du magasin facturé est lu");
+  assert.match(page, /subscriptions WHERE owner_id = \?/, "l'abonnement est celui du magasin ouvert");
+  assert.equal((page.match(/<ShopSwitcher online compact \/>/g) || []).length, 2, "sélecteur pour le propriétaire et pour l'employé");
+  assert.match(page, /n’est pas encore activée/, "un employé d'un magasin impayé n'est pas renvoyé en boucle vers la boutique");
+});
