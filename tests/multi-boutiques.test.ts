@@ -226,3 +226,12 @@ test("facturation par magasin — la page Abonnement nomme le magasin et permet 
   assert.equal((page.match(/<ShopSwitcher online compact \/>/g) || []).length, 2, "sélecteur pour le propriétaire et pour l'employé");
   assert.match(page, /n’est pas encore activée/, "un employé d'un magasin impayé n'est pas renvoyé en boucle vers la boutique");
 });
+
+test("atelier — le propriétaire peut passer un magasin « Commerce » en atelier de réparation", async () => {
+  const { readFileSync } = await import("node:fs");
+  const app = readFileSync("app/components/BaaraApp.tsx", "utf8");
+  assert.match(app, /state\.role === "owner" && <><ShopSwitcher[^]*<ShopActivity shop=\{state\.shop\} onChange=\{state\.updateShop\} \/>/, "réglage réservé au propriétaire");
+  const { isElectronicsWorkshop, electronicsActivity } = await import("../app/lib/establishment-models.ts");
+  assert.ok(isElectronicsWorkshop(electronicsActivity));
+  assert.match(readFileSync("app/components/ShopActivity.tsx", "utf8"), /value=\{electronicsActivity\}/);
+});
