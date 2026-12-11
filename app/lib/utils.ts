@@ -3,8 +3,9 @@ import type { Expense, Product, Receipt, ReceiptItem } from "../types";
 export const money = (value: number, currency = "FCFA") =>
   `${new Intl.NumberFormat("fr-FR").format(value)} ${currency}`;
 
+// Two tills can sell in the same millisecond: a random suffix keeps both sales (AUDIT P1-5).
 export const generateReceiptId = () =>
-  `BA-${Date.now().toString(36).toUpperCase()}`;
+  `BA-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
 
 export const generateEventReference = () =>
   `BR-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;

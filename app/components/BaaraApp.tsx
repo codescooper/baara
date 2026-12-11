@@ -1,5 +1,6 @@
 "use client";
 
+import { closeSaleCredits } from "../lib/credit-ledger";
 import { useState } from "react";
 import type { BackupData, Expense, Receipt, View } from "../types";
 import { averageBasket, calculateProfit, calculateSalesCost, countSales, decrementStock, restoreSaleStock, speakSummary as speakSummaryFn, todaysExpenses, todaysSales } from "../lib/utils";
@@ -102,7 +103,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
     if (r) {
       if (credit) {
         // A sale on credit is a real sale (stock out, revenue) and a debt to collect.
-        state.updateCredits((list) => [{ id: Date.now(), customer: credit.customer, phone: credit.phone, amount: r.total, paid: 0, due: "", reason: `Vente ${r.id}` }, ...list]);
+        state.updateCredits((list) => [{ id: Date.now(), customer: credit.customer, phone: credit.phone, amount: r.total, paid: 0, payments: [], due: "", reason: `Vente ${r.id}`, saleId: r.id }, ...list]);
         recordAppEvent("credit", `Crédit accordé à ${credit.customer}`, r.total, { saleId: r.id });
       }
       // Decrement stock after checkout
@@ -124,10 +125,15 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
       )
     );
     state.updateProducts((list) => restoreSaleStock(list, sale));
+    // A sale on credit leaves no debt behind once cancelled (AUDIT P1-3).
+    const { refunds } = closeSaleCredits(state.credits, sale.id);
+    state.updateCredits((list) => closeSaleCredits(list, sale.id).credits);
     recordAppEvent("cancellation", `Annulation ${sale.id}`, -sale.total, {
       saleId: sale.id,
     });
-    showToast("Vente annulée et stock rétabli");
+    showToast(refunds.length
+      ? `Vente annulée, stock rétabli et crédit fermé. Déjà versé à rembourser : ${refunds.map((r) => `${r.customer} ${r.paid.toLocaleString("fr-FR")} ${state.shop?.currency || "FCFA"}`).join(", ")}`
+      : "Vente annulée et stock rétabli");
   };
 
   const restoreBackup = (data: BackupData) => {

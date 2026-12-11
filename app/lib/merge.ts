@@ -1,4 +1,6 @@
 import type { AppState } from "./sync";
+import type { Credit, CreditPayment } from "../types";
+import { paymentsOf, unionPayments, withPaidFromPayments } from "./credit-ledger.ts";
 
 // Three-way merge of shop snapshots. `base` is the last copy both this device and the
 // server agreed on (the acknowledged copy), `local` is this device, `cloud` the server.
@@ -8,7 +10,7 @@ import type { AppState } from "./sync";
 
 type Row = { id: string | number } & Record<string, unknown>;
 type FieldRule = (base: unknown, local: unknown, cloud: unknown) => unknown;
-type ListOptions = { label: string; newFirst: boolean; rules?: Record<string, FieldRule>; prefer?: Prefer };
+type ListOptions = { label: string; newFirst: boolean; rules?: Record<string, FieldRule>; prefer?: Prefer; baseless?: string[] };
 
 // `oversold`: products sold on several devices beyond the stock, floored at 0.
 export type MergeResult = { state: AppState; conflicts: string[]; oversold: string[] };
@@ -24,6 +26,8 @@ const numericDelta: FieldRule = (base, local, cloud) => {
 // Same value on both sides is most likely the same repayment already saved on the server.
 const repaymentDelta: FieldRule = (base, local, cloud) => same(local, cloud) ? local : numericDelta(base, local, cloud);
 const sticky: FieldRule = (_base, local, cloud) => local === true || cloud === true;
+// Repayments are kept one by one: both devices' lists are joined, never compared (AUDIT P1-2).
+const paymentUnion: FieldRule = (_base, local, cloud) => unionPayments(local as CreditPayment[] | undefined, cloud as CreditPayment[] | undefined);
 
 type SaleLike = { id: string; cancelled?: boolean; items?: Array<{ productId?: number; qty?: number }> };
 const saleEffect = (sale: SaleLike, sign: number, into: Map<number, number>) => {
@@ -55,13 +59,13 @@ function doubleCountedStock(base: AppState, local: AppState, cloud: AppState) {
   return fix;
 }
 
-function mergeFields(base: Record<string, unknown> | undefined, local: Record<string, unknown>, cloud: Record<string, unknown>, rules: Record<string, FieldRule> = {}, prefer: Prefer = "local") {
+function mergeFields(base: Record<string, unknown> | undefined, local: Record<string, unknown>, cloud: Record<string, unknown>, rules: Record<string, FieldRule> = {}, prefer: Prefer = "local", baseless: string[] = []) {
   const out: Record<string, unknown> = {};
   const conflicting: string[] = [];
   for (const key of new Set([...Object.keys(local), ...Object.keys(cloud)])) {
     const b = base?.[key], l = local[key], c = cloud[key];
     let value: unknown;
-    if (rules[key] && base) value = rules[key](b, l, c);
+    if (rules[key] && (base || baseless.includes(key))) value = rules[key](b, l, c);
     else if (same(l, c)) value = l;
     else if (base && same(l, b)) value = c;
     else if (base && same(c, b)) value = l;
@@ -87,7 +91,7 @@ function mergeList<T extends Row>(base: T[], local: T[], cloud: T[], options: Li
     // Identical copies can still hide two separate changes (two phones each selling one
     // unit both show stock 4): fields with a merge rule are always merged from the base.
     if (same(l, row) && !(b && options.rules)) { merged.push(row); continue; }
-    const { value, conflicting } = mergeFields(b, l, row, options.rules, options.prefer);
+    const { value, conflicting } = mergeFields(b, l, row, options.rules, options.prefer, options.baseless);
     if (conflicting.length) conflicts.push(`${options.label} ${String(row.name ?? row.label ?? row.customer ?? row.id)} : ${conflicting.join(", ")}`);
     merged.push(value as T);
   }
@@ -121,7 +125,8 @@ export function mergeSnapshots(base: AppState | null, local: AppState, cloud: Ap
     products: mergeList(b.products as unknown as Row[], local.products as unknown as Row[], cloud.products as unknown as Row[], { label: "Produit", newFirst: false, rules: { stock: numericDelta }, prefer }, conflicts) as unknown as AppState["products"],
     sales: mergeList(b.sales as unknown as Row[], local.sales as unknown as Row[], cloud.sales as unknown as Row[], { label: "Vente", newFirst: true, rules: { cancelled: sticky }, prefer }, conflicts) as unknown as AppState["sales"],
     expenses: mergeList(b.expenses as unknown as Row[], local.expenses as unknown as Row[], cloud.expenses as unknown as Row[], { label: "Dépense", newFirst: true, prefer }, conflicts) as unknown as AppState["expenses"],
-    credits: mergeList(b.credits as unknown as Row[], local.credits as unknown as Row[], cloud.credits as unknown as Row[], { label: "Crédit", newFirst: true, rules: { paid: repaymentDelta }, prefer }, conflicts) as unknown as AppState["credits"],
+    credits: mergeList(withPaymentLists(b.credits, local.credits, cloud.credits), withPaymentLists(local.credits, b.credits, cloud.credits), withPaymentLists(cloud.credits, b.credits, local.credits),
+      { label: "Crédit", newFirst: true, rules: { paid: repaymentDelta, payments: paymentUnion, cancelled: sticky }, baseless: ["payments", "cancelled"], prefer }, conflicts) as unknown as AppState["credits"],
   };
   const fix = doubleCountedStock(b, local, cloud);
   const oversold: string[] = [];
@@ -138,6 +143,14 @@ export function mergeSnapshots(base: AppState | null, local: AppState, cloud: Ap
     if (stock < 0) { oversold.push(`${product.name} : ${-stock} vendu${-stock > 1 ? "s" : ""} en trop`); return { ...product, stock: 0 }; }
     return extra ? { ...product, stock } : product;
   });
-  state.credits = state.credits.map((credit) => credit.paid > credit.amount ? { ...credit, paid: credit.amount } : credit);
+  // Once a credit has its list of repayments, the paid total follows that list.
+  state.credits = state.credits.map((credit) => withPaidFromPayments(credit)).map((credit) => credit.paid > credit.amount ? { ...credit, paid: credit.amount } : credit);
   return { state, conflicts, oversold };
+}
+
+// A credit known with its repayment list on one side and as a bare total on another
+// (older app version) is converted the same way everywhere before merging.
+function withPaymentLists(list: Credit[], ...others: Credit[][]): Row[] {
+  const listed = new Set(others.flatMap((rows) => rows.filter((credit) => Array.isArray(credit.payments)).map((credit) => credit.id)));
+  return list.map((credit) => !Array.isArray(credit.payments) && listed.has(credit.id) ? { ...credit, payments: paymentsOf(credit) } : credit) as unknown as Row[];
 }

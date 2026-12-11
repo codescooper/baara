@@ -10,9 +10,21 @@ import { getShopAccess, isShopAccessDenied, shopAccessDeniedResponse } from "../
 import { appendAccessAudit } from "../../lib/access-audit";
 import type { ShopPermissions, ShopRole } from "../../types";
 import { recentSales } from "../../lib/sales-window";
+import { closeSaleCredits } from "../../lib/credit-ledger";
+import type { Credit } from "../../types";
 import { archivedSaleIds, archiveCancellationStatements, archiveStatements } from "../../lib/sales-archive";
 
 const MAX_PAYLOAD = 750_000;
+// A device names each push; one whose answer was lost later asks which of its pushes
+// were applied, and merges from that push instead of counting its changes twice (AUDIT P1-1).
+const PUSH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const KEEP_PUSHES = 50;
+async function appliedPushes(ownerId: string, header: string | null) {
+  const ids = (header || "").split(",").map((id) => id.trim()).filter((id) => PUSH_ID.test(id)).slice(0, 5);
+  const applied: string[] = [];
+  for (const id of ids) if (await env.DB.prepare("SELECT 1 AS present FROM sync_pushes WHERE owner_id = ? AND push_id = ?").bind(ownerId, id).first()) applied.push(id);
+  return applied;
+}
 type Snapshot = {
   shop?: { name: string; currency: string };
   products?: Array<{ id: number; name: string; emoji?: string; imageUrl?: string; price: number; cost?: number; stock?: number; min?: number; unit: string; qrId?: string }>;
@@ -207,7 +219,7 @@ async function auditProductChanges(
   if (qr.length) await appendAccessAudit({ ...common, action: "qr_updated", reason: `${qr.length} produit${qr.length > 1 ? "s" : ""} · QR modifié`, after: qr.slice(0, 50), metadata: { role: context.role, actorName: user.displayName, savedAt } });
 }
 
-export async function GET() {
+export async function GET(request?: Request) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentification requise" }, { status: 401 });
   const access = await getShopAccess(user);
@@ -218,6 +230,7 @@ export async function GET() {
     user: publicUser(user, access),
     snapshot: snapshot && !access.permissions.viewSensitiveFinance ? snapshotForPermissions(snapshot, access.permissions) : snapshot,
     updatedAt: row?.updated_at || null,
+    appliedPushes: await appliedPushes(access.ownerId, request?.headers.get("x-barafor-pending") ?? null),
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
@@ -250,6 +263,7 @@ export async function PUT(request: Request) {
         : "Cet appareil doit d'abord charger la dernière version de la boutique. Aucune donnée n'a été écrasée.",
       conflict: true,
       updatedAt: currentVersion.updated_at,
+      appliedPushes: await appliedPushes(access.ownerId, request.headers.get("x-barafor-pending")),
       snapshot: current && access.permissions.viewSensitiveFinance ? current : current ? snapshotForPermissions(current, access.permissions) : null,
     }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
   }
@@ -286,13 +300,21 @@ export async function PUT(request: Request) {
   if (next.sales) next.sales = next.sales.map((sale) => currentSales.get(sale.id)?.cancelled === true && sale.cancelled !== true ? { ...sale, cancelled: true } : sale);
   const newReceipts = (next.sales || []).filter((sale) => !currentSales.has(sale.id) && !archived.has(sale.id));
   const receiptCancels = [...(next.sales || []).filter((sale) => sale.cancelled === true && currentSales.get(sale.id)?.cancelled !== true).map((sale) => sale.id), ...historyCancels];
+  // A cancelled sale on credit leaves no debt, whoever cancels it: a cashier without the
+  // credits right cannot send the closed credit, so the server closes it (AUDIT P1-3).
+  if (Array.isArray(next.credits) && receiptCancels.length) next.credits = receiptCancels.reduce((credits, id) => closeSaleCredits(credits, id).credits, next.credits as Credit[]);
   const catalog = catalogStatements(access.ownerId, next, newReceipts, receiptCancels);
   if (next.sales) next.sales = recentSales(next.sales);
   const payload = JSON.stringify(next);
   if (payload.length > MAX_PAYLOAD) return Response.json({ error: "Données trop volumineuses" }, { status: 413 });
+  const pushId = request.headers.get("x-barafor-push");
+  const pushStatements = pushId && PUSH_ID.test(pushId) ? [
+    env.DB.prepare("INSERT OR IGNORE INTO sync_pushes(owner_id, push_id, applied_at) VALUES(?, ?, ?)").bind(access.ownerId, pushId, savedAt),
+    env.DB.prepare("DELETE FROM sync_pushes WHERE owner_id = ? AND push_id NOT IN (SELECT push_id FROM sync_pushes WHERE owner_id = ? ORDER BY applied_at DESC LIMIT ?)").bind(access.ownerId, access.ownerId, KEEP_PUSHES),
+  ] : [];
   await env.DB.batch([env.DB.prepare(
     "INSERT INTO user_snapshots(owner_id, owner_email, payload, updated_at) VALUES(?, ?, ?, ?) ON CONFLICT(owner_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at",
-  ).bind(access.ownerId, access.ownerEmail, payload, savedAt), ...archiveStatements(access.ownerId, toArchive, savedAt), ...archiveCancellationStatements(access.ownerId, historyCancels, savedAt), ...catalog, ...historicalDrafts]);
+  ).bind(access.ownerId, access.ownerEmail, payload, savedAt), ...archiveStatements(access.ownerId, toArchive, savedAt), ...archiveCancellationStatements(access.ownerId, historyCancels, savedAt), ...catalog, ...historicalDrafts, ...pushStatements]);
   await auditProductChanges(current, next, access, user, savedAt);
   if (access.memberId && JSON.stringify(current.products || []) !== JSON.stringify(next.products || [])) {
     for (const permissionKey of ["adjustStock", "manageCatalog", "manageQr"] as const) {

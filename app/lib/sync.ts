@@ -41,6 +41,30 @@ export function readAcknowledged(key: string): AppState | null {
   try { const raw = localStorage.getItem(acknowledgementKey(key)); return raw ? JSON.parse(raw) as AppState : null; } catch { return null; }
 }
 
+// Pushes sent but not yet confirmed (AUDIT P1-1). If the answer of a push is lost, the
+// server may have applied it anyway: it then says so, and the next merge starts from what
+// was sent instead of the older acknowledged copy, so nothing is counted twice.
+export type PendingPush = { pushId: string; state: AppState };
+const pendingKey = (key: string) => `baara-sync-pending:${key}`;
+const MAX_PENDING = 3;
+export function readPendingPushes(key: string): PendingPush[] {
+  try { const rows = JSON.parse(localStorage.getItem(pendingKey(key)) || "[]"); return Array.isArray(rows) ? rows.filter((row) => typeof row?.pushId === "string" && row.state) : []; } catch { return []; }
+}
+export function rememberPush(key: string, push: PendingPush) {
+  const rows = [...readPendingPushes(key), push].slice(-MAX_PENDING);
+  // Storage full: the push still goes out, only the lost-answer protection is skipped.
+  try { localStorage.setItem(pendingKey(key), JSON.stringify(rows)); } catch { try { localStorage.setItem(pendingKey(key), JSON.stringify([push])); } catch { /* best effort */ } }
+}
+export function clearPendingPushes(key: string) {
+  try { localStorage.removeItem(pendingKey(key)); } catch { /* best effort */ }
+}
+/** Base for the next merge: the latest push the server says it applied, else the acknowledged copy. */
+export function mergeBase(key: string, applied: string[] = []): AppState | null {
+  const done = readPendingPushes(key).filter((row) => applied.includes(row.pushId));
+  return done.length ? done[done.length - 1].state : readAcknowledged(key);
+}
+const pendingHeader = (ids: string[]): Record<string, string> => ids.length ? { "x-barafor-pending": ids.join(",") } : {};
+
 // Last server revision and signed-in scope, kept so the shop still opens without network.
 const versionKey = (key: string) => `baara-sync-version:${key}`;
 export function saveCloudVersion(key: string, version: string | null) {
@@ -93,12 +117,13 @@ export const saveLocal = (key: string, state: AppState): void => {
   }
 };
 
-export const fetchSnapshot = async (): Promise<{
+export const fetchSnapshot = async (pendingIds: string[] = []): Promise<{
   user: { shopId: string; email: string; name: string; provider: "chatgpt" | "local"; isAdmin: boolean; role: ShopRole; permissions: ShopPermissions };
   snapshot: AppState | null;
   updatedAt: string | null;
+  appliedPushes: string[];
 }> => {
-  const response = await fetch("/api/sync");
+  const response = await fetch("/api/sync", { headers: pendingHeader(pendingIds) });
   if (!response.ok) {
     let message = "Impossible de récupérer vos données. Vérifiez votre connexion.";
     try { const body = await response.json() as { error?: unknown }; if (typeof body.error === "string") message = body.error; } catch { /* keep default */ }
@@ -119,29 +144,32 @@ export const fetchSnapshot = async (): Promise<{
     },
     snapshot: cloud.snapshot || null,
     updatedAt: typeof (cloud as { updatedAt?: unknown }).updatedAt === "string" ? (cloud as { updatedAt: string }).updatedAt : null,
+    appliedPushes: appliedList((cloud as { appliedPushes?: unknown }).appliedPushes),
   };
 };
 
 export type PushOutcome =
   | { status: "synced"; updatedAt: string; stagedExpenseIds?: number[]; corrected?: string[] }
-  | { status: "conflict"; updatedAt: string | null; cloud: AppState | null };
+  | { status: "conflict"; updatedAt: string | null; cloud: AppState | null; appliedPushes: string[] };
+const appliedList = (value: unknown) => Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
 
 // A 409 is data, not a dead end: the server revision and state travel back with the
 // refusal so the shopkeeper can choose what to keep (AUDIT D1).
-export const pushSnapshot = async (state: AppState, expectedVersion: string | null, shopId: string): Promise<PushOutcome> => {
+export const pushSnapshot = async (state: AppState, expectedVersion: string | null, shopId: string, pushId?: string, pendingIds: string[] = []): Promise<PushOutcome> => {
   const response = await fetch("/api/sync", {
     method: "PUT",
-    headers: { "content-type": "application/json", "x-barafor-shop": shopId, ...(expectedVersion ? { "x-barafor-version": expectedVersion } : {}) },
+    headers: { "content-type": "application/json", "x-barafor-shop": shopId, ...(expectedVersion ? { "x-barafor-version": expectedVersion } : {}), ...(pushId ? { "x-barafor-push": pushId } : {}), ...pendingHeader(pendingIds) },
     body: JSON.stringify(state),
   });
   if (response.status === 409) {
     const raw = await response.text();
-    let payload: { updatedAt?: unknown; snapshot?: unknown } = {};
+    let payload: { updatedAt?: unknown; snapshot?: unknown; appliedPushes?: unknown } = {};
     try { payload = raw ? JSON.parse(raw) as typeof payload : {}; } catch { payload = {}; }
     return {
       status: "conflict",
       updatedAt: typeof payload.updatedAt === "string" ? payload.updatedAt : null,
       cloud: (payload.snapshot as AppState | null) ?? null,
+      appliedPushes: appliedList(payload.appliedPushes),
     };
   }
   if (response.status === 401) throw new SyncHttpError("Votre session a expiré. Reconnectez-vous : vos données restent sur cet appareil.", 401);
