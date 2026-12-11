@@ -148,6 +148,13 @@
       "when": 1795878400000,
       "tag": "0021_sync_pushes",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1797000000000,
+      "tag": "0022_shops",
+      "breakpoints": true
     }
   ]
 }

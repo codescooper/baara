@@ -12,6 +12,7 @@ import { useToast } from "../hooks/useToast";
 import { useGuidedOnboarding } from "../hooks/useGuidedOnboarding";
 
 import { Sidebar } from "./Sidebar";
+import { ShopSwitcher } from "./ShopSwitcher";
 import { Topbar } from "./Topbar";
 import { MobileNav } from "./MobileNav";
 import { Dashboard } from "./Dashboard";
@@ -335,7 +336,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
             />
           )}
           {view === "aide" && <>{state.role==="owner"&&<p><Link href="/support-boutique">Assistance boutique</Link> · <Link href="/clients-boutique">Clients de la boutique</Link></p>}<HelpCenter initialCategory={helpCategory} guideViews={guideViews} onOpenGuide={openGuide} /></>}
-          {view === "equipe" && state.permissions.manageTeam && <TeamManagement />}
+          {view === "equipe" && state.permissions.manageTeam && <>{state.role === "owner" && <ShopSwitcher online={state.online} />}<TeamManagement /></>}
           {view === "pilotage" && <section className="panel"><h2>Administration Barrafort</h2><Link href="/administration">Ouvrir le portail Administration</Link></section>}
           {view === "ecosysteme" && <Ecosystem onOpen={setView} />}
           {view === "langues" && <Languages />}
