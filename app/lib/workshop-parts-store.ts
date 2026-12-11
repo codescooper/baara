@@ -1,17 +1,14 @@
 import type { LocalDatabase } from "../../server/sqlite.ts";
 import { RepairError } from "./bej-repairs.ts";
 import { modelKey, type DeviceModel, type WorkshopPart, type WorkshopProduct } from "./workshop-models.ts";
+import { DEVICE_CATALOG } from "./device-catalog.ts";
 
-const catalog: [string, string[]][] = [
-  // https://support.apple.com/en-us/108044
-  ["Apple", ["iPhone 11", "iPhone 11 Pro", "iPhone 12", "iPhone 12 mini", "iPhone 13", "iPhone 13 Pro", "iPhone 14", "iPhone 15", "iPhone 16"]],
-  // https://www.samsung.com/au/mobile/buying-guide/best-samsung-a-series-phone/
-  ["Samsung", ["Galaxy A14 5G", "Galaxy A15 5G", "Galaxy A16 5G"]],
-];
+const defaults: DeviceModel[] = DEVICE_CATALOG.flatMap(([brand, names]) => names.map(model => ({ brand, model, id: modelKey(brand, model) })));
 export function listModels(db: LocalDatabase, owner: string): DeviceModel[] {
-  const defaults = catalog.flatMap(([brand, names]) => names.map(model => ({ brand, model, id: modelKey(brand, model) })));
   const own = db.connection.prepare("SELECT model_id AS id,brand,model FROM workshop_models WHERE owner_id=?").all(owner) as DeviceModel[];
-  return [...defaults, ...own].sort((a, b) => a.brand.localeCompare(b.brand, "fr") || a.model.localeCompare(b.model, "fr", { numeric: true }));
+  // A model the shop added before it entered the built-in catalogue is listed once.
+  const ids = new Set(defaults.map(row => row.id));
+  return [...defaults, ...own.filter(row => !ids.has(row.id))].sort((a, b) => a.brand.localeCompare(b.brand, "fr") || a.model.localeCompare(b.model, "fr", { numeric: true }));
 }
 
 function label(raw: unknown, name: string, min: number, max: number) {

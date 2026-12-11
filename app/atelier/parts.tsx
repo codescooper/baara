@@ -1,26 +1,67 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useId, useState } from "react";
 import { compatibleParts, labelKey, modelKey, type DeviceModel, type WorkshopPart, type WorkshopProduct } from "../lib/workshop-models";
 
 export type PartsData = { models: DeviceModel[]; products: WorkshopProduct[]; parts: WorkshopPart[] };
 export const emptyParts: PartsData = { models: [], products: [], parts: [] };
-export function DevicePicker({ catalog, value, onChange, prefix = "" }: {
-  catalog: DeviceModel[]; value: string; onChange: (value:string) => void; prefix?: string;
+// Brand then model, each one a search field: type a few letters, pick a suggestion, or add
+// what is missing in one tap (the shop's own catalogue). The model field only suggests the
+// models of the chosen brand. `value` is the chosen model id ("" while nothing is chosen).
+export function DevicePicker({ catalog, value, onChange, onAdd, prefix = "", busy = false }: {
+  catalog: DeviceModel[]; value: string; onChange: (value:string) => void;
+  onAdd?: (brand: string, model: string) => Promise<void>; prefix?: string; busy?: boolean;
 }) {
-  const [selectedBrand,setBrand] = useState("");
-  const brands = [...new Map(catalog.map(pair=>[labelKey(pair.brand),pair.brand]))];
-  const brand = value ? labelKey(catalog.find(pair=>pair.id===value)?.brand ?? "") : selectedBrand;
-  return <div className="bej-device">
-    <label>{prefix}Marque de l’appareil<select value={brand} onChange={e=>{setBrand(e.target.value);onChange("");}}>
-      <option value="">Choisir une marque</option>
-      {brands.map(([key,name])=><option key={key} value={key}>{name}</option>)}
-    </select></label>
-    <label>{prefix}Modèle de l’appareil<select value={value} onChange={e=>onChange(e.target.value)} disabled={!brand}>
-      <option value="">Choisir un modèle</option>
-      {catalog.filter(pair=>labelKey(pair.brand)===brand).map(pair=><option value={pair.id} key={pair.id}>{pair.model}</option>)}
-    </select></label>
+  const chosen = catalog.find(pair=>pair.id===value);
+  const [brandText,setBrandText] = useState(chosen?.brand ?? "");
+  const [modelText,setModelText] = useState(chosen?.model ?? "");
+  const [open,setOpen] = useState<"brand"|"model"|null>(null);
+  const uid = useId();
+  const brands = [...new Map(catalog.map(pair=>[labelKey(pair.brand),pair.brand])).values()];
+  const brandKey = labelKey(brandText);
+  const knownBrand = brands.find(name=>labelKey(name)===brandKey);
+  const brandMatches = brands.filter(name=>labelKey(name).includes(brandKey)).slice(0,8);
+  const models = catalog.filter(pair=>labelKey(pair.brand)===brandKey);
+  const modelKeyText = labelKey(modelText);
+  const words = modelKeyText.split(" ").filter(Boolean);
+  const modelMatches = models.filter(pair=>words.every(word=>labelKey(pair.model).includes(word))).slice(0,8);
+  const exactModel = models.find(pair=>labelKey(pair.model)===modelKeyText);
+  const canAdd = Boolean(onAdd) && brandText.trim().length>0 && modelText.trim().length>0 && !exactModel;
+  const pickBrand = (name:string) => { setBrandText(name); setModelText(""); onChange(""); setOpen("model"); };
+  const pickModel = (pair:DeviceModel) => { setBrandText(pair.brand); setModelText(pair.model); onChange(pair.id); setOpen(null); };
+  const add = async () => {
+    if (!onAdd || !canAdd) return;
+    const brand = knownBrand ?? brandText.trim(), model = modelText.trim();
+    await onAdd(brand, model);
+    setBrandText(brand); setModelText(model); onChange(modelKey(brand, model)); setOpen(null);
+  };
+  return <div className="bej-device" onBlur={e=>{ if(!e.currentTarget.contains(e.relatedTarget as Node|null)) setOpen(null); }}>
+    <div className="bej-combo">
+      <label>{prefix}Marque de l’appareil
+        <input value={brandText} autoComplete="off" placeholder="Ex. Samsung, Tecno, Apple…" role="combobox" aria-controls={uid+"b"} aria-expanded={open==="brand"} aria-autocomplete="list"
+          onFocus={()=>setOpen("brand")}
+          onChange={e=>{ setBrandText(e.target.value); setModelText(""); onChange(""); setOpen("brand"); }}/>
+      </label>
+      {open==="brand" && <ul id={uid+"b"} onMouseDown={e=>e.preventDefault()} className="bej-suggest" role="listbox" aria-label={prefix+"Marques proposées"}>
+        {brandMatches.map(name=><li key={name}><button type="button" role="option" aria-selected={name===knownBrand} className="bej-suggest-item" onClick={()=>pickBrand(name)}>{name}</button></li>)}
+        {brandText.trim() && !knownBrand && <li className="bej-suggest-note">Nouvelle marque « {brandText.trim()} » : saisissez le modèle pour l’ajouter.</li>}
+      </ul>}
+    </div>
+    <div className="bej-combo">
+      <label>{prefix}Modèle de l’appareil
+        <input value={modelText} autoComplete="off" disabled={!brandText.trim()} placeholder={knownBrand ? "Ex. "+(models[0]?.model ?? "modèle") : "Choisissez d’abord la marque"} role="combobox" aria-controls={uid+"m"} aria-expanded={open==="model"} aria-autocomplete="list"
+          onFocus={()=>setOpen("model")}
+          onChange={e=>{ setModelText(e.target.value); const exact=models.find(pair=>labelKey(pair.model)===labelKey(e.target.value)); onChange(exact?.id ?? ""); setOpen("model"); }}
+          onKeyDown={e=>{ if(e.key==="Enter"){ e.preventDefault(); if(exactModel) pickModel(exactModel); else if(modelMatches.length===1 && modelText.trim()) pickModel(modelMatches[0]); else void add(); } }}/>
+      </label>
+      {open==="model" && brandText.trim() && <ul id={uid+"m"} onMouseDown={e=>e.preventDefault()} className="bej-suggest" role="listbox" aria-label={prefix+"Modèles proposés"}>
+        {modelMatches.map(pair=><li key={pair.id}><button type="button" role="option" aria-selected={pair.id===value} className="bej-suggest-item" onClick={()=>pickModel(pair)}>{pair.model}</button></li>)}
+        {canAdd && <li><button type="button" className="bej-suggest-item bej-suggest-add" disabled={busy} onClick={()=>void add()}>+ Ajouter « {(knownBrand ?? brandText.trim())+" "+modelText.trim()} »</button></li>}
+        {!modelMatches.length && !canAdd && <li className="bej-suggest-note">{models.length ? "Tapez le nom du modèle." : "Aucun modèle connu pour cette marque : tapez-le pour l’ajouter."}</li>}
+      </ul>}
+    </div>
+    {value && chosen && <p className="bej-device-chosen" role="status">✓ {chosen.brand} {chosen.model}</p>}
   </div>;
 }
 
@@ -36,25 +77,7 @@ export function MatchingParts({ data, modelId }: { data: PartsData; modelId: str
   </div>;
 }
 
-export function ManualModel({ onSave, busy }: {onSave: (brand: string, model: string, id: string)=>void; busy:boolean}) {
-  function submit(e:FormEvent<HTMLFormElement>){
-    e.preventDefault();
-    const fields = new FormData(e.currentTarget);
-    const brand=String(fields.get("brand")), model=String(fields.get("model"));
-    onSave(brand,model,modelKey(brand,model));
-  }
-  return <details className="bej-model-add">
-    <summary>Ajouter une marque ou un modèle absent</summary>
-    <form className="bej-form" onSubmit={submit}>
-      <p>Le modèle ajouté apparaît uniquement dans cette boutique.</p>
-      <label>Nouvelle marque ou marque existante<input name="brand" required maxLength={60} placeholder="Ex. Samsung"/></label>
-      <label>Nouveau modèle<input name="model" required maxLength={80} placeholder="Ex. Galaxy A26 5G"/></label>
-      <button disabled={busy}>Ajouter le modèle</button>
-    </form>
-  </details>;
-}
-
-export function PartsEditor({ data, busy, onSave }: { data: PartsData; busy: boolean; onSave:(part: WorkshopPart)=>void }) {
+export function PartsEditor({ data, busy, onSave, onAddModel }: { data: PartsData; busy: boolean; onSave:(part: WorkshopPart)=>void; onAddModel?: (brand: string, model: string) => Promise<void> }) {
   const [chosen,setChosen] = useState("");
   const product = data.products.find(item=>String(item.id)===chosen);
   const part = data.parts.find(item=>item.productId===product?.id);
@@ -65,17 +88,17 @@ export function PartsEditor({ data, busy, onSave }: { data: PartsData; busy: boo
       <option value="">Choisir un article</option>
       {data.products.map(item=><option key={item.id} value={item.id}>{item.name} · #{item.id} · {item.stock} en stock</option>)}
     </select></label>
-    {product&&<PartEditorForm key={product.id+":"+(part?.revision??0)} current={part??{productId:product.id,location:"",models:[],revision:0}} catalog={data.models} busy={busy} onSave={onSave}/>}
+    {product&&<PartEditorForm key={product.id+":"+(part?.revision??0)} current={part??{productId:product.id,location:"",models:[],revision:0}} catalog={data.models} busy={busy} onSave={onSave} onAddModel={onAddModel}/>}
     {!data.products.length&&<p>Aucun article synchronisé disponible. Créez un article dans Stock, puis actualisez l’atelier.</p>}
   </details>;
 }
-function PartEditorForm({ current, catalog, busy, onSave }: {current:WorkshopPart;catalog:DeviceModel[];busy:boolean;onSave:(part:WorkshopPart)=>void}){
+function PartEditorForm({ current, catalog, busy, onSave, onAddModel }: {current:WorkshopPart;catalog:DeviceModel[];busy:boolean;onSave:(part:WorkshopPart)=>void;onAddModel?:(brand:string,model:string)=>Promise<void>}){
   const [location,setLocation] = useState(current.location);
   const [links,setLinks] = useState(current.models);
   const [candidate,setCandidate] = useState("");
   return <form onSubmit={e=>{e.preventDefault();onSave({...current,location,models:links});}}>
     <label>Rangement de la pièce<input value={location} onChange={e=>setLocation(e.target.value)} maxLength={100} placeholder="Ex. Armoire B, tiroir 3"/></label>
-    <DevicePicker catalog={catalog} value={candidate} onChange={setCandidate} prefix="Pièce : "/>
+    <DevicePicker key={links.length} catalog={catalog} value={candidate} onChange={setCandidate} onAdd={onAddModel} busy={busy} prefix="Pièce : "/>
     <button type="button" className="bej-secondary" disabled={!candidate||links.includes(candidate)||links.length>=30} onClick={()=>{setLinks([...links,candidate]);setCandidate("");}}>Associer le modèle</button>
     {links.length>0&&<ul aria-label="Modèles compatibles déclarés">{links.map(id=>{
       const entry=catalog.find(item=>item.id===id);
