@@ -61,7 +61,22 @@ export const clientAddressKey = (request: Request): string => {
     .map((hop) => hop.trim())
     .filter(Boolean);
   const hop = hops[hops.length - 1] || "";
-  return /^[0-9a-fA-F:.]{3,64}$/.test(hop) ? hop.toLowerCase() : "untrusted-proxy";
+  return /^[0-9a-fA-F:.]{3,64}$/.test(hop) ? addressGroup(hop.toLowerCase()) : "untrusted-proxy";
+};
+
+// One IPv6 subscriber usually owns a whole /64: counting each address apart would let
+// one phone rotate addresses and look like many people (AUDIT P1-8).
+export const addressGroup = (address: string): string => {
+  if (!address.includes(":")) return address;
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(address);
+  if (mapped) return mapped[1];
+  const [head, tail = ""] = address.split("::");
+  const left = head ? head.split(":") : [];
+  const right = address.includes("::") && tail ? tail.split(":") : [];
+  if (right.some((part) => part.includes(".")) || left.some((part) => part.includes("."))) return address;
+  const groups = address.includes("::") ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
+  if (groups.length !== 8) return address;
+  return `${groups.slice(0, 4).map((part) => (parseInt(part, 16) || 0).toString(16)).join(":")}::/64`;
 };
 
 export type RateBucket = { scope: string; identity: string; limit: number };
@@ -112,6 +127,14 @@ export const clearRateFailures = async (buckets: RateBucket[]) => {
   for (const bucket of buckets) {
     await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash = ?").bind(await bucketKey(bucket)).run();
   }
+};
+
+// Which counters refuse a sign-in. The (account, address) pair blocks before the password
+// is even checked. The account-wide ceiling only ever refuses a WRONG password: counting
+// failures from four addresses must never lock the real owner out (AUDIT P1-8).
+export const loginLimits = async (request: Request, email: string) => {
+  const [pair, account] = loginRateBuckets(request, email);
+  return { pair: await isRateLimited([pair]), account: await isRateLimited([account]) };
 };
 
 export const isAuthRateLimited = async (request: Request, email: string, limit = 5) => {

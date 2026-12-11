@@ -92,7 +92,7 @@ export async function GET(request: Request) {
       id: row.id,
       event_type: row.event_type,
       label: row.label,
-      amount: row.amount,
+      amount: sale ? Math.round(sale.total) : row.amount,
       reference: row.reference,
       created_at: row.created_at,
       metadata: {
@@ -101,6 +101,7 @@ export async function GET(request: Request) {
         actorName: row.actor_name || row.actor_email,
         actorRole: role,
         method: typeof raw.method === "string" ? raw.method : undefined,
+        ...(row.event_type === "sale" && !sale ? { saleUnconfirmed: true } : {}),
         ...(access.permissions.viewSensitiveFinance && row.event_type === "sale" ? {
           purchaseCost,
           saleAmount: Math.round(sale?.total ?? row.amount),
@@ -172,10 +173,24 @@ export async function POST(request: Request) {
     if (recovered) return Response.json({ok:true, discarded:true}, {status:200});
   }
 
+  // A "sale" line is tied to one sale id, once (AUDIT P1-9): its label is fixed, a replay
+  // returns the first line, and its amount comes from the archived sale when there is one.
+  // The journal flags a line whose sale never reached the server.
+  let amount = Math.round(body.amount);
+  let label = String(body.label).trim().slice(0, 160);
+  if (body.eventType === "sale") {
+    const saleId = "saleId" in metadata ? metadata.saleId : undefined;
+    if (typeof saleId !== "string" || !/^[A-Za-z0-9-]{3,80}$/.test(saleId)) return Response.json({ error: "Vente inconnue" }, { status: 400 });
+    const existing = await env.DB.prepare("SELECT reference FROM transaction_events WHERE owner_id = ? AND event_type = 'sale' AND json_extract(metadata, '$.saleId') = ? LIMIT 1")
+      .bind(access.ownerId, saleId).first<{ reference: string }>();
+    if (existing) return Response.json({ ok: true, reference: existing.reference }, { status: 200 });
+    const archived = (await archivedSalesById<StoredSale>(access.ownerId, [saleId])).get(saleId);
+    if (archived && typeof archived.total === "number") amount = Math.round(archived.total);
+    label = `Vente ${saleId}`;
+  }
   const reference = `BR-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
-  const label = String(body.label).trim().slice(0, 160);
   await env.DB.prepare("INSERT INTO transaction_events(owner_id, owner_email, event_type, label, amount, reference, metadata, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
-    .bind(access.ownerId, user.email, body.eventType, label, Math.round(body.amount), reference,
+    .bind(access.ownerId, user.email, body.eventType, label, amount, reference,
       JSON.stringify({ ...(body.metadata && typeof body.metadata === "object" ? body.metadata : {}), performedBy: user.email, role: access.role }).slice(0, 20000)).run();
 
   if (access.memberId) {

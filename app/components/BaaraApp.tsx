@@ -348,7 +348,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
             receipt={receipt}
             shop={state.shop}
             onIssueClaim={async()=>{
-              await publishReceipt(receipt,state.shop!,state.identityKey);
+              if(!await publishReceipt(receipt,state.shop!,state.identityKey))throw new Error("La vente est en cours d’envoi. Réessayez dans quelques secondes.");
               const response=await fetch("/api/shop-customers",{method:"POST",cache:"no-store",headers:{"content-type":"application/json","x-barafor-shop":shopIdFromScope(state.identityKey)},body:JSON.stringify({action:"issue",receipt:receipt.qrToken})});
               const data=await response.json();
               if(!response.ok||typeof data.proof!=="string")throw new Error(data.error||"Code non disponible.");

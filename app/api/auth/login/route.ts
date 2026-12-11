@@ -5,9 +5,8 @@ import {
   createSessionValues,
   clientAddressKey,
   hashPassword,
-  isRateLimited,
+  loginLimits,
   isSameOrigin,
-  loginRateBuckets,
   localSessionCookie,
   normalizeEmail,
   recordAuthFailure,
@@ -37,11 +36,12 @@ async function login(request: Request) {
   // Two separate counters: the (account, address) pair stops a burst aimed at one
   // victim, the account ceiling catches distributed attempts. The answer stays 429 for
   // every address, so it never reveals whether the account exists.
-  const limited = await isRateLimited(loginRateBuckets(request, email));
-  // Without a verified client address, attacker failures must not lock out the
-  // legitimate account owner. The correct password remains accepted, while
-  // failed attempts keep their account ceiling and uniform 429 response.
-  if (limited && clientAddressKey(request) !== "untrusted-proxy") return tooManyAttempts();
+  const limits = await loginLimits(request, email);
+  // Only this address's own burst is refused before the password check. The account
+  // ceiling never refuses the right password (AUDIT P1-8); without a verified client
+  // address every visitor shares one pair, so even that one waits for the password.
+  if (limits.pair && clientAddressKey(request) !== "untrusted-proxy") return tooManyAttempts();
+  const limited = limits.pair || limits.account;
   const user = await env.DB.prepare(
     "SELECT id, password_hash, password_salt FROM local_users u WHERE email = ? AND NOT EXISTS(SELECT 1 FROM platform_suspensions b WHERE b.user_id=u.id) LIMIT 1",
   )

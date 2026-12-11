@@ -123,6 +123,7 @@ export type JournalEvent = {
     expenseOccurredOn?: string;
     expenseRecordedAt?: string;
     expenseCurrency?: string;
+    saleUnconfirmed?: boolean;
   };
 };
 
