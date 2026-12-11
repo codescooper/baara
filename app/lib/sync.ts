@@ -228,13 +228,16 @@ export const resolveConflict = (
 ): ConflictDecision =>
   ({ state: mergeSnapshots(base, conflict.local, conflict.cloud, choice).state, version: conflict.cloudUpdatedAt, push: true });
 
-export const publishReceipt = async (receipt: Receipt, shop: Shop, scope: string): Promise<void> => {
+// Resolves to false while the sale is not synced yet: the server only publishes a receipt
+// copied from a sale it has archived, and the next synchronisation will publish it.
+export const publishReceipt = async (receipt: Receipt, shop: Shop, scope: string): Promise<boolean> => {
   const response = await fetch("/api/receipts", {
     method: "POST",
     headers: { "content-type": "application/json", "x-barafor-shop": shopIdFromScope(scope) },
     body: JSON.stringify({ receipt, shop }),
   });
-  await readApiJson<{ ok?: boolean }>(response, "Le reçu sera publié à la prochaine synchronisation.");
+  const data = await readApiJson<{ ok?: boolean; pending?: boolean }>(response, "Le reçu sera publié à la prochaine synchronisation.");
+  return !data.pending;
 };
 
 export const recordEvent = async (

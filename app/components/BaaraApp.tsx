@@ -348,7 +348,14 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
             receipt={receipt}
             shop={state.shop}
             onIssueClaim={async()=>{
-              await publishReceipt(receipt,state.shop!,state.identityKey);
+              // The server only vouches for a sale it has received: right after checkout the
+              // synchronisation may still be sending it, so wait for it a little.
+              let published=false;
+              for(let attempt=0;attempt<10&&!published;attempt++){
+                if(attempt)await new Promise((done)=>setTimeout(done,1500));
+                published=await publishReceipt(receipt,state.shop!,state.identityKey);
+              }
+              if(!published)throw new Error("La vente n’est pas encore arrivée sur le serveur. Vérifiez la connexion puis réessayez.");
               const response=await fetch("/api/shop-customers",{method:"POST",cache:"no-store",headers:{"content-type":"application/json","x-barafor-shop":shopIdFromScope(state.identityKey)},body:JSON.stringify({action:"issue",receipt:receipt.qrToken})});
               const data=await response.json();
               if(!response.ok||typeof data.proof!=="string")throw new Error(data.error||"Code non disponible.");

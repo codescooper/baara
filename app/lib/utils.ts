@@ -5,7 +5,7 @@ export const money = (value: number, currency = "FCFA") =>
 
 // Two tills can sell in the same millisecond: a random suffix keeps both sales (AUDIT P1-5).
 export const generateReceiptId = () =>
-  `BA-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
+  `BA-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
 export const generateEventReference = () =>
   `BR-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
