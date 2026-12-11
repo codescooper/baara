@@ -3,7 +3,7 @@
 import { closeSaleCredits } from "../lib/credit-ledger";
 import { useState } from "react";
 import type { BackupData, Expense, Receipt, View } from "../types";
-import { averageBasket, calculateProfit, calculateSalesCost, countSales, decrementStock, restoreSaleStock, speakSummary as speakSummaryFn, todaysExpenses, todaysSales } from "../lib/utils";
+import { averageBasket, calculateProfit, calculateSalesCost, countSales, decrementStock, restoreSaleStock, speakSummary as speakSummaryFn, todaysExpenses, todaysRepayments, todaysSales } from "../lib/utils";
 import { publishReceipt, recordEvent, shopIdFromScope } from "../lib/sync";
 import { loadRestoreCheckpoint, saveRestoreCheckpoint } from "../lib/restore";
 import { useBaaraState } from "../hooks/useBaaraState";
@@ -170,6 +170,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
       cash,
       mobile: byMethod("Mobile money"),
       credit: byMethod("Crédit"),
+      repaid: todaysRepayments(state.credits),
       // Staff see products without purchase cost: their profit figure would be wrong.
       ...(state.permissions.viewSensitiveFinance ? { profit } : {}),
     });

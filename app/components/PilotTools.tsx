@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { BackupData, Shop, Product, Expense, Receipt, Credit } from "../types";
-import { money } from "../lib/utils";
+import { money, todaysRepayments } from "../lib/utils";
 import { parseBackup } from "../lib/backup";
 
 type Props = {
@@ -73,6 +73,7 @@ export function PilotTools({
   const cash = activeSales.filter((sale) => sale.method === "Espèces").reduce((sum, s) => sum + s.total, 0);
   const mobile = activeSales.filter((sale) => sale.method === "Mobile money").reduce((sum, s) => sum + s.total, 0);
   const onCredit = revenue - cash - mobile;
+  const repaid = todaysRepayments(credits);
 
   const download = () => {
     const payload = {
@@ -144,12 +145,16 @@ export function PilotTools({
             <small>Ventes à crédit</small>
             <strong>{money(onCredit, currency)}</strong>
           </span>}
+          {repaid > 0 && <span>
+            <small>Crédits remboursés</small>
+            <strong>{money(repaid, currency)}</strong>
+          </span>}
           <span>
             <small>Espèces attendues en caisse</small>
-            <strong>{money(cash - spent, currency)}</strong>
+            <strong>{money(cash + repaid - spent, currency)}</strong>
           </span>
         </div>
-        <small>Les dépenses sont supposées payées en espèces ; les remboursements de crédit ne sont pas inclus.</small>
+        <small>Les dépenses et les remboursements de crédit du jour sont supposés réglés en espèces.</small>
         <button className="confirm" onClick={onCloseDay}>
           Clôturer et créer la preuve
         </button>

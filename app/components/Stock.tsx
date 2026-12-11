@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Product } from "../types";
-import { money, PRODUCT_UNITS } from "../lib/utils";
+import { isDivisible, money, PRODUCT_UNITS, roundQty } from "../lib/utils";
 import { ProductMediaPicker, type ProductMediaMode } from "./ProductMediaPicker";
 import { ProductVisual } from "./ProductVisual";
 import { deleteProductImage, uploadProductImage } from "../lib/product-images";
@@ -160,7 +160,8 @@ function StockAdjustmentModal({ product, limit, onClose, onSave }: { product: Pr
   return <div className="modal-backdrop"><form className="modal" role="dialog" aria-modal="true" aria-labelledby="stock-adjustment-title" onSubmit={(event) => {
     event.preventDefault();
     const amount = Number(delta);
-    if (!Number.isInteger(amount) || amount === 0) { setError("Saisissez un nombre entier différent de zéro."); return; }
+    const divisible = isDivisible(product.unit);
+    if (!Number.isFinite(amount) || amount === 0 || (!divisible && !Number.isInteger(amount)) || roundQty(amount) !== amount) { setError(divisible ? "Saisissez une quantité différente de zéro (3 décimales au plus)." : "Saisissez un nombre entier différent de zéro."); return; }
     if (limit && Math.abs(amount) > limit) { setError(`Votre profil est limité à ${limit} unités par correction. Demandez au propriétaire pour une correction plus importante.`); return; }
     if (product.stock + amount < 0) { setError("La correction ne peut pas rendre le stock négatif."); return; }
     if (reason.trim().length < 5) { setError("Expliquez la raison en au moins 5 caractères."); return; }
@@ -169,7 +170,7 @@ function StockAdjustmentModal({ product, limit, onClose, onSave }: { product: Pr
     <button type="button" className="close" aria-label="Fermer sans corriger" onClick={onClose}>×</button>
     <p className="eyebrow">CORRECTION TRAÇABLE</p><h2 id="stock-adjustment-title">Ajuster {product.name}</h2>
     <p className="modal-help">Stock actuel : <b>{product.stock} {product.unit}</b>. Utilisez un nombre positif pour ajouter et négatif pour retirer.</p>
-    <label>Correction de quantité<input autoFocus required type="number" step="1" value={delta} onChange={(event) => setDelta(event.target.value)} placeholder="Ex. +5 ou -2" /></label>
+    <label>Correction de quantité<input autoFocus required type="number" step={isDivisible(product.unit) ? "0.001" : "1"} inputMode="decimal" value={delta} onChange={(event) => setDelta(event.target.value)} placeholder="Ex. +5 ou -2" /></label>
     <label>Pourquoi cette correction ?<textarea required minLength={5} maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Ex. Livraison reçue, casse ou erreur de comptage" /></label>
     {limit && <p className="role-explanation">Profil Caisse : correction limitée à {limit} unités par opération. Toutes les corrections sont enregistrées avec votre compte.</p>}
     {error && <p className="media-error" role="alert">{error}</p>}
@@ -240,7 +241,7 @@ function ProductModal({
         <div className="form-row">
           <label>
             Quantité
-            <input required type="number" min="0" value={stock} onChange={(e) => setStock(e.target.value)} />
+            <input required type="number" min="0" step="any" inputMode="decimal" value={stock} onChange={(e) => setStock(e.target.value)} />
           </label>
           <label>
             Seuil d&rsquo;alerte
@@ -330,7 +331,7 @@ function ProductEditModal({
         <div className="form-row">
           <label>
             Quantité en stock
-            <input required type="number" min="0" value={stock} onChange={(e) => setStock(e.target.value)} />
+            <input required type="number" min="0" step="any" inputMode="decimal" value={stock} onChange={(e) => setStock(e.target.value)} />
           </label>
           <label>
             Seuil d&rsquo;alerte

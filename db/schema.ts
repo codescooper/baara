@@ -144,7 +144,8 @@ export const transactionEvents = sqliteTable("transaction_events", {
   id: integer("id").primaryKey({ autoIncrement: true }), ownerId: text("owner_id").notNull(), ownerEmail: text("owner_email").notNull(),
   eventType: text("event_type").notNull(), label: text("label").notNull(), amount: integer("amount").notNull().default(0),
   reference: text("reference").notNull().unique(), metadata: text("metadata").notNull().default("{}"), createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
-}, table => [index("transaction_events_owner_created_idx").on(table.ownerId, table.createdAt)]);
+  clientRef: text("client_ref"),
+}, table => [index("transaction_events_owner_created_idx").on(table.ownerId, table.createdAt), uniqueIndex("transaction_events_owner_client_ref_idx").on(table.ownerId, table.clientRef).where(sql`client_ref IS NOT NULL`)]);
 
 export const pilotFeedback = sqliteTable("pilot_feedback", {
   id: integer("id").primaryKey({ autoIncrement: true }), ownerId: text("owner_id").notNull(), ownerEmail: text("owner_email").notNull(),

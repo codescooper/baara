@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import type { Product, Cart, Receipt, ReceiptItem } from "../types";
-import { clampCartQuantity, generateReceiptId, formatDate } from "../lib/utils";
+import { clampCartQuantity, generateReceiptId, formatDate, isDivisible, lineTotal, roundQty } from "../lib/utils";
 import { recordEvent } from "../lib/sync";
 
 export function useCart(products: Product[], ownerKey: string) {
@@ -12,7 +12,7 @@ export function useCart(products: Product[], ownerKey: string) {
   // The stock may have changed since an item was put in the cart (stock correction,
   // another device): never sell more than what is left.
   const cartItems = products
-    .map((p) => ({ product: p, qty: clampCartQuantity(cart[p.id] || 0, p.stock) }))
+    .map((p) => ({ product: p, qty: clampCartQuantity(cart[p.id] || 0, p.stock, isDivisible(p.unit)) }))
     .filter(({ qty }) => qty > 0)
     .map(({ product: p, qty }) => ({
       ...p,
@@ -21,8 +21,8 @@ export function useCart(products: Product[], ownerKey: string) {
       cost: p.cost,
     }));
 
-  const total = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
-  const totalItems = cartItems.reduce((sum, item) => sum + item.qty, 0);
+  const total = cartItems.reduce((sum, item) => sum + lineTotal(item.price, item.qty), 0);
+  const totalItems = roundQty(cartItems.reduce((sum, item) => sum + item.qty, 0));
 
   const addToCart = useCallback(
     (id: number) => {
@@ -30,7 +30,7 @@ export function useCart(products: Product[], ownerKey: string) {
       if (!product) return;
       setCart((current) => ({
         ...current,
-        [id]: clampCartQuantity((current[id] || 0) + 1, product.stock),
+        [id]: clampCartQuantity((current[id] || 0) + 1, product.stock, isDivisible(product.unit)),
       }));
       return product.name;
     },
@@ -40,7 +40,7 @@ export function useCart(products: Product[], ownerKey: string) {
   const updateQuantity = useCallback((id: number, qty: number) => {
     const product = products.find((item) => item.id === id);
     if (!product) return;
-    const nextQuantity = clampCartQuantity(qty, product.stock);
+    const nextQuantity = clampCartQuantity(qty, product.stock, isDivisible(product.unit));
     setCart((current) => ({ ...current, [id]: nextQuantity }));
     if (!nextQuantity) {
       setSalePrices((current) => {

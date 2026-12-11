@@ -131,7 +131,7 @@ function limitCashierStock(incoming: Snapshot, current: Snapshot, archived: Set<
     if (currentSales.has(sale.id) || sale.cancelled) continue;
     for (const item of sale.items || []) {
       if (!item.productId || !Number.isFinite(item.qty)) continue;
-      sold.set(item.productId, (sold.get(item.productId) || 0) + Math.max(0, Math.round(item.qty)));
+      sold.set(item.productId, (sold.get(item.productId) || 0) + Math.max(0, Math.round(item.qty * 1000) / 1000));
     }
   }
   const limited = new Map<number, number>();
