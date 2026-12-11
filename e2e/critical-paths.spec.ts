@@ -26,7 +26,7 @@ test("inscription, boutique, panier, paiement, reçu, reconnexion et GeniusPay",
   await expect(page.getByText("Aucun argent réel ne sera débité.")).toBeVisible();
   await page.getByRole("button", { name: "Simuler le paiement réussi" }).click();
   await page.waitForURL(/\/abonnement\?paiement=succes/);
-  await expect(page.getByRole("heading", { name: "Votre boutique est active." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^« .+ » est active\.$/ })).toBeVisible();
   await expect(page.getByText("Boutique active", { exact: true })).toBeVisible();
 
   await page.evaluate(() => fetch("/api/auth/logout", { method: "POST" }));
