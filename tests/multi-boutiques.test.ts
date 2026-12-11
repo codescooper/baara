@@ -19,6 +19,7 @@ const shopsRoute = await import("../app/api/shops/route.ts");
 const syncRoute = await import("../app/api/sync/route.ts");
 const teamRoute = await import("../app/api/team/route.ts");
 const overviewRoute = await import("../app/api/shops/overview/route.ts");
+const transferRoute = await import("../app/api/shops/transfer/route.ts");
 migrate(env.DB, resolve("drizzle"));
 test.after(async () => { env.DB.close(); await rm(dataDir, { recursive: true, force: true }); });
 
@@ -184,4 +185,35 @@ test("lot 3 — le propriétaire voit ses magasins côte à côte, et seulement 
   await env.DB.prepare("INSERT INTO shop_members(id, shop_owner_id, user_id, role, status, permissions_json, created_by, created_at, updated_at) VALUES(?, ?, ?, 'cashier', 'active', '{}', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(crypto.randomUUID(), yop, cashier.id, owner.id).run();
   cashier.use();
   assert.deepEqual(await overview(), []);
+});
+
+const transfer = (body: unknown) => transferRoute.POST(new Request("http://localhost/api/shops/transfer", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost" }, body: JSON.stringify(body) }));
+const productsOf = async (shopId: string) => JSON.parse((await env.DB.prepare("SELECT payload FROM user_snapshots WHERE owner_id = ?").bind(shopId).first<{ payload: string }>())!.payload).products as Array<{ id: number; name: string; stock: number; qrId?: string }>;
+
+test("lot 4 — transférer des écrans de Cocody à Yopougon, une seule fois, tracé des deux côtés", async () => {
+  const owner = await account("transfert@fixture.test");
+  owner.use();
+  const yop = cookieOf(await shopsRoute.POST(json("POST", { name: "Yopougon" })))!;
+  const qr = crypto.randomUUID();
+  await env.DB.prepare("UPDATE user_snapshots SET payload = ? WHERE owner_id = ?").bind(JSON.stringify({ shop: { name: "Cocody", currency: "XOF" }, products: [{ id: 4, name: "Écran A12", emoji: "", price: 25000, cost: 15000, stock: 10, min: 2, unit: "pièce", qrId: qr }], sales: [], expenses: [], credits: [] }), owner.id).run();
+  assert.equal((await transfer({ from: owner.id, to: yop, productId: 4, qty: 3, transferId: crypto.randomUUID() })).status, 409, "Yopougon n'est pas encore configurée");
+  await env.DB.prepare("UPDATE user_snapshots SET payload = json_set(payload, '$.shop', json(?)) WHERE owner_id = ?").bind(JSON.stringify({ name: "Yopougon", currency: "XOF" }), yop).run();
+  const id = crypto.randomUUID();
+  const first = await transfer({ from: owner.id, to: yop, productId: 4, qty: 3, transferId: id });
+  assert.equal(first.status, 200, await first.clone().text());
+  assert.equal((await transfer({ from: owner.id, to: yop, productId: 4, qty: 3, transferId: id })).status, 200, "un double appui ne transfère pas deux fois");
+  assert.equal((await transfer({ from: owner.id, to: yop, productId: 4, qty: 2, transferId: crypto.randomUUID() })).status, 200);
+  assert.equal((await productsOf(owner.id))[0].stock, 5);
+  const arrived = (await productsOf(yop))[0];
+  assert.deepEqual([arrived.name, arrived.stock], ["Écran A12", 5]);
+  assert.notEqual(arrived.qrId, qr, "le produit reçoit son propre QR dans l'autre magasin");
+  assert.equal((await transfer({ from: owner.id, to: yop, productId: 4, qty: 50, transferId: crypto.randomUUID() })).status, 409, "pas plus que le stock");
+  const audits = await env.DB.prepare("SELECT owner_id, reason FROM access_audit_events WHERE action = 'stock_adjusted' AND owner_id IN (?, ?) ORDER BY created_at").bind(owner.id, yop).all<{ owner_id: string; reason: string }>();
+  assert.equal(audits.results.filter((row) => row.owner_id === owner.id).length, 2);
+  assert.match(audits.results.find((row) => row.owner_id === yop)!.reason, /Transfert depuis Cocody · 3 pièce Écran A12/);
+  // Personne ne peut tirer du stock d'un magasin qui ne lui appartient pas.
+  const intruder = await account("pilleur@fixture.test");
+  intruder.use();
+  assert.equal((await transfer({ from: owner.id, to: intruder.id, productId: 4, qty: 1, transferId: crypto.randomUUID() })).status, 403);
+  assert.equal((await productsOf(owner.id))[0].stock, 5);
 });

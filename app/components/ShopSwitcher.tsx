@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { readApiJson } from "../lib/http";
+import type { Product } from "../types";
 
 type ShopEntry = { id: string; name: string; role: string; primary: boolean };
 type ShopList = { shops: ShopEntry[]; activeId: string | null; maxShops: number };
@@ -11,7 +12,7 @@ type ShopList = { shops: ShopEntry[]; activeId: string | null; maxShops: number 
 // mixes stock, sales or cash, and unsent work stays with its shop until it is sent.
 // `compact` (top bar) shows only the shop picker, and only once there are two shops, so
 // a single-shop owner's screens do not change. The full panel sits in the team view.
-export function ShopSwitcher({ online, compact = false }: { online: boolean; compact?: boolean }) {
+export function ShopSwitcher({ online, compact = false, products = [] }: { online: boolean; compact?: boolean; products?: Product[] }) {
   const [list, setList] = useState<ShopList | null>(null);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -81,6 +82,9 @@ export function ShopSwitcher({ online, compact = false }: { online: boolean; com
       )}
       {error && <small role="alert">{error}</small>}
       {!compact && ownedCount >= 2 && <ShopsOverview online={online} activeId={list.activeId} onOpen={(shopId) => void open(shopId)} />}
+      {!compact && ownedCount >= 2 && list.activeId && list.shops.some((shop) => shop.id === list.activeId && shop.role === "owner") && (
+        <StockTransfer online={online} fromId={list.activeId} targets={list.shops.filter((shop) => shop.role === "owner" && shop.id !== list.activeId)} products={products} />
+      )}
     </div>
   );
 }
@@ -122,5 +126,53 @@ function ShopsOverview({ online, activeId, onOpen }: { online: boolean; activeId
         ))}
       </div>
     </div>
+  );
+}
+
+// Multi-boutiques (lot 4): send stock from the open shop to another of the owner's shops.
+// The server checks the stock it holds, moves it in both shops at once and writes both
+// journals; this phone then reloads to merge the move with anything not yet sent.
+function StockTransfer({ online, fromId, targets, products }: { online: boolean; fromId: string; targets: ShopEntry[]; products: Product[] }) {
+  const [to, setTo] = useState(targets[0]?.id || "");
+  const [productId, setProductId] = useState<number | "">("");
+  const [qty, setQty] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [transferId] = useState(() => crypto.randomUUID());
+  const available = products.filter((product) => product.stock > 0);
+  const product = available.find((entry) => entry.id === productId);
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!product) return;
+    setBusy(true); setMessage("");
+    try {
+      await readApiJson(await fetch("/api/shops/transfer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: fromId, to, productId: product.id, qty: Number(qty.replace(",", ".")), transferId }) }));
+      // Reload: the shop's copy changed on the server, this phone merges it on start.
+      window.location.reload();
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "Transfert impossible.");
+      setBusy(false);
+    }
+  };
+  if (!targets.length) return null;
+  return (
+    <form className="stock-transfer" onSubmit={submit}>
+      <h3>Transférer du stock</h3>
+      <p>Le stock sort de ce magasin et entre dans l’autre ; les deux journaux le notent.</p>
+      <label><span>Produit</span>
+        <select aria-label="Produit à transférer" value={productId} onChange={(event) => setProductId(event.target.value ? Number(event.target.value) : "")} required>
+          <option value="">Choisir…</option>
+          {available.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} ({entry.stock} {entry.unit})</option>)}
+        </select>
+      </label>
+      <label><span>Quantité</span><input aria-label="Quantité à transférer" inputMode="decimal" value={qty} onChange={(event) => setQty(event.target.value)} required /></label>
+      <label><span>Vers</span>
+        <select aria-label="Magasin de destination" value={to} onChange={(event) => setTo(event.target.value)}>
+          {targets.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
+        </select>
+      </label>
+      <button type="submit" disabled={busy || !online || !product}>Transférer</button>
+      {message && <small role="alert">{message}</small>}
+    </form>
   );
 }
