@@ -47,7 +47,7 @@ export function BackdatedExpenses({admin=false,scope=""}:{admin?:boolean;scope?:
   return <section className={admin?undefined:"panel table-panel"}>
     <h2>Dépenses saisies après coup</h2>
     <p>{admin?"Seul un administrateur plateforme différent de l’auteur et du propriétaire peut approuver, avec un motif.":"Une dépense passée est d’abord soumise à l’administrateur Barrafort. Elle ne change jamais la caisse du jour."}</p>
-    {!admin&&!adding&&<button className="outline-button" type="button" onClick={()=>{id.current=crypto.randomUUID();setLastDate(shopDay(new Date(Date.now()-86400000)));setAdding(true);}}>Saisir une dépense passée</button>}
+    {!admin&&!adding&&<button className="outline-button" type="button" onClick={()=>{id.current=crypto.randomUUID();setLastDate(shopDay(new Date(Date.now()-86400000),Intl.DateTimeFormat().resolvedOptions().timeZone||undefined));setAdding(true);}}>Saisir une dépense passée</button>}
     {adding&&<form onSubmit={submit}>
       <label>Date de la dépense<input type="date" name="date" min="2000-01-01" max={lastDate} required/></label>
       <label>Libellé de la dépense<input name="label" maxLength={160} required/></label>

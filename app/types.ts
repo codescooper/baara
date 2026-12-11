@@ -68,6 +68,8 @@ export type ReceiptItem = {
   qty: number;
   price: number;
   cost?: number;
+  /** Catalogue price when the seller sold at another (negotiated) price; set by the server. */
+  listPrice?: number;
 };
 
 export type Receipt = {

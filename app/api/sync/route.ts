@@ -1,5 +1,6 @@
 import {legacyExpenseDraftId} from "../../../server/backdated-expense-id";
 import { splitLegacyExpenses } from "../../lib/backdated-expense";
+import { shopTimeZone } from "../../lib/shop-time";
 import { readBoundedBody } from "../../lib/upload-guard";
 import { withKeyLock } from "../../../server/locks.ts";
 import { isSameOrigin } from "../../lib/local-auth";
@@ -26,9 +27,9 @@ async function appliedPushes(ownerId: string, header: string | null) {
   return applied;
 }
 type Snapshot = {
-  shop?: { name: string; currency: string };
+  shop?: { name: string; currency: string; country?: string };
   products?: Array<{ id: number; name: string; emoji?: string; imageUrl?: string; price: number; cost?: number; stock?: number; min?: number; unit: string; qrId?: string }>;
-  sales?: Array<{ id: string; qrToken?: string; total: number; method: string; createdAt?: string; cancelled?: boolean; items: Array<{ productId?: number; name: string; qty: number; price: number; cost?: number }> }>;
+  sales?: Array<{ id: string; qrToken?: string; total: number; method: string; createdAt?: string; cancelled?: boolean; items: Array<{ productId?: number; name: string; qty: number; price: number; cost?: number; listPrice?: number }> }>;
   expenses?: unknown[];
   credits?: unknown[];
   [key: string]: unknown;
@@ -69,6 +70,38 @@ function withSafeImages(snapshot: Snapshot): Snapshot {
 // Only recent sales stay in the shop copy; older ones are in the sales history.
 const withRecentSales = (snapshot: Snapshot): Snapshot => snapshot.sales ? { ...snapshot, sales: recentSales(snapshot.sales) } : snapshot;
 
+// A sale sent by a member's phone (AUDIT P1-12): the server keeps what was agreed at the
+// counter (the seller may negotiate a price) but recomputes what the phone could get wrong
+// or bend. Quantities are whole numbers except for kg / litre, prices whole and positive,
+// the total is the sum of the lines, the product name and cost come from the catalogue, the
+// catalogue price is kept beside a negotiated one (listPrice) so the owner sees the
+// discount, and an implausible date (future, or older than 30 days) becomes the time the
+// server received it.
+type SaleRow = NonNullable<Snapshot["sales"]>[number];
+type CatalogRow = NonNullable<Snapshot["products"]>[number];
+const DIVISIBLE = new Set(["kg", "litre"]);
+function checkedStaffSale(sale: SaleRow, catalog: Map<number, CatalogRow>, costs: Map<number, number>, now = Date.now()): SaleRow {
+  const items = (Array.isArray(sale.items) ? sale.items : []).flatMap((item) => {
+    const product = item.productId ? catalog.get(item.productId) : undefined;
+    const divisible = DIVISIBLE.has(String(product?.unit || "").trim().toLowerCase());
+    const rawQty = Number(item.qty);
+    const qty = divisible ? Math.round(rawQty * 1000) / 1000 : Math.round(rawQty);
+    const price = Math.round(Number(item.price));
+    if (!Number.isFinite(qty) || qty <= 0 || qty > 100000 || !Number.isFinite(price) || price < 1 || price > 1_000_000_000) return [];
+    return [{
+      ...item,
+      name: product ? product.name : String(item.name || "Article").slice(0, 160),
+      qty,
+      price,
+      cost: item.productId ? costs.get(item.productId) || 0 : 0,
+      ...(product && Number.isFinite(product.price) && product.price !== price ? { listPrice: product.price } : {}),
+    }];
+  });
+  const claimed = Date.parse(String(sale.createdAt ?? ""));
+  const createdAt = Number.isFinite(claimed) && claimed <= now + 120_000 && claimed >= now - 30 * 86_400_000 ? new Date(claimed).toISOString() : new Date(now).toISOString();
+  return { ...sale, cancelled: false, items, total: items.reduce((sum, item) => sum + Math.round(item.price * item.qty), 0), createdAt };
+}
+
 function mergeStaffSnapshot(incoming: Snapshot, current: Snapshot, permissions: ShopPermissions, archived: Set<string>): Snapshot {
   const currentProducts = new Map((current.products || []).map((product) => [product.id, product]));
   // A sale already in the history (sent again by a device holding an old copy) is not new.
@@ -99,11 +132,8 @@ function mergeStaffSnapshot(incoming: Snapshot, current: Snapshot, permissions: 
     }];
   });
   const productCosts = new Map(products.map((product) => [product.id, product.cost || 0]));
-  const newSales = permissions.sell ? (incoming.sales || []).filter((sale) => !currentSales.has(sale.id)).map((sale) => ({
-    ...sale,
-    cancelled: false,
-    items: sale.items.map((item) => ({ ...item, cost: item.productId ? productCosts.get(item.productId) || 0 : 0 })),
-  })) : [];
+  const catalog = new Map((current.products || []).map((product) => [product.id, product]));
+  const newSales = permissions.sell ? (incoming.sales || []).filter((sale) => !currentSales.has(sale.id)).map((sale) => checkedStaffSale(sale, catalog, productCosts)) : [];
   const sales = [
     ...newSales,
     ...(current.sales || []).map((sale) => {
@@ -327,7 +357,7 @@ export async function PUT(request: Request) {
   if (access.role === "cashier") ({ snapshot: incoming, corrected } = limitCashierStock(incoming, current, archived));
   const next = withSafeImages(access.role === "owner" ? incoming : mergeStaffSnapshot(incoming, current, access.permissions, archived));
   const expenses = next.expenses===undefined ? undefined :
-    Array.isArray(next.expenses) ? splitLegacyExpenses(next.expenses,Array.isArray(current.expenses)?current.expenses:[]) : null;
+    Array.isArray(next.expenses) ? splitLegacyExpenses(next.expenses,Array.isArray(current.expenses)?current.expenses:[],new Date(),shopTimeZone(next.shop||current.shop)) : null;
   if(expenses===null || (expenses?.staged.length && (!access.permissions.manageExpenses || !next.shop?.currency || next.shop.currency.length>12)))
     return Response.json({error:"Une dépense de cette copie ne peut pas être mise en brouillon. La copie reste sur votre appareil.",code:"expense_draft_invalid"},{status:422});
   if(expenses)next.expenses=expenses.regular;

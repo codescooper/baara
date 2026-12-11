@@ -120,3 +120,33 @@ test("P1-3 — un caissier sans le droit crédits annule une vente à crédit : 
   assert.equal(stored.credits[0].cancelled, true);
   assert.equal(stored.credits[0].amount, 0);
 });
+
+test("P1-12 — la vente d'un vendeur est recalculée par le serveur, le prix négocié reste visible", async () => {
+  const owner = await session("Propriétaire 3", "soldes3@fixture.test");
+  const cashier = await session("Vendeur", "vendeur-soldes@fixture.test");
+  await env.DB.prepare("INSERT INTO shop_members(id, shop_owner_id, user_id, role, status, permissions_json, created_by, created_at, updated_at) VALUES(?, ?, ?, 'cashier', 'active', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    .bind(crypto.randomUUID(), owner.id, cashier.id, JSON.stringify({}), owner.id).run();
+  const version = "2026-12-07T10:00:00.000Z";
+  const huile = { id: 2, name: "Huile 1 L", emoji: "", price: 1500, cost: 1100, stock: 30, min: 2, unit: "litre" };
+  const savon = { id: 3, name: "Savon", emoji: "", price: 2000, cost: 1200, stock: 40, min: 2, unit: "pièce" };
+  await env.DB.prepare("INSERT INTO user_snapshots(owner_id, owner_email, payload, updated_at) VALUES(?, ?, ?, ?)").bind(owner.id, "soldes3@fixture.test", JSON.stringify(state({ products: [riz, huile, savon] } as unknown as Partial<AppState>)), version).run();
+  jar["baara-session"] = cashier.token;
+  const sale = {
+    id: "BA-VENDEUR", qrToken: crypto.randomUUID(), method: "Espèces", date: "",
+    total: 1, // total faux envoyé par le téléphone
+    createdAt: "2031-01-01T00:00:00.000Z", // date dans le futur
+    items: [
+      { productId: savon.id, name: "Autre nom", qty: 2.7, price: 1500 }, // remise, quantité non entière pour une pièce
+      { productId: 2, name: "Huile 1 L", qty: 0.5, price: 1500 }, // demi-litre
+      { productId: riz.id, name: "Riz", qty: -4, price: 100 }, // ligne impossible
+    ],
+  };
+  const sent = await put(state({ products: [riz, huile, savon], sales: [sale] } as unknown as Partial<AppState>), { "x-barafor-shop": owner.id, "x-barafor-version": version });
+  assert.equal(sent.status, 200, await sent.clone().text());
+  const stored = (await copyOf(owner.id)).sales.find((row: { id: string }) => row.id === "BA-VENDEUR") as unknown as { total: number; createdAt: string; items: Array<{ name: string; qty: number; price: number; listPrice?: number; cost?: number }> };
+  assert.equal(stored.items.length, 2, "la ligne impossible est écartée");
+  assert.deepEqual(stored.items[0], { productId: savon.id, name: savon.name, qty: 3, price: 1500, cost: savon.cost, listPrice: savon.price });
+  assert.equal(stored.items[1].qty, 0.5);
+  assert.equal(stored.total, 1500 * 3 + 750);
+  assert.ok(Date.parse(stored.createdAt) <= Date.now() + 1000, "une date future devient l'heure du serveur");
+});

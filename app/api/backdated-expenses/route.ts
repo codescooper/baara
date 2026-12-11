@@ -3,6 +3,7 @@ import { getChatGPTUser } from "../../chatgpt-auth";
 import { getShopAccess, isShopAccessDenied } from "../../lib/shop-access";
 import { auditWrite, clean, denied, platformAdmin, privateJson, readAction } from "../../lib/platform-backoffice";
 import { expenseDay, isExpenseCategory, validExpenseAmounts } from "../../lib/backdated-expense";
+import { shopTimeZone } from "../../lib/shop-time";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const bad = (error:string, status=400) => privateJson({error},status);
@@ -45,7 +46,8 @@ export async function POST(request:Request) {
   const body=await readAction(request);
   if(!body) return bad("Requête ou taille invalide.");
   const id=clean(body.id,36);
-  const date=expenseDay(body.occurredOn);
+  const country=await env.DB.prepare("SELECT json_extract(payload,'$.shop.country') AS country FROM user_snapshots WHERE owner_id=?").bind(access.shop.ownerId).first<{country:string|null}>();
+  const date=expenseDay(body.occurredOn,new Date(),shopTimeZone(country));
   if(body.submitDraft===true) {
     const reason=clean(body.reason,220);
     if(!uuid.test(id)||reason.length<8)return bad("Vérifiez le motif avant de soumettre ce brouillon.");
