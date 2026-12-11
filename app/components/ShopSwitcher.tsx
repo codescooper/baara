@@ -80,6 +80,47 @@ export function ShopSwitcher({ online, compact = false }: { online: boolean; com
         </form>
       )}
       {error && <small role="alert">{error}</small>}
+      {!compact && ownedCount >= 2 && <ShopsOverview online={online} activeId={list.activeId} onOpen={(shopId) => void open(shopId)} />}
+    </div>
+  );
+}
+
+type Overview = { id: string; name: string; currency: string; salesCount: number; salesTotal: number; cashTotal: number; creditDue: number; repairsOpen: number; repairsReady: number; lowStock: number; lastSync: string | null };
+
+// Multi-boutiques (lot 3): the owner's shops side by side, as the server last received
+// them. A phone that has not synced yet is not counted: the last sync time says so.
+function ShopsOverview({ online, activeId, onOpen }: { online: boolean; activeId: string | null; onOpen: (shopId: string) => void }) {
+  const [rows, setRows] = useState<Overview[] | null>(null);
+  useEffect(() => {
+    if (!online) return;
+    let alive = true;
+    fetch("/api/shops/overview", { cache: "no-store" })
+      .then((response) => readApiJson<{ shops: Overview[] }>(response))
+      .then((data) => { if (alive) setRows(data.shops); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [online]);
+  if (!rows) return null;
+  const money = (value: number, currency: string) => `${value.toLocaleString("fr-FR")} ${currency}`;
+  const since = (value: string | null) => value ? new Date(value).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "jamais";
+  return (
+    <div className="shops-overview">
+      <h3>Aujourd’hui dans vos magasins</h3>
+      <div className="shops-overview-table" role="table" aria-label="Vue d’ensemble des magasins">
+        <div role="row" className="shops-overview-head">
+          <span role="columnheader">Magasin</span><span role="columnheader">Ventes</span><span role="columnheader">Dont espèces</span><span role="columnheader">Crédits à encaisser</span><span role="columnheader">Réparations</span><span role="columnheader">Stock bas</span>
+        </div>
+        {rows.map((row) => (
+          <button type="button" role="row" key={row.id} className={row.id === activeId ? "is-active" : ""} onClick={() => onOpen(row.id)} aria-label={`Ouvrir ${row.name}`}>
+            <span role="cell"><b>{row.name}</b><small>Synchro : {since(row.lastSync)}</small></span>
+            <span role="cell" data-label="Ventes">{money(row.salesTotal, row.currency)}<small>{row.salesCount} vente{row.salesCount > 1 ? "s" : ""}</small></span>
+            <span role="cell" data-label="Dont espèces">{money(row.cashTotal, row.currency)}</span>
+            <span role="cell" data-label="Crédits à encaisser">{money(row.creditDue, row.currency)}</span>
+            <span role="cell" data-label="Réparations">{row.repairsOpen} en cours<small>{row.repairsReady} prête{row.repairsReady > 1 ? "s" : ""} au retrait</small></span>
+            <span role="cell" data-label="Stock bas" className={row.lowStock ? "is-alert" : ""}>{row.lowStock} produit{row.lowStock > 1 ? "s" : ""}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

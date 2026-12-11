@@ -18,6 +18,7 @@ const { env } = await import("../server/runtime.ts");
 const shopsRoute = await import("../app/api/shops/route.ts");
 const syncRoute = await import("../app/api/sync/route.ts");
 const teamRoute = await import("../app/api/team/route.ts");
+const overviewRoute = await import("../app/api/shops/overview/route.ts");
 migrate(env.DB, resolve("drizzle"));
 test.after(async () => { env.DB.close(); await rm(dataDir, { recursive: true, force: true }); });
 
@@ -154,4 +155,33 @@ test("lot 2 — on ne rattache pas le compte d'un inconnu", async () => {
   const owner = await account("patron-lot2@fixture.test");
   owner.use();
   assert.equal((await addToTeam({ name: "Inconnu", email: "independant-lot2@fixture.test", role: "cashier" })).status, 409);
+});
+
+type Overview = { id: string; name: string; salesCount: number; salesTotal: number; cashTotal: number; creditDue: number; repairsOpen: number; repairsReady: number; lowStock: number };
+const overview = async () => (await (await overviewRoute.GET()).json() as { shops: Overview[] }).shops;
+
+test("lot 3 — le propriétaire voit ses magasins côte à côte, et seulement les siens", async () => {
+  const owner = await account("vue-ensemble@fixture.test");
+  owner.use();
+  const yop = cookieOf(await shopsRoute.POST(json("POST", { name: "Yopougon" })))!;
+  const today = new Date().toISOString();
+  const archive = (shopId: string, id: string, total: number, method: string, cancelled = 0, at = today) =>
+    env.DB.prepare("INSERT INTO shop_sales(owner_id, sale_id, created_at, cancelled, payload, updated_at) VALUES(?, ?, ?, ?, ?, ?)").bind(shopId, id, at, cancelled, JSON.stringify({ id, total, method, createdAt: at, items: [] }), at).run();
+  await archive(owner.id, "BA-1", 10000, "Espèces");
+  await archive(owner.id, "BA-2", 5000, "Mobile money");
+  await archive(owner.id, "BA-3", 7000, "Espèces", 1);
+  await archive(owner.id, "BA-4", 9000, "Espèces", 0, "2020-01-01T10:00:00.000Z");
+  await archive(yop, "BA-5", 3000, "Espèces");
+  await env.DB.prepare("UPDATE user_snapshots SET payload = ? WHERE owner_id = ?").bind(JSON.stringify({ shop: { name: "Cocody", currency: "XOF" }, products: [{ stock: 1, min: 2 }, { stock: 9, min: 2 }], credits: [{ amount: 8000, paid: 3000 }, { amount: 4000, paid: 0, cancelled: true }], sales: [], expenses: [] }), owner.id).run();
+  const repair = (shopId: string, status: string) => env.DB.prepare("INSERT INTO bej_repairs(owner, id, token_hash, rev, payload, updated) VALUES(?, ?, ?, 1, ?, ?)").bind(shopId, crypto.randomUUID(), randomHex(16), JSON.stringify({ status }), today).run();
+  await repair(yop, "reparation"); await repair(yop, "pret"); await repair(yop, "restitue");
+  const rows = Object.fromEntries((await overview()).map((row) => [row.name, row]));
+  assert.deepEqual(Object.keys(rows).sort(), ["Cocody", "Yopougon"]);
+  assert.deepEqual([rows.Cocody.salesCount, rows.Cocody.salesTotal, rows.Cocody.cashTotal, rows.Cocody.creditDue, rows.Cocody.lowStock], [2, 15000, 10000, 5000, 1]);
+  assert.deepEqual([rows.Yopougon.salesTotal, rows.Yopougon.repairsOpen, rows.Yopougon.repairsReady], [3000, 2, 1]);
+  // Un employé de Yopougon ne voit aucun magasin dans la vue d'ensemble.
+  const cashier = await account("caissier-vue@fixture.test", false);
+  await env.DB.prepare("INSERT INTO shop_members(id, shop_owner_id, user_id, role, status, permissions_json, created_by, created_at, updated_at) VALUES(?, ?, ?, 'cashier', 'active', '{}', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(crypto.randomUUID(), yop, cashier.id, owner.id).run();
+  cashier.use();
+  assert.deepEqual(await overview(), []);
 });
