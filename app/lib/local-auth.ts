@@ -26,11 +26,23 @@ export const createSessionValues = async () => {
 
 const secureCookie = () => process.env.NODE_ENV === "production" ? "; Secure" : "";
 
-export const localSessionCookie = (token: string) =>
-  `baara-session=${token}; HttpOnly; Path=/; SameSite=Strict; Max-Age=${SESSION_DURATION_SECONDS}${secureCookie()}`;
+// AUDIT P1-12: in production the session cookie carries the __Host- prefix, so the browser
+// only accepts it over HTTPS, for this exact host and path / (no sub-domain can set or
+// shadow it). Sessions opened before keep working through the old name until they expire
+// or the person signs out; a new sign-in only writes the new name.
+export const LEGACY_SESSION_COOKIE = "baara-session";
+export const sessionCookieName = () => process.env.NODE_ENV === "production" ? "__Host-baara-session" : LEGACY_SESSION_COOKIE;
 
-export const expiredLocalSessionCookie = () =>
-  `baara-session=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0${secureCookie()}`;
+/** The session token, new cookie name first. */
+export const readSessionToken = (store: { get(name: string): { value: string } | undefined }) =>
+  store.get(sessionCookieName())?.value || store.get(LEGACY_SESSION_COOKIE)?.value;
+
+export const localSessionCookie = (token: string) =>
+  `${sessionCookieName()}=${token}; HttpOnly; Path=/; SameSite=Strict; Max-Age=${SESSION_DURATION_SECONDS}${secureCookie()}`;
+
+/** Clears both names: one Set-Cookie header each. */
+export const expiredLocalSessionCookies = () => [...new Set([sessionCookieName(), LEGACY_SESSION_COOKIE])]
+  .map((name) => `${name}=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0${secureCookie()}`);
 
 export const getLocalSessionUser = async (token: string) => {
   const tokenHash = await hashSessionToken(token);
