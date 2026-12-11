@@ -117,3 +117,23 @@ test("P1-9 — une vente du journal est liée à une vraie vente, une seule fois
   assert.equal(journal.events.find((e) => e.label === "Vente BA-INCONNUE")?.metadata?.saleUnconfirmed, true);
   assert.equal(journal.events.find((e) => e.label === `Vente ${real.id}`)?.metadata?.saleUnconfirmed, undefined);
 });
+
+test("P1-12 — une dépense rejouée après une coupure n'est notée qu'une fois, à sa vraie date", async () => {
+  const owner = await user("Rejeu", "rejeu-p112@fixture.test");
+  jar["baara-session"] = owner.token;
+  const clientRef = crypto.randomUUID();
+  const occurredAt = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  const body = { eventType: "expense", label: "Transport", amount: 2500, metadata: {}, clientRef, occurredAt };
+  const first = await postEvent(owner.id, body);
+  assert.equal(first.status, 201, await first.clone().text());
+  const again = await postEvent(owner.id, body);
+  assert.equal(again.status, 200);
+  assert.equal((await again.json() as { reference: string }).reference, (await first.json() as { reference: string }).reference);
+  const rows = await env.DB.prepare("SELECT created_at FROM transaction_events WHERE owner_id = ? AND event_type = 'expense'").bind(owner.id).all<{ created_at: string }>();
+  assert.equal(rows.results.length, 1);
+  assert.equal(rows.results[0].created_at, occurredAt.slice(0, 19).replace("T", " "), "la date de l'opération, pas celle de l'envoi");
+  // Une date future ou très ancienne n'est pas crue.
+  await postEvent(owner.id, { ...body, clientRef: crypto.randomUUID(), occurredAt: "2001-01-01T00:00:00Z" });
+  const latest = await env.DB.prepare("SELECT created_at FROM transaction_events WHERE owner_id = ? AND event_type = 'expense' ORDER BY id DESC LIMIT 1").bind(owner.id).first<{ created_at: string }>();
+  assert.ok(latest!.created_at > "2026", latest!.created_at);
+});

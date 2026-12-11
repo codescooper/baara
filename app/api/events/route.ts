@@ -142,7 +142,7 @@ export async function POST(request: Request) {
   const access = await getShopAccess(user);
   if (isShopAccessDenied(access)) return shopAccessDeniedResponse(access);
   if (request.headers.get("x-barafor-shop") !== access.ownerId) return Response.json({ error: "La boutique active a changé. Rechargez la page.", code: "shop_scope_changed" }, { status: 412 });
-  let body: { eventType?: unknown; label?: unknown; amount?: unknown; metadata?: unknown };
+  let body: { eventType?: unknown; label?: unknown; amount?: unknown; metadata?: unknown; clientRef?: unknown; occurredAt?: unknown };
   try { body = await request.json(); } catch { return Response.json({ error: "JSON invalide" }, { status: 400 }); }
   if (!validateEventType(body.eventType)) return Response.json({ error: "Type d'événement invalide" }, { status: 400 });
 
@@ -188,10 +188,26 @@ export async function POST(request: Request) {
     if (archived && typeof archived.total === "number") amount = Math.round(archived.total);
     label = `Vente ${saleId}`;
   }
+  // Replay protection (AUDIT P1-12): the phone names each operation once; a replay after
+  // a lost answer returns the first line instead of writing a duplicate.
+  const clientRef = typeof body.clientRef === "string" && /^[0-9a-f-]{36}$/i.test((body.clientRef as string)) ? (body.clientRef as string) : null;
+  if (clientRef) {
+    const replay = await env.DB.prepare("SELECT reference FROM transaction_events WHERE owner_id = ? AND client_ref = ? LIMIT 1").bind(access.ownerId, clientRef).first<{ reference: string }>();
+    if (replay) return Response.json({ ok: true, reference: replay.reference }, { status: 200 });
+  }
   const reference = `BR-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
-  await env.DB.prepare("INSERT INTO transaction_events(owner_id, owner_email, event_type, label, amount, reference, metadata, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
+  // The operation's own time, not the time the queue was sent: kept when it is plausible
+  // (within the last 30 days, not in the future), otherwise the server time.
+  const claimed = Date.parse(String(body.occurredAt ?? ""));
+  const at = Number.isFinite(claimed) && claimed <= Date.now() + 5 * 60_000 && claimed >= Date.now() - 30 * 86_400_000 ? new Date(claimed) : new Date();
+  const createdAt = at.toISOString().slice(0, 19).replace("T", " ");
+  const inserted = await env.DB.prepare("INSERT OR IGNORE INTO transaction_events(owner_id, owner_email, event_type, label, amount, reference, metadata, created_at, client_ref) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(access.ownerId, user.email, body.eventType, label, amount, reference,
-      JSON.stringify({ ...(body.metadata && typeof body.metadata === "object" ? body.metadata : {}), performedBy: user.email, role: access.role }).slice(0, 20000)).run();
+      JSON.stringify({ ...(body.metadata && typeof body.metadata === "object" ? body.metadata : {}), performedBy: user.email, role: access.role }).slice(0, 20000), createdAt, clientRef).run();
+  if (clientRef && !inserted.meta?.changes) {
+    const replay = await env.DB.prepare("SELECT reference FROM transaction_events WHERE owner_id = ? AND client_ref = ? LIMIT 1").bind(access.ownerId, clientRef).first<{ reference: string }>();
+    if (replay) return Response.json({ ok: true, reference: replay.reference }, { status: 200 });
+  }
 
   if (access.memberId) {
     for (const grantId of access.activeGrantIds[requiredPermission] || []) {

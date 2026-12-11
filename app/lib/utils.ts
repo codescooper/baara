@@ -1,4 +1,4 @@
-import type { Expense, Product, Receipt, ReceiptItem } from "../types";
+import type { Credit, Expense, Product, Receipt, ReceiptItem } from "../types";
 
 export const money = (value: number, currency = "FCFA") =>
   `${new Intl.NumberFormat("fr-FR").format(value)} ${currency}`;
@@ -82,11 +82,24 @@ export const isToday = (createdAt?: string, now: Date = new Date()) => {
 export const todaysSales = (sales: Receipt[], now: Date = new Date()) =>
   sales.filter((sale) => isToday(sale.createdAt, now));
 
+/** Credit repayments received today (AUDIT P1-12): dated payments only, cancelled debts aside. */
+export const todaysRepayments = (credits: Credit[], now: Date = new Date()) =>
+  credits.filter((credit) => !credit.cancelled).reduce((sum, credit) =>
+    sum + (credit.payments || []).filter((payment) => isToday(payment.at, now)).reduce((total, payment) => total + (Number(payment.amount) || 0), 0), 0);
+
 export const todaysExpenses = (expenses: Expense[], now: Date = new Date()) =>
   expenses.filter((expense) => isToday(expense.createdAt, now));
 
-export const clampCartQuantity = (quantity: number, stock: number) =>
-  Math.min(Math.max(0, Math.floor(quantity)), Math.max(0, stock));
+/** Units sold by weight or volume (AUDIT P1-12): 1,5 kg or 0,75 litre, to the gram / millilitre. */
+export const DIVISIBLE_UNITS = ["kg", "litre"];
+export const isDivisible = (unit?: string) => DIVISIBLE_UNITS.includes((unit || "").trim().toLowerCase());
+export const roundQty = (value: number) => Math.round(value * 1000) / 1000;
+
+export const clampCartQuantity = (quantity: number, stock: number, divisible = false) =>
+  Math.min(Math.max(0, divisible ? roundQty(quantity) : Math.floor(quantity)), Math.max(0, stock));
+
+/** A line's amount in whole currency units, also for 1,5 kg at 1 250 the kilo. */
+export const lineTotal = (price: number, qty: number) => Math.round(price * qty);
 
 export const decrementStock = (
   products: Product[],
@@ -94,7 +107,7 @@ export const decrementStock = (
 ) =>
   products.map((product) =>
     decrement[product.id]
-      ? { ...product, stock: Math.max(0, product.stock - decrement[product.id]) }
+      ? { ...product, stock: Math.max(0, roundQty(product.stock - decrement[product.id])) }
       : product
   );
 
@@ -105,7 +118,7 @@ export const restoreSaleStock = (products: Product[], sale: Receipt) =>
         ? item.productId === product.id
         : item.name === product.name
     );
-    return sold ? { ...product, stock: product.stock + sold.qty } : product;
+    return sold ? { ...product, stock: roundQty(product.stock + sold.qty) } : product;
   });
 
 export const normalizeSearch = (s: string) =>

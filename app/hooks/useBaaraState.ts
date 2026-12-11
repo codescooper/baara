@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Shop, Product, Expense, Receipt, Credit, SyncState, ShopPermissions, ShopRole } from "../types";
-import { localScopeKey, shopIdFromScope, legacyArchive, loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue, discardStagedExpenseEvents, resolveConflict, saveConflictCopy, readConflictCopy, completeConflictCopy, acknowledgeLocal, hasUnsyncedLocal, readAcknowledged, saveCloudVersion, readCloudVersion, saveLastSession, readLastSession, clearLastSession, SyncHttpError, mergeBase, readPendingPushes, rememberPush, clearPendingPushes } from "../lib/sync";
+import { localScopeKey, shopIdFromScope, legacyArchive, loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue, discardStagedExpenseEvents, resolveConflict, saveConflictCopy, readConflictCopy, completeConflictCopy, acknowledgeLocal, hasUnsyncedLocal, readAcknowledged, saveCloudVersion, readCloudVersion, saveLastSession, readLastSession, clearLastSession, SyncHttpError, mergeBase, readPendingPushes, rememberPush, clearPendingPushes, STORAGE_FULL_EVENT } from "../lib/sync";
 import type { AppState, PendingConflict, SessionUser } from "../lib/sync";
 import { mergeSnapshots } from "../lib/merge";
 import { recentSales } from "../lib/sales-window";
@@ -96,6 +96,8 @@ export function useBaaraState() {
     updateOnline();
     window.addEventListener("online", updateOnline);
     window.addEventListener("offline", updateOnline);
+    const storageFull = () => setSyncNotice("La mémoire de ce téléphone est pleine : les dernières opérations ne sont gardées que tant que la page reste ouverte. Restez connecté pour qu’elles partent au serveur, et libérez de la place (photos, vidéos, applications).");
+    window.addEventListener(STORAGE_FULL_EVENT, storageFull);
 
     const isLocalPreview =
       window.location.hostname === "localhost" ||
@@ -170,6 +172,7 @@ export function useBaaraState() {
       cancelled = true;
       window.removeEventListener("online", updateOnline);
       window.removeEventListener("offline", updateOnline);
+      window.removeEventListener(STORAGE_FULL_EVENT, storageFull);
     };
   }, [adoptCloud, applyState, applyUser, openConflict]);
 

@@ -109,11 +109,17 @@ export const loadLocal = (key: string): AppState | null => {
   }
 };
 
+// A full phone must not lose work in silence (AUDIT P1-12): the app is told, and says so.
+export const STORAGE_FULL_EVENT = "barafor-storage-full";
+const reportStorageFull = () => {
+  try { window.dispatchEvent(new Event(STORAGE_FULL_EVENT)); } catch { /* no window: nothing to warn */ }
+};
+
 export const saveLocal = (key: string, state: AppState): void => {
   try {
     localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(state));
   } catch {
-    // Storage full — silently fail
+    reportStorageFull();
   }
 };
 
@@ -247,20 +253,29 @@ export const recordEvent = async (
   metadata: object = {},
   ownerKey = ""
 ): Promise<string | null> => {
+  // Named once, here: a replay of the same operation is recognised by the server, and the
+  // journal keeps the time of the operation, not the time the queue was sent (AUDIT P1-12).
+  const clientRef = crypto.randomUUID();
+  const occurredAt = new Date().toISOString();
   try {
     const response = await fetch("/api/events", {
       method: "POST",
       headers: { "content-type": "application/json", "x-barafor-shop": shopIdFromScope(ownerKey) },
-      body: JSON.stringify({ eventType, label, amount, metadata }),
+      body: JSON.stringify({ eventType, label, amount, metadata, clientRef, occurredAt }),
     });
+    if (!response.ok && !retryable(response.status)) return null;
     const data = await readApiJson<{ reference?: string }>(response);
     return data.reference || null;
   } catch {
     // Store in offline queue
-    if (ownerKey) queueOfflineEvent(ownerKey, { eventType, label, amount, metadata });
+    if (ownerKey) queueOfflineEvent(ownerKey, { eventType, label, amount, metadata, clientRef, occurredAt });
     return null;
   }
 };
+
+// A refusal that will never change (bad data, missing right) is not replayed forever;
+// signed-out, shop switched, overload and server errors are kept for later.
+const retryable = (status: number) => status >= 500 || [401, 408, 412, 429].includes(status);
 
 type OfflineEvent = {
   eventType: string;
@@ -268,6 +283,8 @@ type OfflineEvent = {
   amount: number;
   metadata: object;
   timestamp: number;
+  clientRef?: string;
+  occurredAt?: string;
 };
 
 const offlineQueueKey = (ownerKey: string) => `baara-offline-queue:${ownerKey}`;
@@ -283,7 +300,7 @@ export const queueOfflineEvent = (
     queue.push({ ...event, timestamp: Date.now() });
     localStorage.setItem(key, JSON.stringify(queue));
   } catch {
-    // Silently fail
+    reportStorageFull();
   }
 };
 
@@ -311,7 +328,7 @@ export const drainOfflineQueue = async (ownerKey: string): Promise<number> => {
     const key = offlineQueueKey(ownerKey);
     const raw = localStorage.getItem(key);
     if (!raw) return 0;
-    const queue: OfflineEvent[] = JSON.parse(raw);
+    const queue: OfflineEvent[] = (JSON.parse(raw) as OfflineEvent[]).map((event) => event.clientRef ? event : { ...event, clientRef: crypto.randomUUID() });
     if (!queue.length) return 0;
 
     let sent = 0;
@@ -327,10 +344,13 @@ export const drainOfflineQueue = async (ownerKey: string): Promise<number> => {
             label: event.label,
             amount: event.amount,
             metadata: event.metadata,
+            // Older queued events have no reference: they get one now, kept on retry.
+            clientRef: event.clientRef,
+            occurredAt: event.occurredAt || new Date(event.timestamp).toISOString(),
           }),
         });
         if (response.ok) sent++;
-        else remaining.push(event);
+        else if (retryable(response.status)) remaining.push(event);
       } catch {
         remaining.push(event);
       }

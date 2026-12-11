@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Product, Cart } from "../types";
-import { money, normalizeSearch } from "../lib/utils";
+import { isDivisible, money, normalizeSearch } from "../lib/utils";
 import { ProductVisual } from "./ProductVisual";
 import { QrScannerModal } from "./QrScannerModal";
 
@@ -166,7 +166,9 @@ export function Cashier({ products, cart, salePrices, total, onAdd, onChange, on
                 </div>
                 <div className="stepper">
                   <button aria-label={`Retirer une unité de ${p.name}`} onClick={() => onChange(p.id, cart[p.id] - 1)}>−</button>
-                  <b>{cart[p.id]}</b>
+                  {isDivisible(p.unit)
+                    ? <QuantityInput label={`Quantité de ${p.name} en ${p.unit}`} value={cart[p.id]} onCommit={(qty) => onChange(p.id, qty)} />
+                    : <b>{cart[p.id]}</b>}
                   <button aria-label={`Ajouter une unité de ${p.name}`} onClick={() => onChange(p.id, cart[p.id] + 1)}>＋</button>
                 </div>
               </article>;
@@ -224,4 +226,14 @@ export function Cashier({ products, cart, salePrices, total, onAdd, onChange, on
       {scanning && <QrScannerModal products={products} onAdd={onAdd} onClose={() => setScanning(false)} />}
     </div>
   );
+}
+
+// Weight / volume (AUDIT P1-12): typing "0,5" passes through "0" and "0,": the line only
+// changes on a positive number, and leaving the field empty or at zero removes it.
+function QuantityInput({ label, value, onCommit }: { label: string; value: number; onCommit: (qty: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const parse = (text: string) => Number(text.replace(",", "."));
+  return <input className="stepper-qty" aria-label={label} inputMode="decimal" value={draft ?? String(value).replace(".", ",")}
+    onChange={(event) => { const text = event.target.value; setDraft(text); const qty = parse(text); if (Number.isFinite(qty) && qty > 0) onCommit(qty); }}
+    onBlur={() => { if (draft !== null) { const qty = parse(draft); if (!Number.isFinite(qty) || qty <= 0) onCommit(0); } setDraft(null); }} />;
 }

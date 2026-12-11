@@ -4,7 +4,7 @@ import Image from "next/image";
 import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
 import type { Receipt, Shop } from "../types";
-import { money } from "../lib/utils";
+import { lineTotal, money } from "../lib/utils";
 
 type Props = { receipt: Receipt; shop: Shop; onClose: () => void; onIssueClaim?: () => Promise<string> };
 
@@ -32,7 +32,7 @@ export function ReceiptModal({ receipt, shop, onClose, onIssueClaim }: Props) {
   const share = async () => {
     const details = [
       `${shop.name} · Reçu ${receipt.id}`, receipt.date,
-      ...receipt.items.map((item) => `${item.qty} × ${item.name} — ${money(item.qty * item.price, shop.currency)}`),
+      ...receipt.items.map((item) => `${item.qty} × ${item.name} — ${money(lineTotal(item.price, item.qty), shop.currency)}`),
       `Total : ${money(receipt.total, shop.currency)}`, `Paiement : ${receipt.method}`,
       receiptUrl ? `Reçu permanent : ${receiptUrl}` : "", "Géré avec BARAFOR",
     ].filter(Boolean).join("\n");
@@ -55,7 +55,7 @@ export function ReceiptModal({ receipt, shop, onClose, onIssueClaim }: Props) {
         <div className="receipt-lines">
           {receipt.items.map((item, index) => <p key={index}>
             <span><b>{item.name}</b><small>{item.qty} × {money(item.price, shop.currency)}</small></span>
-            <strong>{money(item.qty * item.price, shop.currency)}</strong>
+            <strong>{money(lineTotal(item.price, item.qty), shop.currency)}</strong>
           </p>)}
         </div>
         <div className="receipt-ticket-total"><span>TOTAL</span><strong>{money(receipt.total, shop.currency)}</strong></div>
