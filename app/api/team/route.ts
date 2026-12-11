@@ -45,8 +45,21 @@ export async function POST(request: Request) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160) return Response.json({ error: "Adresse e-mail invalide." }, { status: 400 });
   if (!isStaffRole(role)) return Response.json({ error: "Profil invalide." }, { status: 400 });
 
-  const existing = await env.DB.prepare("SELECT id FROM local_users WHERE email = ? LIMIT 1").bind(email).first();
-  if (existing) return Response.json({ error: "Cet e-mail possède déjà un compte BARAFOR." }, { status: 409 });
+  const existing = await env.DB.prepare("SELECT id, name FROM local_users WHERE email = ? LIMIT 1").bind(email).first<{ id: string; name: string }>();
+  if (existing) {
+    // Multi-boutiques (lot 2): someone already on the team of ANOTHER shop of this same
+    // owner joins this shop with their existing account (no new password, no code). Any
+    // other existing account stays refused: an owner cannot pull in a stranger's account.
+    const here = await env.DB.prepare("SELECT 1 AS present FROM shop_members WHERE shop_owner_id = ? AND user_id = ? LIMIT 1").bind(context.access.ownerId, existing.id).first();
+    if (here) return Response.json({ error: "Cette personne fait déjà partie de l’équipe de cette boutique." }, { status: 409 });
+    const colleague = await env.DB.prepare("SELECT 1 AS present FROM shop_members WHERE user_id = ? AND (shop_owner_id = ? OR shop_owner_id IN (SELECT id FROM shops WHERE owner_user_id = ?)) LIMIT 1")
+      .bind(existing.id, context.user.userId, context.user.userId).first();
+    if (!colleague || existing.id === context.user.userId) return Response.json({ error: "Cet e-mail possède déjà un compte BARAFOR." }, { status: 409 });
+    const memberId = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO shop_members(id, shop_owner_id, user_id, role, status, created_by, created_at, updated_at) VALUES(?, ?, ?, ?, 'active', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(memberId, context.access.ownerId, existing.id, role, context.user.userId).run();
+    await appendAccessAudit({ ownerId: context.access.ownerId, memberId, subjectUserId: existing.id, actorUserId: context.user.userId, actorEmail: context.user.email, action: "member_created", after: { name: existing.name, email, role, status: "active", existingAccount: true }, reason: "Ajout à l’équipe (déjà dans une autre boutique)" });
+    return Response.json({ ok: true, member: { id: memberId, name: existing.name, email, role, status: "active" }, existingAccount: true }, { status: 201 });
+  }
 
   const userId = crypto.randomUUID();
   const memberId = crypto.randomUUID();
