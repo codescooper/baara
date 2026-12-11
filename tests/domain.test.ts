@@ -146,7 +146,7 @@ test("the public landing keeps the boutique and subscription protected", async (
   assert.match(boutique, /BAARA_BILLING_ENFORCED/);
   assert.match(boutique, /redirect\("\/abonnement"\)/);
   assert.match(billing, /requireChatGPTUser\("\/abonnement"\)/);
-  assert.match(auth, /baara-session/);
+  assert.match(auth, /readSessionToken\(cookieStore\)/);
   assert.match(auth, /getLocalSessionUser/);
   assert.match(auth, /redirect\(`\/connexion\?return_to=/);
 });

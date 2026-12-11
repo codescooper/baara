@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getLocalSessionUser } from "./lib/local-auth";
+import { getLocalSessionUser, readSessionToken } from "./lib/local-auth";
 
 export type ChatGPTUser = {
   userId: string;
@@ -13,11 +13,10 @@ export type ChatGPTUser = {
 const SIGN_IN_PATH = "/signin-with-chatgpt";
 const SIGN_OUT_PATH = "/signout-with-chatgpt";
 const CALLBACK_PATH = "/callback";
-const LOCAL_SESSION_COOKIE = "baara-session";
 
 export async function getChatGPTUser(): Promise<ChatGPTUser | null> {
   const cookieStore = await cookies();
-  const token = cookieStore.get(LOCAL_SESSION_COOKIE)?.value;
+  const token = readSessionToken(cookieStore);
   if (token) {
     const localUser = await getLocalSessionUser(token);
     if (localUser) {
