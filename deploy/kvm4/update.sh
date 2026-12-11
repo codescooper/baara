@@ -59,7 +59,7 @@ else
 log "construction de ${image}"
 docker build \
   --build-arg "NEXT_PUBLIC_BAARA_PUBLIC_ORIGIN=$PUBLIC_ORIGIN" \
-  --build-arg "NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=$GOOGLE_ENABLED" \
+  --build-arg "NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=$GOOGLE_ENABLED"   --build-arg "NEXT_PUBLIC_BAARA_BUILD=${target:0:12}" \
   --label "org.opencontainers.image.revision=$target" \
   --label "org.opencontainers.image.source=https://github.com/codescooper/baara" \
   -t "$image" .

@@ -155,11 +155,34 @@ function limitCashierStock(incoming: Snapshot, current: Snapshot, archived: Set<
 // Public receipts are written once, for new sales only, and can then only be cancelled.
 // Rewriting them from a synced copy let a seller turn a cancelled receipt back into a
 // "verified payment" by reusing its QR token in a new sale.
-function catalogStatements(ownerId: string, body: Snapshot, receiptSales: NonNullable<Snapshot["sales"]>, cancelledIds: string[]) {
-  const statements = [env.DB.prepare("UPDATE product_qr_catalog SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE owner_id = ?").bind(ownerId)];
+type CatalogProduct = NonNullable<Snapshot["products"]>[number];
+const catalogReady = (product: CatalogProduct) => Number.isInteger(product.id) && typeof product.name === "string" && typeof product.price === "number" && typeof product.unit === "string" && /^[0-9a-f-]{20,64}$/i.test(product.qrId || "");
+const catalogKey = (product: CatalogProduct) => JSON.stringify([product.qrId, product.name, product.price, product.unit]);
+
+/** Number of public product QR rows the catalog should hold for this copy. */
+const expectedCatalogSize = (body: Snapshot) => new Set((body.products || []).filter(catalogReady).map((product) => product.qrId)).size;
+
+// Only the products whose public QR card changed are written (AUDIT P1-6): rewriting the
+// whole catalog at each synchronisation cost one write per product per sale. A full
+// rewrite still happens when the shop's name or currency changes, or when the stored
+// catalog no longer matches the copy (first sync, or a shop over the former 500 cap).
+function catalogStatements(ownerId: string, current: Snapshot, body: Snapshot, receiptSales: NonNullable<Snapshot["sales"]>, cancelledIds: string[], catalogRows: number) {
+  const statements: ReturnType<typeof env.DB.prepare>[] = [];
   if (!body.shop) return statements;
-  for (const product of (body.products || []).slice(0, 500)) {
-    if (!Number.isInteger(product.id) || typeof product.name !== "string" || typeof product.price !== "number" || typeof product.unit !== "string" || !/^[0-9a-f-]{20,64}$/i.test(product.qrId || "")) continue;
+  const full = catalogRows !== expectedCatalogSize(current) || current.shop?.name !== body.shop.name || current.shop?.currency !== body.shop.currency;
+  const before = new Map((current.products || []).filter(catalogReady).map((product) => [product.id, product]));
+  const after = new Map((body.products || []).filter(catalogReady).map((product) => [product.id, product]));
+  if (full) statements.push(env.DB.prepare("UPDATE product_qr_catalog SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE owner_id = ?").bind(ownerId));
+  else {
+    // A product removed, or whose QR changed, stops answering on its old QR.
+    for (const [id, product] of before) {
+      if (after.get(id)?.qrId === product.qrId) continue;
+      statements.push(env.DB.prepare("UPDATE product_qr_catalog SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE owner_id = ? AND qr_id = ?").bind(ownerId, product.qrId));
+    }
+  }
+  for (const product of after.values()) {
+    const previous = before.get(product.id);
+    if (!full && previous && catalogKey(previous) === catalogKey(product)) continue;
     // A changed QR must remove the old (owner,product) key before inserting the new one.
     statements.push(env.DB.prepare("DELETE FROM product_qr_catalog WHERE owner_id = ? AND product_id = ? AND qr_id <> ?").bind(ownerId, product.id, product.qrId));
     statements.push(env.DB.prepare("INSERT INTO product_qr_catalog(qr_id, owner_id, product_id, product_name, shop_name, price, currency, unit, active, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP) ON CONFLICT(qr_id) DO UPDATE SET product_name=excluded.product_name, shop_name=excluded.shop_name, price=excluded.price, currency=excluded.currency, unit=excluded.unit, active=1, updated_at=CURRENT_TIMESTAMP WHERE product_qr_catalog.owner_id=excluded.owner_id").bind(product.qrId, ownerId, product.id, product.name.slice(0,160), body.shop.name.slice(0,160), Math.max(0,Math.round(product.price)), body.shop.currency.slice(0,12), product.unit.slice(0,40)));
@@ -174,12 +197,35 @@ function catalogStatements(ownerId: string, body: Snapshot, receiptSales: NonNul
   return statements;
 }
 
+// Stock change each product should show from this push's sales alone: a new sale takes
+// its quantities out, a cancellation puts them back (restoreSaleStock), a sale created
+// and cancelled in the same push leaves nothing.
+function stockMovedBySales(current: Snapshot, next: Snapshot, newSales: NonNullable<Snapshot["sales"]>, cancelledIds: string[]) {
+  const moves = new Map<number, number>();
+  const ids = new Map((current.products || []).map((product) => [product.name, product.id]));
+  for (const product of next.products || []) if (!ids.has(product.name)) ids.set(product.name, product.id);
+  const move = (sale: NonNullable<Snapshot["sales"]>[number], sign: number) => {
+    for (const item of Array.isArray(sale.items) ? sale.items : []) {
+      const id = typeof item.productId === "number" ? item.productId : ids.get(item.name);
+      const qty = Number(item.qty);
+      if (id === undefined || !Number.isFinite(qty)) continue;
+      moves.set(id, (moves.get(id) || 0) + sign * qty);
+    }
+  };
+  const fresh = new Set(newSales.map((sale) => sale.id));
+  for (const sale of newSales) if (sale.cancelled !== true) move(sale, -1);
+  const cancelled = new Set(cancelledIds);
+  for (const sale of next.sales || []) if (cancelled.has(sale.id) && !fresh.has(sale.id)) move(sale, 1);
+  return moves;
+}
+
 async function auditProductChanges(
   current: Snapshot,
   next: Snapshot,
   context: { ownerId: string; memberId?: string; role: ShopRole },
   user: { userId: string; email: string; displayName: string },
   savedAt: string,
+  saleMoves: Map<number, number> = new Map(),
 ) {
   const before = new Map((current.products || []).map((product) => [product.id, product]));
   const after = new Map((next.products || []).map((product) => [product.id, product]));
@@ -203,7 +249,13 @@ async function auditProductChanges(
     if (!previous || !product) continue;
     const oldStock = Number(previous.stock) || 0;
     const newStock = Number(product.stock) || 0;
-    if (oldStock !== newStock) stock.push({ product: product.name, before: oldStock, after: newStock, delta: newStock - oldStock });
+    // Only the part of the change that sales and cancellations do not explain is a manual
+    // adjustment: the ones that reveal a loss or a theft must not drown in sales (AUDIT P1-10).
+    const bySales = saleMoves.get(id) || 0;
+    let manual = Math.round((newStock - oldStock - bySales) * 1000) / 1000;
+    // Selling more than the counted stock stops at zero (decrementStock): not an adjustment.
+    if (newStock === 0 && bySales < 0 && manual > 0 && manual <= -bySales) manual = 0;
+    if (manual !== 0) stock.push({ product: product.name, before: oldStock, after: newStock, delta: manual, ...(bySales ? { sales: bySales } : {}) });
     const fieldLabels: Array<[keyof typeof product, string]> = [
       ["name", "nom"], ["price", "prix de vente"], ["cost", "prix d’achat"], ["unit", "unité"],
       ["min", "seuil"], ["emoji", "visuel"], ["imageUrl", "photo"],
@@ -303,7 +355,8 @@ export async function PUT(request: Request) {
   // A cancelled sale on credit leaves no debt, whoever cancels it: a cashier without the
   // credits right cannot send the closed credit, so the server closes it (AUDIT P1-3).
   if (Array.isArray(next.credits) && receiptCancels.length) next.credits = receiptCancels.reduce((credits, id) => closeSaleCredits(credits, id).credits, next.credits as Credit[]);
-  const catalog = catalogStatements(access.ownerId, next, newReceipts, receiptCancels);
+  const catalogRows = (await env.DB.prepare("SELECT count(*) AS n FROM product_qr_catalog WHERE owner_id = ? AND active = 1").bind(access.ownerId).first<{ n: number }>())?.n ?? 0;
+  const catalog = catalogStatements(access.ownerId, current, next, newReceipts, receiptCancels, catalogRows);
   if (next.sales) next.sales = recentSales(next.sales);
   const payload = JSON.stringify(next);
   if (payload.length > MAX_PAYLOAD) return Response.json({ error: "Données trop volumineuses" }, { status: 413 });
@@ -315,7 +368,7 @@ export async function PUT(request: Request) {
   await env.DB.batch([env.DB.prepare(
     "INSERT INTO user_snapshots(owner_id, owner_email, payload, updated_at) VALUES(?, ?, ?, ?) ON CONFLICT(owner_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at",
   ).bind(access.ownerId, access.ownerEmail, payload, savedAt), ...archiveStatements(access.ownerId, toArchive, savedAt), ...archiveCancellationStatements(access.ownerId, historyCancels, savedAt), ...catalog, ...historicalDrafts, ...pushStatements]);
-  await auditProductChanges(current, next, access, user, savedAt);
+  await auditProductChanges(current, next, access, user, savedAt, stockMovedBySales(current, next, newReceipts, receiptCancels));
   if (access.memberId && JSON.stringify(current.products || []) !== JSON.stringify(next.products || [])) {
     for (const permissionKey of ["adjustStock", "manageCatalog", "manageQr"] as const) {
       for (const grantId of access.activeGrantIds[permissionKey] || []) {

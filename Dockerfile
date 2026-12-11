@@ -10,6 +10,9 @@ ARG NEXT_PUBLIC_BAARA_PUBLIC_ORIGIN=https://baara.awema.cloud
 ARG NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=false
 ENV NEXT_PUBLIC_BAARA_PUBLIC_ORIGIN=$NEXT_PUBLIC_BAARA_PUBLIC_ORIGIN
 ENV NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=$NEXT_PUBLIC_GOOGLE_AUTH_ENABLED
+# Release marker for the service worker cache; next.config.ts falls back to the build time.
+ARG NEXT_PUBLIC_BAARA_BUILD=
+ENV NEXT_PUBLIC_BAARA_BUILD=$NEXT_PUBLIC_BAARA_BUILD
 RUN npm run typecheck && npm test && npm run build
 
 FROM node:24.16.0-bookworm-slim AS runtime

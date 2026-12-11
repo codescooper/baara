@@ -100,8 +100,13 @@ export function useBaaraState() {
     const isLocalPreview =
       window.location.hostname === "localhost" ||
       window.location.hostname === "127.0.0.1";
+    // One cache per release (AUDIT P1-11): a new release installs a new worker, which
+    // drops the previous release's files instead of piling them up on the phone.
     if ("serviceWorker" in navigator && !isLocalPreview)
-      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+      navigator.serviceWorker.register(`/sw.js?v=${encodeURIComponent(process.env.NEXT_PUBLIC_BAARA_BUILD || "dev")}`).catch(() => undefined);
+    // Unsent sales live in this browser's storage: ask it not to clear them when the
+    // phone runs out of space (granted to installed apps on Android).
+    if (!isLocalPreview) void navigator.storage?.persist?.().catch(() => false);
 
     const lastSession = readLastSession();
     let pendingIds: string[] = [];
