@@ -67,7 +67,8 @@ export const shopMembers = sqliteTable("shop_members", {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, table => [
-  uniqueIndex("shop_members_user_idx").on(table.userId),
+  uniqueIndex("shop_members_shop_user_idx").on(table.shopOwnerId, table.userId),
+  index("shop_members_user_idx").on(table.userId),
   index("shop_members_owner_status_idx").on(table.shopOwnerId, table.status),
 ]);
 

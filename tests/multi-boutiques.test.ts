@@ -17,6 +17,7 @@ process.env.BAARA_DATA_DIR = dataDir;
 const { env } = await import("../server/runtime.ts");
 const shopsRoute = await import("../app/api/shops/route.ts");
 const syncRoute = await import("../app/api/sync/route.ts");
+const teamRoute = await import("../app/api/team/route.ts");
 migrate(env.DB, resolve("drizzle"));
 test.after(async () => { env.DB.close(); await rm(dataDir, { recursive: true, force: true }); });
 
@@ -116,4 +117,41 @@ test("un employé d'une 2e boutique y travaille avec son rôle", async () => {
   assert.equal(seen.user.shopId, shopId);
   assert.equal(seen.user.role, "cashier");
   assert.deepEqual((await list()).shops.map((shop) => [shop.name, shop.role]), [["Adjamé", "cashier"]]);
+});
+
+const addToTeam = async (body: unknown): Promise<Response> => (await teamRoute.POST(new Request("http://localhost/api/team", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost" }, body: JSON.stringify(body) })))!;
+
+test("lot 2 — un technicien de Cocody rejoint aussi Yopougon avec le même compte", async () => {
+  const owner = await account("deux-equipes@fixture.test");
+  owner.use();
+  const created = await addToTeam({ name: "Koffi Technicien", email: "koffi-tech@fixture.test", role: "technician" });
+  assert.equal(created.status, 201, await created.clone().text());
+  const yopougon = cookieOf(await shopsRoute.POST(json("POST", { name: "Yopougon" })))!;
+  jar["baara-shop"] = yopougon;
+  const joined = await addToTeam({ name: "Koffi", email: "koffi-tech@fixture.test", role: "cashier" });
+  assert.equal(joined.status, 201, await joined.clone().text());
+  const body = await joined.json() as { existingAccount?: boolean; activation?: unknown; member: { name: string } };
+  assert.equal(body.existingAccount, true);
+  assert.equal(body.activation, undefined, "pas de nouveau mot de passe à envoyer");
+  assert.equal(body.member.name, "Koffi Technicien");
+  assert.equal((await addToTeam({ name: "Koffi", email: "koffi-tech@fixture.test", role: "cashier" })).status, 409, "pas deux fois dans la même boutique");
+  // Côté employé : deux boutiques, un rôle par boutique.
+  const koffi = await env.DB.prepare("SELECT id FROM local_users WHERE email = ?").bind("koffi-tech@fixture.test").first<{ id: string }>();
+  const token = randomHex(32);
+  await env.DB.prepare("INSERT INTO local_sessions(token_hash, user_id, expires_at, created_at) VALUES(?, ?, ?, CURRENT_TIMESTAMP)").bind(await hashSessionToken(token), koffi!.id, new Date(Date.now() + 86_400_000).toISOString()).run();
+  jar["baara-session"] = token; delete jar["baara-shop"];
+  const shops = (await list()).shops.map((shop) => [shop.id, shop.role]);
+  assert.deepEqual(shops.map(([, role]) => role).sort(), ["cashier", "technician"]);
+  assert.equal((await shopsRoute.PUT(json("PUT", { shopId: yopougon }))).status, 200);
+  jar["baara-shop"] = yopougon;
+  assert.deepEqual([(await syncUser()).user.shopId, (await syncUser()).user.role], [yopougon, "cashier"]);
+  jar["baara-shop"] = owner.id;
+  assert.deepEqual([(await syncUser()).user.shopId, (await syncUser()).user.role], [owner.id, "technician"]);
+});
+
+test("lot 2 — on ne rattache pas le compte d'un inconnu", async () => {
+  await account("independant-lot2@fixture.test");
+  const owner = await account("patron-lot2@fixture.test");
+  owner.use();
+  assert.equal((await addToTeam({ name: "Inconnu", email: "independant-lot2@fixture.test", role: "cashier" })).status, 409);
 });

@@ -86,12 +86,12 @@ export function TeamManagement() {
       {!members.length && <div className="journal-empty guided-empty"><span>👥</span><b>Vous gérez encore la boutique seul</b><p>Ajoutez la première personne et choisissez exactement ce qu’elle peut faire.</p></div>}
     </section>
     <AccessHistory members={members.map(({ id, name, email }) => ({ id, name, email }))} />
-    {adding && <AddMemberModal onClose={() => { sessionStorage.removeItem(TEAM_DRAFT_KEY); setAdding(false); }} onCreated={async (created) => { setAdding(false); setActivation(created); setNotice("Compte créé. Envoyez maintenant le lien d’activation à cette personne."); await load(); }} />}
+    {adding && <AddMemberModal onClose={() => { sessionStorage.removeItem(TEAM_DRAFT_KEY); setAdding(false); }} onCreated={async (created, memberName) => { setAdding(false); setActivation(created); setNotice(created ? "Compte créé. Envoyez maintenant le lien d’activation à cette personne." : `${memberName} travaille déjà dans une autre de vos boutiques : son compte a été ajouté à celle-ci. Il choisit la boutique en haut de son écran.`); await load(); }} />}
     {customizing && <PermissionsModal member={customizing} onClose={() => setCustomizing(null)} onSave={async (permissions) => { await update(customizing, { permissions }); setCustomizing(null); }} />}
   </div>;
 }
 
-function AddMemberModal({ onClose, onCreated }: { onClose: () => void; onCreated: (activation: Activation) => Promise<void> }) {
+function AddMemberModal({ onClose, onCreated }: { onClose: () => void; onCreated: (activation: Activation | null, name: string) => Promise<void> }) {
   const [draft] = useState(readTeamDraft);
   const [name, setName] = useState(draft?.name || "");
   const [email, setEmail] = useState(draft?.email || "");
@@ -103,9 +103,9 @@ function AddMemberModal({ onClose, onCreated }: { onClose: () => void; onCreated
     try {
       sessionStorage.setItem(TEAM_DRAFT_KEY, JSON.stringify({ name, email, role }));
       const response = await teamFetch("/api/team", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, email, role }) });
-      const data = await readApiJson<{ member: { name: string }; activation: Omit<Activation, "name"> }>(response, "Impossible de créer ce compte.");
+      const data = await readApiJson<{ member: { name: string }; activation?: Omit<Activation, "name">; existingAccount?: boolean }>(response, "Impossible de créer ce compte.");
       sessionStorage.removeItem(TEAM_DRAFT_KEY);
-      await onCreated({ ...data.activation, name: data.member.name });
+      await onCreated(data.activation ? { ...data.activation, name: data.member.name } : null, data.member.name);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Impossible de créer ce compte."); setSaving(false); }
   }}>
     <button type="button" className="close" aria-label="Fermer" onClick={onClose}>×</button>
