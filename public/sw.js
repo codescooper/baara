@@ -1,4 +1,7 @@
-const CACHE = "baara-v4";
+// One cache per release: the page registers /sw.js?v=<release>, so each deployment
+// installs a new worker and "activate" deletes every older cache (AUDIT P1-11).
+const RELEASE = (new URL(self.location.href).searchParams.get("v") || "dev").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) || "dev";
+const CACHE = `baara-${RELEASE}`;
 const PRECACHE = ["/", "/manifest.webmanifest", "/favicon.svg", "/og-baara.png"];
 // Pages kept for offline opening. The shop page holds no business data: the data
 // itself stays in this device's storage and is never stored by the service worker.
@@ -9,6 +12,11 @@ self.addEventListener("install", (e) =>
     caches
       .open(CACHE)
       .then((c) => c.addAll(PRECACHE))
+      // The new release's pages are kept right away, so the shop still opens offline
+      // after the old cache is deleted. Best effort: a failure never blocks the update.
+      .then(() => Promise.all(SHELLS.map((path) => fetch(path, { credentials: "same-origin" })
+        .then((response) => response.ok && !response.redirected && response.type === "basic" ? keepShell(path, response) : undefined)
+        .catch(() => undefined))))
       .then(() => self.skipWaiting())
   )
 );
