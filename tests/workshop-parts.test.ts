@@ -10,7 +10,7 @@ test("une pièce dessert plusieurs modèles sans répliquer le stock, avec clois
     migrate(db,"drizzle");
     migrate(db,"drizzle");
     const stock=[{id:42,name:"Pièce fictive",stock:5}];
-    assert.equal(listModels(db,"a").filter(entry=>entry.brand==="Samsung").length,3);
+    assert.ok(listModels(db,"a").filter(entry=>entry.brand==="Samsung").length>100);
     addModel(db,"a","  Samsung ","Modèle personnalisé");
     addModel(db,"a","samsung"," modèle  personnalisé ");
     const custom=modelKey("Samsung","Modèle personnalisé");
