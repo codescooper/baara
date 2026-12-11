@@ -119,7 +119,7 @@ test("un employé d'une 2e boutique y travaille avec son rôle", async () => {
   assert.deepEqual((await list()).shops.map((shop) => [shop.name, shop.role]), [["Adjamé", "cashier"]]);
 });
 
-const addToTeam = (body: unknown) => teamRoute.POST(new Request("http://localhost/api/team", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost" }, body: JSON.stringify(body) }));
+const addToTeam = async (body: unknown): Promise<Response> => (await teamRoute.POST(new Request("http://localhost/api/team", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost" }, body: JSON.stringify(body) })))!;
 
 test("lot 2 — un technicien de Cocody rejoint aussi Yopougon avec le même compte", async () => {
   const owner = await account("deux-equipes@fixture.test");
