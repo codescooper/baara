@@ -1,8 +1,10 @@
 import { EXPENSE_CATEGORIES } from "./utils.ts";
+import { dayIn, DEFAULT_TIME_ZONE } from "./shop-time.ts";
 
-export const shopDay = (date = new Date()) => date.toISOString().slice(0, 10); // Africa/Abidjan (UTC)
-export const expenseDay = (raw: unknown, now = new Date()) => {
-  if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw) || raw < "2000-01-01" || raw >= shopDay(now)) return null;
+/** The shop's calendar day, in its country's time zone (AUDIT P1-12). */
+export const shopDay = (date = new Date(), timeZone = DEFAULT_TIME_ZONE) => dayIn(date, timeZone);
+export const expenseDay = (raw: unknown, now = new Date(), timeZone = DEFAULT_TIME_ZONE) => {
+  if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw) || raw < "2000-01-01" || raw >= shopDay(now, timeZone)) return null;
   const date = new Date(raw + "T00:00:00Z");
   return Number.isFinite(date.getTime()) && shopDay(date) === raw ? raw : null;
 };
@@ -16,7 +18,7 @@ function isExpenseRecord(value:unknown):value is {id:number;createdAt?:string} {
   return !!value && typeof value==="object" && Number.isSafeInteger((value as {id?:unknown}).id);
 }
 
-export function legacyExpenseDatesAllowed(incoming:unknown,previous:unknown,now=new Date()) {
+export function legacyExpenseDatesAllowed(incoming:unknown,previous:unknown,now=new Date(),timeZone=DEFAULT_TIME_ZONE) {
   if(incoming===undefined)return true;
   if(!Array.isArray(incoming))return false;
   const dates=new Map((Array.isArray(previous)?previous:[]).filter(isExpenseRecord).map(row=>[row.id,row.createdAt]));
@@ -26,7 +28,7 @@ export function legacyExpenseDatesAllowed(incoming:unknown,previous:unknown,now=
     ids.add(row.id);
     if(dates.has(row.id))return dates.get(row.id)===row.createdAt;
     return typeof row.createdAt==="string" && Number.isFinite(Date.parse(row.createdAt)) &&
-      Date.parse(row.createdAt)<=now.getTime()+120000 && shopDay(new Date(row.createdAt))===shopDay(now);
+      Date.parse(row.createdAt)<=now.getTime()+120000 && shopDay(new Date(row.createdAt),timeZone)===shopDay(now,timeZone);
   });
 }
 
@@ -42,7 +44,7 @@ function serverDated(row:unknown,stored:Map<number,unknown>,now:Date) {
   return Number.isFinite(at)&&at>now.getTime()+120000?{...row,createdAt:now.toISOString()}:row;
 }
 
-export function splitLegacyExpenses(incoming:unknown[],previous:unknown[],now=new Date()) {
+export function splitLegacyExpenses(incoming:unknown[],previous:unknown[],now=new Date(),timeZone=DEFAULT_TIME_ZONE) {
   const stored = new Map(previous.filter(isExpenseRecord).map(row=>[row.id,row.createdAt] as [number,unknown]));
   const ids = new Set(stored.keys());
   const staged:HistoricalDraft[]=[];
@@ -52,7 +54,7 @@ export function splitLegacyExpenses(incoming:unknown[],previous:unknown[],now=ne
     const row=serverDated(raw,stored,now);
     if(!isExpenseRecord(row)||ids.has(row.id)) { regular.push(row);continue; }
     const occurredOn=typeof row.createdAt==="string" && Number.isFinite(Date.parse(row.createdAt))
-      ? expenseDay(shopDay(new Date(row.createdAt)),now) : null;
+      ? expenseDay(shopDay(new Date(row.createdAt),timeZone),now,timeZone) : null;
     if(!occurredOn) {regular.push(row);continue;}
     const {amount,label,category}=row as {amount?:unknown;label?:unknown;category?:unknown};
     if(!validExpenseAmounts(amount)||typeof label!=="string"||label.trim()===""||label.length>160||!isExpenseCategory(category))return null;

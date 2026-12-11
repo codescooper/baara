@@ -208,6 +208,9 @@ export function PilotTools({
               <small>
                 {sale.date} · {sale.method}
               </small>
+              {sale.items.some((item) => item.listPrice !== undefined) && <small className="sale-discount">
+                Prix négocié : {sale.items.filter((item) => item.listPrice !== undefined).map((item) => `${item.name} ${money(item.price, currency)} au lieu de ${money(item.listPrice!, currency)}`).join(" ; ")}
+              </small>}
             </div>
             <strong>{money(sale.total, currency)}</strong>
             {sale.cancelled ? (

@@ -1,7 +1,8 @@
 import { env } from "../../server/runtime.ts";
+import { dayBounds, dayIn, shopTimeZone } from "./shop-time.ts";
 
 // Multi-boutiques (lot 3): one line per shop for the owner, read on the server from what
-// each shop has synced. Today is the UTC day (Côte d'Ivoire time). A sale still on a
+// each shop has synced. Today is each shop's own day (its country's time zone). A sale still on a
 // phone that has not synced yet is not counted, as everywhere else on the server.
 
 export type ShopOverview = {
@@ -29,14 +30,20 @@ const num = (value: unknown) => (typeof value === "number" && Number.isFinite(va
 export async function shopsOverview(shops: Array<{ id: string; name: string }>, now = new Date()): Promise<ShopOverview[]> {
   if (!shops.length) return [];
   const ids = JSON.stringify(shops.map((shop) => shop.id));
-  const day = now.toISOString().slice(0, 10);
-  const next = new Date(Date.parse(`${day}T00:00:00.000Z`) + 86_400_000).toISOString().slice(0, 10);
-
   const snapshots = new Map((await env.DB.prepare("SELECT owner_id, payload, updated_at FROM user_snapshots WHERE owner_id IN (SELECT value FROM json_each(?))")
     .bind(ids).all<SnapshotRow>()).results.map((row) => [row.owner_id, row]));
-  const sales = (await env.DB.prepare(
-    "SELECT owner_id, count(*) AS n, COALESCE(sum(json_extract(payload, '$.total')), 0) AS total, COALESCE(sum(CASE WHEN json_extract(payload, '$.method') = 'Espèces' THEN json_extract(payload, '$.total') ELSE 0 END), 0) AS cash FROM shop_sales WHERE owner_id IN (SELECT value FROM json_each(?)) AND cancelled = 0 AND created_at >= ? AND created_at < ? GROUP BY owner_id",
-  ).bind(ids, day, next).all<{ owner_id: string; n: number; total: number; cash: number }>()).results;
+  // Today in each shop's own country (AUDIT P1-12): created_at is the sale's UTC ISO time.
+  const sales: Array<{ owner_id: string; n: number; total: number; cash: number }> = [];
+  for (const shop of shops) {
+    let country: unknown;
+    try { country = (JSON.parse(snapshots.get(shop.id)?.payload || "{}") as { shop?: { country?: unknown } }).shop?.country; } catch { country = undefined; }
+    const zone = shopTimeZone({ country });
+    const { start, end } = dayBounds(dayIn(now, zone), zone);
+    const row = await env.DB.prepare(
+      "SELECT ? AS owner_id, count(*) AS n, COALESCE(sum(json_extract(payload, '$.total')), 0) AS total, COALESCE(sum(CASE WHEN json_extract(payload, '$.method') = 'Espèces' THEN json_extract(payload, '$.total') ELSE 0 END), 0) AS cash FROM shop_sales WHERE owner_id = ? AND cancelled = 0 AND created_at >= ? AND created_at < ?",
+    ).bind(shop.id, shop.id, start, end).first<{ owner_id: string; n: number; total: number; cash: number }>();
+    if (row) sales.push(row);
+  }
   const repairs = (await env.DB.prepare(
     `SELECT owner, sum(CASE WHEN json_extract(payload, '$.status') NOT IN (${CLOSED_REPAIRS.map(() => "?").join(",")}) THEN 1 ELSE 0 END) AS open, sum(CASE WHEN json_extract(payload, '$.status') = 'pret' THEN 1 ELSE 0 END) AS ready FROM bej_repairs WHERE owner IN (SELECT value FROM json_each(?)) GROUP BY owner`,
   ).bind(...CLOSED_REPAIRS, ids).all<{ owner: string; open: number; ready: number }>()).results;
