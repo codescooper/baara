@@ -336,7 +336,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
             />
           )}
           {view === "aide" && <>{state.role==="owner"&&<p><Link href="/support-boutique">Assistance boutique</Link> · <Link href="/clients-boutique">Clients de la boutique</Link></p>}<HelpCenter initialCategory={helpCategory} guideViews={guideViews} onOpenGuide={openGuide} /></>}
-          {view === "equipe" && state.permissions.manageTeam && <>{state.role === "owner" && <ShopSwitcher online={state.online} />}<TeamManagement /></>}
+          {view === "equipe" && state.permissions.manageTeam && <>{state.role === "owner" && <ShopSwitcher online={state.online} products={state.products} />}<TeamManagement /></>}
           {view === "pilotage" && <section className="panel"><h2>Administration Barrafort</h2><Link href="/administration">Ouvrir le portail Administration</Link></section>}
           {view === "ecosysteme" && <Ecosystem onOpen={setView} />}
           {view === "langues" && <Languages />}
