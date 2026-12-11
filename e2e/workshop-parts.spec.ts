@@ -11,31 +11,36 @@ test("atelier : marque, modèles, pièces multicompatibles et stock unique", asy
   await expect(workshop).toBeVisible();
   await workshop.click();
   const deposit=page.locator("form").filter({has:page.getByRole("heading",{name:"Nouveau dépôt"})});
+  const brand=deposit.getByLabel("Marque de l’appareil");
   const model=deposit.getByLabel("Modèle de l’appareil");
   await expect(model).toBeDisabled();
-  await deposit.getByLabel("Marque de l’appareil").selectOption({label:"Apple"});
-  await expect(model.locator("option").filter({hasText:"iPhone 13"}).first()).toBeAttached();
-  await deposit.getByLabel("Marque de l’appareil").selectOption({label:"Samsung"});
-  expect(await model.locator("option").allTextContents()).not.toContain("iPhone 13");
-  await model.selectOption({label:"Galaxy A15 5G"});
+  await brand.fill("app");
+  await deposit.getByRole("option",{name:"Apple"}).click();
+  await model.fill("13 pro");
+  await expect(deposit.getByRole("option",{name:"iPhone 13 Pro",exact:true})).toBeVisible();
+  await brand.fill("Samsung");
+  await model.fill("a15");
+  await expect(deposit.getByRole("option",{name:/iPhone/})).toHaveCount(0);
+  await deposit.getByRole("option",{name:"Galaxy A15 5G"}).click();
+  await expect(deposit.getByText("✓ Samsung Galaxy A15 5G")).toBeVisible();
   await expect(deposit.getByText(/Aucune compatibilité/)).toBeVisible();
 
-  await page.getByText("Ajouter une marque ou un modèle absent",{exact:true}).click();
-  await page.getByLabel("Nouvelle marque ou marque existante").fill("Marque fictive");
-  await page.getByLabel("Nouveau modèle").fill("Appareil unique");
-  await page.getByRole("button",{name:"Ajouter le modèle"}).click();
-  await expect(model.locator("option:checked")).toHaveText("Appareil unique");
+  // Missing brand and model: typed, then added in one tap from the suggestions.
+  await brand.fill("Marque fictive");
+  await model.fill("Appareil unique");
+  await deposit.getByRole("button",{name:"+ Ajouter « Marque fictive Appareil unique »"}).click();
+  await expect(deposit.getByText("✓ Marque fictive Appareil unique")).toBeVisible();
 
   await page.getByText("Configurer les pièces et leurs rangements",{exact:true}).click();
   const article=page.getByLabel("Article de stock");
   await article.selectOption({label:(await article.locator("option").allTextContents()).find(text=>text.includes("Pièce fictive"))!});
   await page.getByLabel("Rangement de la pièce").fill("Armoire B, tiroir 3");
-  await page.getByLabel("Pièce : Marque de l’appareil").selectOption({label:"Samsung"});
-  await page.getByLabel("Pièce : Modèle de l’appareil").selectOption({label:"Galaxy A15 5G"});
-  await page.getByRole("button",{name:"Associer le modèle"}).click();
-  await page.getByLabel("Pièce : Marque de l’appareil").selectOption({label:"Marque fictive"});
-  await page.getByLabel("Pièce : Modèle de l’appareil").selectOption({label:"Appareil unique"});
-  await page.getByRole("button",{name:"Associer le modèle"}).click();
+  for(const [b,m] of [["Samsung","Galaxy A15 5G"],["Marque fictive","Appareil unique"]]){
+    await page.getByLabel("Pièce : Marque de l’appareil").fill(b);
+    await page.getByLabel("Pièce : Modèle de l’appareil").fill(m);
+    await page.getByRole("option",{name:m,exact:true}).click();
+    await page.getByRole("button",{name:"Associer le modèle"}).click();
+  }
   await page.getByRole("button",{name:"Enregistrer la pièce"}).click();
   await expect(deposit.getByText(/5 disponible.*Armoire B/)).toBeVisible();
 
@@ -45,8 +50,8 @@ test("atelier : marque, modèles, pièces multicompatibles et stock unique", asy
   await expect(page.getByRole("heading",{name:"Marque fictive Appareil unique"})).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading",{name:"Marque fictive Appareil unique"})).toBeVisible();
-  await deposit.getByLabel("Marque de l’appareil").selectOption({label:"Samsung"});
-  await model.selectOption({label:"Galaxy A15 5G"});
+  await brand.fill("Samsung");
+  await model.fill("Galaxy A15 5G");
   await expect(deposit.getByText(/5 disponible.*Armoire B/)).toHaveCount(1);
   const snapshot=(await (await page.request.get("/api/sync")).json()).snapshot;
   expect(snapshot.products).toHaveLength(1);
