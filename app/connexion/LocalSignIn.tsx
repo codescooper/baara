@@ -152,6 +152,7 @@ export default function LocalSignIn({ signedOut, sessionExpired, initialMode, re
               <input name="confirmation" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} maxLength={128} required />
             </label>
           )}
+          {mode === "register" && <p className="legal-consent">En créant un compte, vous acceptez les <Link href="/conditions" target="_blank">conditions d’utilisation</Link> et la <Link href="/confidentialite" target="_blank">politique de confidentialité</Link>.</p>}
           <button className="confirm" type="submit" disabled={pending||!hydrated}>
             {pending ? "Patientez…" : mode === "login" ? "Se connecter" : mode === "register" ? "Créer mon compte" : "Changer mon mot de passe"}
           </button>
