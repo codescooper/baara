@@ -2,7 +2,9 @@
 import Link from "next/link";
 import DeviceInspections from "./device-inspections";
 import {useEffect,useRef,useState,type FormEvent} from "react";
-import { DevicePicker, MatchingParts, PartsEditor, emptyParts, type PartsData } from "./parts";
+import { CategoryChoice, DevicePicker, MatchingParts, PartsEditor, emptyParts, type PartsData } from "./parts";
+import type { DeviceCategory } from "../lib/device-catalog";
+import "../bej.css";
 import QRCode from "qrcode";
 import {labels,moves,PART_STATUSES,PAYMENT_METHODS,type Repair,type Status} from "../lib/bej-repairs";
 
@@ -19,7 +21,7 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
   const [records,setRecords]=useState<Repair[]>([]),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false);
   const [notice,setNotice]=useState(""),[error,setError]=useState(""),[search,setSearch]=useState(""),[filter,setFilter]=useState("");
   const [partsData,setPartsData] = useState<PartsData>(emptyParts);
-  const [deviceModel,setDeviceModel] = useState(""),[formKey,setFormKey]=useState(0);
+  const [deviceModel,setDeviceModel] = useState(""),[formKey,setFormKey]=useState(0),[category,setCategory]=useState<DeviceCategory>("mobile");
   const [printing,setPrinting]=useState<{repair:Repair;qr:string}|null>(null);
   const lock=useRef(false), tasks=useRef(new Map<string,string>());
   useEffect(()=>{let mounted=true;api().then(d=>{if(mounted) {setRecords(d.repairs);setPartsData(d);}}).catch(e=>{if(mounted)setError(e.message)}).finally(()=>{if(mounted)setLoaded(true)});return()=>{mounted=false}},[]);
@@ -41,7 +43,7 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
   }
   const replace = (r:Repair) => setRecords(old=>[r,...old.filter(x=>x.id!==r.id)]);
   function create(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();const form=event.currentTarget;const payload={...Object.fromEntries(new FormData(form)),deviceModel};const request=key(payload);
+    event.preventDefault();const form=event.currentTarget;const payload={...Object.fromEntries(new FormData(form)),deviceModel,category};const request=key(payload);
     void run(async()=>{const d=await api({action:"depot",...payload,id:request.id});replace(d.repair);tasks.current.delete(request.value);form.reset();setDeviceModel("");setFormKey(k=>k+1);setNotice("Dépôt enregistré. Le code client est disponible.")});
   }
   function update(event:FormEvent<HTMLFormElement>,r:Repair){
@@ -59,9 +61,9 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
       setNotice("Pièce sortie du stock et rattachée au dossier.")});
   }
   // Adds a missing brand/model to the shop's catalogue from the picker itself.
-  async function addModel(brand:string,model:string){
+  async function addModel(brand:string,model:string,kind:DeviceCategory){
     setError("");
-    try{setPartsData(await api({action:"add-model",brand,model}));setNotice("« "+brand+" "+model+" » ajouté au catalogue de cette boutique.");}
+    try{setPartsData(await api({action:"add-model",brand,model,category:kind}));setNotice("« "+brand+" "+model+" » ajouté au catalogue de cette boutique.");}
     catch(e){setError(e instanceof Error?e.message:"Modèle non ajouté.");throw e;}
   }
   const counts=records.reduce<Record<string,number>>((all,r)=>({...all,[r.status]:(all[r.status]||0)+1}),{});
@@ -75,8 +77,9 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
     <div className="bej-work">
       <section>
       <form className="bej-form" onSubmit={create}><h2>Nouveau dépôt</h2>
-        <DevicePicker key={"depot-"+formKey} catalog={partsData.models} value={deviceModel} onChange={setDeviceModel} onAdd={addModel} busy={busy||!loaded}/>
-        <label>{deviceModel ? "Précision sur l’appareil (facultatif)" : "Appareil"}<input name="device" required={!deviceModel} minLength={deviceModel ? undefined : 2} maxLength={100} placeholder="Ex. Smartphone test"/></label>
+        <CategoryChoice value={category} onChange={next=>{setCategory(next);setDeviceModel("");}}/>
+        <DevicePicker key={"depot-"+category+formKey} catalog={partsData.models} category={category} value={deviceModel} onChange={setDeviceModel} onAdd={(brand,model)=>addModel(brand,model,category)} busy={busy||!loaded}/>
+        <label>{deviceModel ? "Précision sur l’appareil (facultatif)" : "Appareil"}<input name="device" required={!deviceModel} minLength={deviceModel ? undefined : 2} maxLength={100} placeholder={category==="ordinateur" ? "Ex. Portable 15 pouces gris" : "Ex. Smartphone test"}/></label>
         <MatchingParts data={partsData} modelId={deviceModel}/>
         <label>Référence client<input name="customer" required minLength={2} maxLength={100} list="bej-customers" autoComplete="off" placeholder="Choisir un client existant ou saisir une nouvelle référence"/></label>
         <datalist id="bej-customers">{customers.map(c=><option key={c} value={c}/>)}</datalist>
@@ -90,7 +93,7 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
         <label className="bej-sr">Filtrer par statut<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">Tous</option><option value="__open">En cours</option>{Object.entries(labels).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label><button type="button" className="bej-secondary" disabled={busy} onClick={()=>void run(async()=>{const d=await api();setRecords(d.repairs);setPartsData(d);setNotice("Dossiers et stock actualisés.")})}>Actualiser</button></div>
         <p role="status">{!loaded?"Chargement…":visible.length+" dossier(s)"}</p>
         {visible.map(r=><article key={r.id} className="bej-ticket">
-          <h3>{r.device}</h3><p className={"bej-badge bej-badge-"+(moves[r.status].length?(r.status==="pret"?"ready":"open"):"closed")}>{labels[r.status]}</p><p className="bej-meta">Déposé le {date(r.created)}</p><p>{r.customer}{r.reference&&" · "+r.reference}</p><p>{r.issue}</p>
+          <h3>{(r.category ?? r.deviceModel?.category) && <span aria-hidden="true" title={(r.category ?? r.deviceModel?.category)==="ordinateur" ? "Ordinateur" : "Mobile"}>{(r.category ?? r.deviceModel?.category)==="ordinateur" ? "💻 " : "📱 "}</span>}{r.device}</h3><p className={"bej-badge bej-badge-"+(moves[r.status].length?(r.status==="pret"?"ready":"open"):"closed")}>{labels[r.status]}</p><p className="bej-meta">Déposé le {date(r.created)}</p><p>{r.customer}{r.reference&&" · "+r.reference}</p><p>{r.issue}</p>
           <p>Suivi client : <code>{r.token}</code></p>
           <p>Référence du bon : <code>{r.id}</code> · <Link href="/clients-boutique">Registre clients</Link></p>
           <div className="bej-inline"><button type="button" className="bej-secondary" onClick={()=>print(r)}>Imprimer le bon de dépôt</button><button type="button" className="bej-secondary" onClick={()=>void navigator.clipboard?.writeText(trackingUrl(r)).then(()=>setNotice("Lien de suivi copié : envoyez-le au client."),()=>setError("Copie impossible : notez le code de suivi."))}>Copier le lien de suivi</button></div>

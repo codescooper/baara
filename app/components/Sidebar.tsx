@@ -8,9 +8,10 @@ type Props = {
   shop: Shop;
   isAdmin: boolean;
   permissions: ShopPermissions;
+  workshop?: boolean;
 };
 
-export function Sidebar({ view, setView, shop, isAdmin, permissions }: Props) {
+export function Sidebar({ view, setView, shop, isAdmin, permissions, workshop = false }: Props) {
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -23,6 +24,7 @@ export function Sidebar({ view, setView, shop, isAdmin, permissions }: Props) {
       <nav aria-label="Navigation principale">
         <NavButton active={view === "accueil"} icon="⌂" label="Accueil" onClick={() => setView("accueil")} />
         {permissions.sell && <NavButton active={view === "caisse"} icon="▣" label="Caisse" onClick={() => setView("caisse")} />}
+        {workshop && <NavButton active={view === "atelier"} icon="⚒" label="Atelier" onClick={() => setView("atelier")} />}
         {permissions.viewStock && <NavButton active={view === "stock"} icon="▤" label="Stock" onClick={() => setView("stock")} />}
         {permissions.manageTeam && <NavButton active={view === "equipe"} icon="♙" label="Mon équipe" onClick={() => setView("equipe")} />}
         {permissions.manageQr && <NavButton active={view === "qr"} icon="▦" label="QR produits" onClick={() => setView("qr")} />}

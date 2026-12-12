@@ -41,7 +41,7 @@ test("modèle électronique persistant, dépôt et suivi, autres boutiques incha
   test.setTimeout(120_000);
   const email = "atelier-electronique@barafor.test";
   await registerAndCreateShop(page, email, "Atelier fictif", "Atelier de réparation et vente électronique");
-  const workshop = page.getByRole("link", { name: "Ouvrir l’atelier de réparation" });
+  const workshop = page.getByRole("button", { name: "Ouvrir l’atelier de réparation" });
   await expect(workshop).toBeVisible();
   await expect.poll(async () => {
     const data = await (await page.request.get("/api/sync")).json();
@@ -66,7 +66,7 @@ test("modèle électronique persistant, dépôt et suivi, autres boutiques incha
   await expect(follow.getByText("REF-TEST")).toHaveCount(0);
   const storefront = await visitor.newPage();
   await registerAndCreateShop(storefront, "commerce-modele@barafor.test", "Commerce fictif");
-  await expect(storefront.getByRole("link", { name: "Ouvrir l’atelier de réparation" })).toHaveCount(0);
+  await expect(storefront.getByRole("button", { name: "Ouvrir l’atelier de réparation" })).toHaveCount(0);
   const denied = await storefront.request.get("/api/bej-reparations");
   expect(denied.status()).toBe(403);
   const unrelated = await browser.newContext();

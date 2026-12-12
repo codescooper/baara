@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useId, useState } from "react";
+import { DEVICE_CATEGORIES, type DeviceCategory } from "../lib/device-catalog";
 import { compatibleParts, labelKey, modelKey, type DeviceModel, type WorkshopPart, type WorkshopProduct } from "../lib/workshop-models";
 
 export type PartsData = { models: DeviceModel[]; products: WorkshopProduct[]; parts: WorkshopPart[] };
@@ -9,11 +10,20 @@ export const emptyParts: PartsData = { models: [], products: [], parts: [] };
 // Brand then model, each one a search field: type a few letters, pick a suggestion, or add
 // what is missing in one tap (the shop's own catalogue). The model field only suggests the
 // models of the chosen brand. `value` is the chosen model id ("" while nothing is chosen).
-export function DevicePicker({ catalog, value, onChange, onAdd, prefix = "", busy = false }: {
-  catalog: DeviceModel[]; value: string; onChange: (value:string) => void;
+export function CategoryChoice({ value, onChange, label = "Type d’appareil" }: { value: DeviceCategory; onChange: (value: DeviceCategory) => void; label?: string }) {
+  return <div className="bej-category" role="radiogroup" aria-label={label}>
+    {DEVICE_CATEGORIES.map(item=><button type="button" key={item.id} role="radio" aria-checked={value===item.id} className="bej-category-item" onClick={()=>onChange(item.id)}>
+      <span aria-hidden="true">{item.id==="mobile" ? "📱" : "💻"}</span><b>{item.label}</b><small>{item.hint}</small>
+    </button>)}
+  </div>;
+}
+
+export function DevicePicker({ catalog: all, category, value, onChange, onAdd, prefix = "", busy = false }: {
+  catalog: DeviceModel[]; category?: DeviceCategory; value: string; onChange: (value:string) => void;
   onAdd?: (brand: string, model: string) => Promise<void>; prefix?: string; busy?: boolean;
 }) {
-  const chosen = catalog.find(pair=>pair.id===value);
+  const catalog = category ? all.filter(pair=>pair.category===category) : all;
+  const chosen = all.find(pair=>pair.id===value);
   const [brandText,setBrandText] = useState(chosen?.brand ?? "");
   const [modelText,setModelText] = useState(chosen?.model ?? "");
   const [open,setOpen] = useState<"brand"|"model"|null>(null);
@@ -39,7 +49,7 @@ export function DevicePicker({ catalog, value, onChange, onAdd, prefix = "", bus
   return <div className="bej-device" onBlur={e=>{ if(!e.currentTarget.contains(e.relatedTarget as Node|null)) setOpen(null); }}>
     <div className="bej-combo">
       <label>{prefix}Marque de l’appareil
-        <input value={brandText} autoComplete="off" placeholder="Ex. Samsung, Tecno, Apple…" role="combobox" aria-controls={uid+"b"} aria-expanded={open==="brand"} aria-autocomplete="list"
+        <input value={brandText} autoComplete="off" disabled={busy && !all.length} placeholder={busy && !all.length ? "Chargement du catalogue…" : category==="ordinateur" ? "Ex. HP, Dell, Lenovo…" : "Ex. Samsung, Tecno, Apple…"} role="combobox" aria-controls={uid+"b"} aria-expanded={open==="brand"} aria-autocomplete="list"
           onFocus={()=>setOpen("brand")}
           onChange={e=>{ setBrandText(e.target.value); setModelText(""); onChange(""); setOpen("brand"); }}/>
       </label>
@@ -77,7 +87,7 @@ export function MatchingParts({ data, modelId }: { data: PartsData; modelId: str
   </div>;
 }
 
-export function PartsEditor({ data, busy, onSave, onAddModel }: { data: PartsData; busy: boolean; onSave:(part: WorkshopPart)=>void; onAddModel?: (brand: string, model: string) => Promise<void> }) {
+export function PartsEditor({ data, busy, onSave, onAddModel }: { data: PartsData; busy: boolean; onSave:(part: WorkshopPart)=>void; onAddModel?: (brand: string, model: string, category: DeviceCategory) => Promise<void> }) {
   const [chosen,setChosen] = useState("");
   const product = data.products.find(item=>String(item.id)===chosen);
   const part = data.parts.find(item=>item.productId===product?.id);
@@ -92,13 +102,15 @@ export function PartsEditor({ data, busy, onSave, onAddModel }: { data: PartsDat
     {!data.products.length&&<p>Aucun article synchronisé disponible. Créez un article dans Stock, puis actualisez l’atelier.</p>}
   </details>;
 }
-function PartEditorForm({ current, catalog, busy, onSave, onAddModel }: {current:WorkshopPart;catalog:DeviceModel[];busy:boolean;onSave:(part:WorkshopPart)=>void;onAddModel?:(brand:string,model:string)=>Promise<void>}){
+function PartEditorForm({ current, catalog, busy, onSave, onAddModel }: {current:WorkshopPart;catalog:DeviceModel[];busy:boolean;onSave:(part:WorkshopPart)=>void;onAddModel?:(brand:string,model:string,category:DeviceCategory)=>Promise<void>}){
+  const [category,setCategory] = useState<DeviceCategory>("mobile");
   const [location,setLocation] = useState(current.location);
   const [links,setLinks] = useState(current.models);
   const [candidate,setCandidate] = useState("");
   return <form onSubmit={e=>{e.preventDefault();onSave({...current,location,models:links});}}>
     <label>Rangement de la pièce<input value={location} onChange={e=>setLocation(e.target.value)} maxLength={100} placeholder="Ex. Armoire B, tiroir 3"/></label>
-    <DevicePicker key={links.length} catalog={catalog} value={candidate} onChange={setCandidate} onAdd={onAddModel} busy={busy} prefix="Pièce : "/>
+    <CategoryChoice value={category} onChange={next=>{setCategory(next);setCandidate("");}} label="Pièce : type d’appareil"/>
+    <DevicePicker key={category+links.length} catalog={catalog} category={category} value={candidate} onChange={setCandidate} onAdd={onAddModel ? (brand,model)=>onAddModel(brand,model,category) : undefined} busy={busy} prefix="Pièce : "/>
     <button type="button" className="bej-secondary" disabled={!candidate||links.includes(candidate)||links.length>=30} onClick={()=>{setLinks([...links,candidate]);setCandidate("");}}>Associer le modèle</button>
     {links.length>0&&<ul aria-label="Modèles compatibles déclarés">{links.map(id=>{
       const entry=catalog.find(item=>item.id===id);

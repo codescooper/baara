@@ -1,7 +1,7 @@
 "use client";
 
 import { closeSaleCredits } from "../lib/credit-ledger";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { BackupData, Expense, Receipt, View } from "../types";
 import { averageBasket, calculateProfit, calculateSalesCost, countSales, decrementStock, restoreSaleStock, speakSummary as speakSummaryFn, todaysExpenses, todaysRepayments, todaysSales } from "../lib/utils";
 import { publishReceipt, recordEvent, shopIdFromScope } from "../lib/sync";
@@ -16,6 +16,10 @@ import { ShopSwitcher } from "./ShopSwitcher";
 import { ShopActivity } from "./ShopActivity";
 import { Topbar } from "./Topbar";
 import { MobileNav } from "./MobileNav";
+import dynamic from "next/dynamic";
+
+// The workshop (QR code, parts catalogue) is loaded only when its section is opened.
+const Workshop = dynamic(() => import("../atelier/workshop"), { ssr: false, loading: () => <p role="status">Chargement de l’atelier…</p> });
 import { Dashboard } from "./Dashboard";
 import { Cashier } from "./Cashier";
 import { Stock } from "./Stock";
@@ -42,6 +46,15 @@ import { CORE_GUIDE_VIEWS } from "../lib/feature-guides";
 
 export default function BaaraApp({ initialView = "accueil", helpCategory }: { initialView?: View; helpCategory?: string }) {
   const [view, setView] = useState<View>(initialView);
+  // The workshop keeps its address (/boutique?view=atelier): a reload or a shared link reopens it.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const inWorkshop = url.searchParams.get("view") === "atelier";
+    if (view === "atelier" && !inWorkshop) url.searchParams.set("view", "atelier");
+    else if (view !== "atelier" && inWorkshop) url.searchParams.delete("view");
+    else return;
+    window.history.replaceState(window.history.state, "", url);
+  }, [view]);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
 
   const state = useBaaraState();
@@ -58,6 +71,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
   const titles: Record<View, string> = {
     accueil: `Bonjour${state.shop ? ` · ${state.shop.name}` : ""}`,
     caisse: "Nouvelle vente",
+    atelier: "Atelier de réparation",
     stock: "Mon stock",
     qr: "QR de mes produits",
     partage: "Tableau à partager",
@@ -209,6 +223,8 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
   if (!state.shop)
     return <Onboarding identity={state.identity} onComplete={state.updateShop} />;
 
+  const workshop = (state.role === "owner" || state.permissions.manageRepairs) && isElectronicsWorkshop(state.shop.activity);
+
   return (
     <ErrorBoundary>
       <main className="app-shell">
@@ -218,6 +234,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
           shop={state.shop}
           isAdmin={state.isAdmin}
           permissions={state.permissions}
+          workshop={workshop}
         />
 
         <section className="workspace">
@@ -242,13 +259,19 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
 
           {state.syncError && <p role="alert" className="sync-alert">{state.syncError}</p>}
           {state.syncNotice && <p role="status" className="sync-alert sync-notice">{state.syncNotice} <button type="button" className="outline-button" onClick={state.dismissSyncNotice}>J’ai compris</button></p>}
-          {(state.role === "owner" || state.permissions.manageRepairs) && view === "accueil" && isElectronicsWorkshop(state.shop.activity) && (
+          {workshop && view === "accueil" && (
             <section className="onboarding-card" aria-label="Atelier électronique">
               <h2>Atelier de réparation</h2>
               <p>Enregistrez un dépôt, suivez le devis et remettez un code de suivi au client.</p>
-              <Link href="/atelier">Ouvrir l’atelier de réparation</Link>
+              <button type="button" onClick={() => setView("atelier")}>Ouvrir l’atelier de réparation</button>
             </section>
           )}
+          {view === "atelier" && (workshop
+            ? <section className="bej bej-embedded" aria-label="Atelier de réparation">
+                <p className="bej-embedded-links"><Link href="/suivi">Page de suivi pour les clients ↗</Link></p>
+                <Workshop shopName={state.shop.name} currency={state.shop.currency} />
+              </section>
+            : <p role="alert">L’atelier est réservé aux magasins « Vente et réparation électronique », pour le propriétaire et les membres autorisés « Réparation / SAV ».</p>)}
           {view === "accueil" && (
             <Dashboard
               salesTotal={salesTotal}
@@ -344,7 +367,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
           {view === "langues" && <Languages />}
         </section>
 
-        <MobileNav view={view} setView={setView} permissions={state.permissions} />
+        <MobileNav view={view} setView={setView} permissions={state.permissions} workshop={workshop} />
 
         {receipt && (
           <ReceiptModal

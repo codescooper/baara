@@ -7,13 +7,27 @@ test("atelier : marque, modèles, pièces multicompatibles et stock unique", asy
   await addProduct(page,"Pièce fictive multicompatible");
   await expect.poll(async()=>(await (await page.request.get("/api/sync")).json()).snapshot?.products?.[0]?.name).toBe("Pièce fictive multicompatible");
   await openView(page,"Accueil");
-  const workshop=page.getByRole("link",{name:/atelier de réparation/i});
+  const workshop=page.getByRole("button",{name:/Ouvrir l.atelier de réparation/i});
   await expect(workshop).toBeVisible();
   await workshop.click();
   const deposit=page.locator("form").filter({has:page.getByRole("heading",{name:"Nouveau dépôt"})});
   const brand=deposit.getByLabel("Marque de l’appareil");
   const model=deposit.getByLabel("Modèle de l’appareil");
   await expect(model).toBeDisabled();
+  // Two kinds of devices: brands and models follow the chosen one.
+  await expect(deposit.getByRole("radio",{name:/Mobile/})).toHaveAttribute("aria-checked","true");
+  await brand.fill("Del");
+  await expect(deposit.getByRole("option",{name:"Dell"})).toHaveCount(0);
+  await deposit.getByRole("radio",{name:/Ordinateur/}).click();
+  await brand.fill("Del");
+  await deposit.getByRole("option",{name:"Dell"}).click();
+  await model.fill("lat");
+  await deposit.getByRole("option",{name:"Latitude"}).click();
+  await expect(deposit.getByText("✓ Dell Latitude")).toBeVisible();
+  await brand.fill("Apple");
+  await model.fill("iphone");
+  await expect(deposit.getByRole("option",{name:/iPhone/})).toHaveCount(0);
+  await deposit.getByRole("radio",{name:/Mobile/}).click();
   await brand.fill("app");
   await deposit.getByRole("option",{name:"Apple"}).click();
   await model.fill("13 pro");
