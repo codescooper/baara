@@ -1,4 +1,4 @@
-export type DeviceModel = { id: string; brand: string; model: string };
+export type DeviceModel = { id: string; brand: string; model: string; category: "mobile" | "ordinateur" };
 export type WorkshopProduct = { id: number; name: string; stock: number };
 export type WorkshopPart = { productId: number; location: string; models: string[]; revision: number };
 

@@ -8,9 +8,10 @@ type Props = {
   view: View;
   setView: (v: View) => void;
   permissions: ShopPermissions;
+  workshop?: boolean;
 };
 
-export function MobileNav({ view, setView, permissions }: Props) {
+export function MobileNav({ view, setView, permissions, workshop = false }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const openView = (next: View) => {
     setView(next);
@@ -31,7 +32,7 @@ export function MobileNav({ view, setView, permissions }: Props) {
         ＋
         <span>Vendre</span>
       </button>}
-      {permissions.manageExpenses && <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => openView("depenses")} />}
+      {workshop ? <NavButton active={view === "atelier"} icon="⚒" label="Atelier" onClick={() => openView("atelier")} /> : permissions.manageExpenses && <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => openView("depenses")} />}
       <button className={menuOpen ? "active" : ""} type="button" aria-expanded={menuOpen} aria-controls="mobile-full-menu" onClick={() => setMenuOpen(true)}><span>☰</span>Menu</button>
     </nav>
     {menuOpen && <div className="mobile-menu-backdrop" onClick={() => setMenuOpen(false)}>
@@ -40,6 +41,7 @@ export function MobileNav({ view, setView, permissions }: Props) {
         <div className="mobile-menu-grid">
           <MenuItem icon="⌂" label="Accueil" onClick={() => openView("accueil")} />
           {permissions.sell && <MenuItem icon="▣" label="Caisse" onClick={() => openView("caisse")} />}
+          {workshop && <MenuItem icon="⚒" label="Atelier de réparation" onClick={() => openView("atelier")} />}
           {permissions.viewStock && <MenuItem icon="▤" label="Stock" onClick={() => openView("stock")} />}
           {permissions.manageQr && <MenuItem icon="▦" label="QR produits" onClick={() => openView("qr")} />}
           {permissions.manageExpenses && <MenuItem icon="↗" label="Dépenses" onClick={() => openView("depenses")} />}

@@ -6,7 +6,7 @@ const model="Atelier de réparation et vente électronique";
 const url="/api/workshop-inspections";
 async function deposit(page:Page,name:string,customer:string){
   await expect.poll(async()=>((await (await page.request.get("/api/sync")).json()).snapshot?.shop?.activity)).toBe("Vente et réparation électronique");
-  await page.getByRole("link",{name:/Ouvrir l[’']atelier de réparation/}).click();
+  await page.getByRole("button",{name:/Ouvrir l[’']atelier de réparation/}).click();
   await page.locator('input[name="device"]').fill(name);
   await page.locator('input[name="customer"]').fill(customer);
   await page.locator('textarea[name="issue"]').fill("Panne de recette fictive");
