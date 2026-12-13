@@ -7,6 +7,8 @@ import type { DeviceCategory } from "../lib/device-catalog";
 import "../bej.css";
 import QRCode from "qrcode";
 import {labels,moves,PART_STATUSES,PAYMENT_METHODS,type Repair,type Status} from "../lib/bej-repairs";
+import { QrScannerModal } from "../components/QrScannerModal";
+import { workshopScan } from "../lib/qr-codes";
 
 
 const date=(x:string)=>new Date(x).toLocaleString("fr-FR",{timeZone:"Africa/Abidjan"});
@@ -16,13 +18,14 @@ async function api(body?:unknown) {
   if(!response.ok) throw new Error(data.error);
   return data;
 }
-export default function Workshop({shopName,currency}:{shopName:string;currency:string}){
+// `focusToken` comes from a deposit slip scanned elsewhere (the checkout): its file opens once loaded.
+export default function Workshop({shopName,currency,focusToken,onFocused}:{shopName:string;currency:string;focusToken?:string;onFocused?:()=>void}){
   const money=(x:number)=>x.toLocaleString("fr-FR")+" "+currency;
   const [records,setRecords]=useState<Repair[]>([]),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false);
   const [notice,setNotice]=useState(""),[error,setError]=useState(""),[search,setSearch]=useState(""),[filter,setFilter]=useState("");
   const [partsData,setPartsData] = useState<PartsData>(emptyParts);
   const [deviceModel,setDeviceModel] = useState(""),[formKey,setFormKey]=useState(0),[category,setCategory]=useState<DeviceCategory>("mobile");
-  const [printing,setPrinting]=useState<{repair:Repair;qr:string}|null>(null);
+  const [printing,setPrinting]=useState<{repair:Repair;qr:string}|null>(null),[scanning,setScanning]=useState(false);
   const lock=useRef(false), tasks=useRef(new Map<string,string>());
   useEffect(()=>{let mounted=true;api().then(d=>{if(mounted) {setRecords(d.repairs);setPartsData(d);}}).catch(e=>{if(mounted)setError(e.message)}).finally(()=>{if(mounted)setLoaded(true)});return()=>{mounted=false}},[]);
   useEffect(()=>{if(!printing)return; const frame=window.requestAnimationFrame(()=>{window.print();setPrinting(null)});return()=>window.cancelAnimationFrame(frame)},[printing]);
@@ -41,6 +44,13 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
     lock.current=true;setBusy(true);setNotice("");setError("");
     try{await action()}catch(e){setError(e instanceof Error ? e.message : "Action non confirmée.")}finally{setBusy(false);lock.current=false}
   }
+  // A scanned deposit slip narrows the list to its file, whatever the current filter.
+  function openFile(id:string){setFilter("");setSearch(id);setError("");setNotice("Dossier "+id+" ouvert depuis le bon de dépôt.");}
+  useEffect(()=>{
+    if(!focusToken||!loaded)return;
+    const found=records.find(r=>r.token.toLowerCase()===focusToken.toLowerCase());
+    void Promise.resolve().then(()=>{if(found)openFile(found.id);else setError("Ce bon de dépôt n’appartient pas à cet atelier.");onFocused?.();});
+  },[focusToken,loaded,records,onFocused]);
   const replace = (r:Repair) => setRecords(old=>[r,...old.filter(x=>x.id!==r.id)]);
   function create(event:FormEvent<HTMLFormElement>){
     event.preventDefault();const form=event.currentTarget;const payload={...Object.fromEntries(new FormData(form)),deviceModel,category};const request=key(payload);
@@ -90,7 +100,7 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
       </section>
       <section><h2>Dossiers atelier</h2><div className="bej-form bej-toolbar"><label>Rechercher<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Appareil, client, référence…"/></label>
         <div className="bej-chips" role="group" aria-label="Filtrer par statut"><button type="button" className="bej-chip" aria-pressed={!filter} onClick={()=>setFilter("")}>Tous · {records.length}</button><button type="button" className="bej-chip" aria-pressed={filter==="__open"} onClick={()=>setFilter("__open")}>En cours · {open}</button>{Object.entries(labels).filter(([k])=>counts[k]).map(([k,l])=><button type="button" key={k} className="bej-chip" aria-pressed={filter===k} onClick={()=>setFilter(k)}>{l} · {counts[k]}</button>)}</div>
-        <label className="bej-sr">Filtrer par statut<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">Tous</option><option value="__open">En cours</option>{Object.entries(labels).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label><button type="button" className="bej-secondary" disabled={busy} onClick={()=>void run(async()=>{const d=await api();setRecords(d.repairs);setPartsData(d);setNotice("Dossiers et stock actualisés.")})}>Actualiser</button></div>
+        <label className="bej-sr">Filtrer par statut<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">Tous</option><option value="__open">En cours</option>{Object.entries(labels).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label><button type="button" className="bej-secondary" disabled={!loaded} onClick={()=>setScanning(true)}>Scanner un bon de dépôt</button><button type="button" className="bej-secondary" disabled={busy} onClick={()=>void run(async()=>{const d=await api();setRecords(d.repairs);setPartsData(d);setNotice("Dossiers et stock actualisés.")})}>Actualiser</button></div>
         <p role="status">{!loaded?"Chargement…":visible.length+" dossier(s)"}</p>
         {visible.map(r=><article key={r.id} className="bej-ticket">
           <h3>{(r.category ?? r.deviceModel?.category) && <span aria-hidden="true" title={(r.category ?? r.deviceModel?.category)==="ordinateur" ? "Ordinateur" : "Mobile"}>{(r.category ?? r.deviceModel?.category)==="ordinateur" ? "💻 " : "📱 "}</span>}{r.device}</h3><p className={"bej-badge bej-badge-"+(moves[r.status].length?(r.status==="pret"?"ready":"open"):"closed")}>{labels[r.status]}</p><p className="bej-meta">Déposé le {date(r.created)}</p><p>{r.customer}{r.reference&&" · "+r.reference}</p><p>{r.issue}</p>
@@ -107,6 +117,8 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
         </article>)}
       </section>
     </div>
+    {scanning&&<QrScannerModal eyebrow="ATELIER" title="Scanner un bon de dépôt" hint="Placez le QR du bon de dépôt dans le cadre." manualLabel="Ouvrir" doneLabel="Fermer"
+      onCode={code=>workshopScan(code,records,openFile)} onClose={()=>setScanning(false)}/>}
     {printing&&<div className="bej-print bej-print-active"><h2>{shopName} · Bon de dépôt</h2><p>Justificatif de dépôt, pas une facture</p><p>Référence : {printing.repair.id}</p><p>{printing.repair.device} · {date(printing.repair.created)}</p>
       {/* eslint-disable-next-line @next/next/no-img-element -- generated data URL, printed as is */}
       {printing.qr&&<img src={printing.qr} width={150} height={150} alt="QR de suivi de la réparation"/>}

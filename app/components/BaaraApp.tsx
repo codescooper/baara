@@ -1,7 +1,7 @@
 "use client";
 
 import { closeSaleCredits } from "../lib/credit-ledger";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { BackupData, Expense, Receipt, View } from "../types";
 import { averageBasket, calculateProfit, calculateSalesCost, countSales, decrementStock, restoreSaleStock, speakSummary as speakSummaryFn, todaysExpenses, todaysRepayments, todaysSales } from "../lib/utils";
 import { publishReceipt, recordEvent, shopIdFromScope } from "../lib/sync";
@@ -56,6 +56,9 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
     window.history.replaceState(window.history.state, "", url);
   }, [view]);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  // Deposit slip scanned at the checkout: the workshop opens on its file.
+  const [repairFocus, setRepairFocus] = useState<string | undefined>();
+  const clearRepairFocus = useCallback(() => setRepairFocus(undefined), []);
 
   const state = useBaaraState();
   const guidedOnboarding = useGuidedOnboarding(state.identityKey, view, Boolean(state.shop));
@@ -269,7 +272,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
           {view === "atelier" && (workshop
             ? <section className="bej bej-embedded" aria-label="Atelier de réparation">
                 <p className="bej-embedded-links"><Link href="/suivi">Page de suivi pour les clients ↗</Link></p>
-                <Workshop shopName={state.shop.name} currency={state.shop.currency} />
+                <Workshop shopName={state.shop.name} currency={state.shop.currency} focusToken={repairFocus} onFocused={clearRepairFocus} />
               </section>
             : <p role="alert">L’atelier est réservé aux magasins « Vente et réparation électronique », pour le propriétaire et les membres autorisés « Réparation / SAV ».</p>)}
           {view === "accueil" && (
@@ -311,6 +314,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
               onCheckout={onCheckout}
               currency={state.shop.currency}
               canSellOnCredit={state.permissions.manageCredits}
+              onOpenRepair={workshop ? (token) => { setRepairFocus(token); setView("atelier"); } : undefined}
             />
           )}
           {view === "stock" && state.permissions.viewStock && (

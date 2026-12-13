@@ -301,10 +301,9 @@ test("the cashier scanner adds a shop product and camera access stays same-origi
   const scanner = await readFile(new URL("../app/components/QrScannerModal.tsx", import.meta.url), "utf8");
   const worker = await readFile(new URL("../next.config.ts", import.meta.url), "utf8");
   assert.match(cashier, /Scanner un QR/);
-  assert.match(scanner, /pathname\.match\(\/\^\\\/qr/);
-  assert.match(scanner, /productsRef\.current\.find/);
-  assert.match(scanner, /onAddRef\.current\(product\.id\)/);
-  assert.match(scanner, /Ce produit n’appartient pas à cette boutique/);
+  // Recognition and the checkout decision live in app/lib/qr-codes.ts (tests/qr-commun.test.ts).
+  assert.match(scanner, /readBaraforCode\(raw\)/);
+  assert.match(cashier, /cashierScan\(code, products, onAdd, onOpenRepair\)/);
   assert.match(worker, /camera=\(self\)/);
   assert.doesNotMatch(worker, /camera=\(\)/);
 });
