@@ -274,6 +274,8 @@ button { cursor:pointer; }
 .qr-camera video{object-fit:cover}
 .scanner-message{margin:12px 0;padding:11px 13px;border-radius:10px;background:#e8f5ee;color:#176245;font-weight:800;line-height:1.45}
 .scanner-message.error{background:#fff0ed;color:#9d3628}
+.scanner-link{margin:-4px 0 12px;font-weight:800}
+.scanner-link a{color:#176245;text-decoration:underline}
 .manual-scan{display:grid;grid-template-columns:1fr auto;gap:9px;align-items:end}
 .manual-scan label{margin:0}
 .manual-scan .outline-button{min-height:48px}

@@ -5,6 +5,7 @@ import type { Product, Cart } from "../types";
 import { isDivisible, money, normalizeSearch } from "../lib/utils";
 import { ProductVisual } from "./ProductVisual";
 import { QrScannerModal } from "./QrScannerModal";
+import { cashierScan } from "../lib/qr-codes";
 
 type Props = {
   products: Product[];
@@ -17,6 +18,8 @@ type Props = {
   onCheckout: (method: string, credit?: { customer: string; phone: string }) => void;
   currency: string;
   canSellOnCredit?: boolean;
+  // Present when this member can open the workshop: a scanned deposit slip opens its file.
+  onOpenRepair?: (token: string) => void;
 };
 
 function SalePriceEditor({ product, price, currency, onApply, onEditing }: { product: Product; price: number; currency: string; onApply: (price: number) => boolean; onEditing: (editing: boolean) => void }) {
@@ -80,7 +83,7 @@ function SalePriceEditor({ product, price, currency, onApply, onEditing }: { pro
   );
 }
 
-export function Cashier({ products, cart, salePrices, total, onAdd, onChange, onPriceChange, onCheckout, currency, canSellOnCredit = false }: Props) {
+export function Cashier({ products, cart, salePrices, total, onAdd, onChange, onPriceChange, onCheckout, currency, canSellOnCredit = false, onOpenRepair }: Props) {
   const [method, setMethod] = useState("Espèces");
   const [customer, setCustomer] = useState("");
   const [phone, setPhone] = useState("");
@@ -223,7 +226,8 @@ export function Cashier({ products, cart, salePrices, total, onAdd, onChange, on
           </button>
         </div>
       </aside>
-      {scanning && <QrScannerModal products={products} onAdd={onAdd} onClose={() => setScanning(false)} />}
+      {scanning && <QrScannerModal eyebrow="CAISSE RAPIDE" title="Scanner un produit" hint="Placez le QR du produit dans le cadre." manualLabel="Ajouter" doneLabel="Voir mon panier"
+        onCode={(code) => cashierScan(code, products, onAdd, onOpenRepair)} onClose={() => setScanning(false)} />}
     </div>
   );
 }
