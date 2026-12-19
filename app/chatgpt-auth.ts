@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getLocalSessionUser, readSessionToken } from "./lib/local-auth";
+import { actingIdentity } from "./lib/assistant/acting-identity";
 
 export type ChatGPTUser = {
   userId: string;
@@ -15,6 +16,9 @@ const SIGN_OUT_PATH = "/signout-with-chatgpt";
 const CALLBACK_PATH = "/callback";
 
 export async function getChatGPTUser(): Promise<ChatGPTUser | null> {
+  // A connected assistant (MCP) acts for the account that authorized it.
+  const acting = actingIdentity();
+  if (acting) return acting.user;
   const cookieStore = await cookies();
   const token = readSessionToken(cookieStore);
   if (token) {

@@ -1,0 +1,455 @@
+import * as eventsRoute from "../../api/events/route";
+import * as salesRoute from "../../api/sales/route";
+import * as syncRoute from "../../api/sync/route";
+import type { Credit, Expense, Product, Receipt, ReceiptItem, Shop, ShopPermissions, ShopRole } from "../../types";
+import { addPayment } from "../credit-ledger";
+import { roleLabels } from "../permissions";
+import { SALES_WINDOW_DAYS } from "../sales-window";
+import { dayBounds, dayIn, shopTimeZone } from "../shop-time";
+import { decrementStock, EXPENSE_CATEGORIES, generateReceiptId, isDivisible, lineTotal, normalizeSearch, PRODUCT_UNITS, roundQty } from "../utils";
+import { actingIdentity } from "./acting-identity";
+import type { AssistantSession } from "./oauth";
+
+// Assistant du commerçant (MCP) — the tools. Every tool goes through the same route
+// handlers as the phones (sync, events, sales history), called here in-process with the
+// assistant's identity (acting-identity.ts). Nothing is re-implemented: role rights, the
+// cashier stock limit, receipts, the sales history, the audit trail and the conflict check
+// between devices are the ones of those handlers. A write is "read the shop copy, change
+// it like the app would, send it back with its version"; when a phone saved in between,
+// the server answers 409 and the tool starts again from the fresh copy.
+
+export class ToolError extends Error {}
+
+export type ToolContext = { origin: string; session: AssistantSession };
+type Snapshot = { shop?: Shop | null; products?: Product[]; sales?: Receipt[]; expenses?: Expense[]; credits?: Credit[]; [key: string]: unknown };
+type ShopState = { snapshot: Snapshot & { shop: Shop }; updatedAt: string | null; role: ShopRole; permissions: ShopPermissions };
+type Args = Record<string, unknown>;
+
+const NOT_ALLOWED = "Votre profil dans cette boutique ne permet pas cette action.";
+const fail = (message: string): never => { throw new ToolError(message); };
+
+async function body<T>(response: Response): Promise<T & { error?: string }> {
+  try { return await response.json() as T & { error?: string }; } catch { return {} as T & { error?: string }; }
+}
+
+async function readShop(context: ToolContext): Promise<ShopState> {
+  const response = await syncRoute.GET(new Request(`${context.origin}/api/sync`));
+  const data = await body<{ snapshot: Snapshot | null; updatedAt: string | null; user?: { role: ShopRole; permissions: ShopPermissions } }>(response);
+  if (!response.ok || !data.user) throw new ToolError(data.error || "La boutique est indisponible pour le moment.");
+  if (!data.snapshot?.shop) throw new ToolError("Cette boutique n’est pas encore configurée. Ouvrez BARAFOR une première fois pour la créer.");
+  return { snapshot: data.snapshot as ShopState["snapshot"], updatedAt: data.updatedAt, role: data.user.role, permissions: data.user.permissions };
+}
+
+async function writeShop<T>(context: ToolContext, change: (state: ShopState) => { next: Snapshot; result: T }): Promise<{ result: T; corrected: string[] }> {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const state = await readShop(context);
+    const { next, result } = change(state);
+    const response = await syncRoute.PUT(new Request(`${context.origin}/api/sync`, {
+      method: "PUT",
+      headers: {
+        "content-type": "application/json",
+        "x-barafor-shop": context.session.shopId,
+        "x-barafor-push": crypto.randomUUID(),
+        ...(state.updatedAt ? { "x-barafor-version": state.updatedAt } : {}),
+      },
+      body: JSON.stringify(next),
+    }));
+    if (response.status === 409) continue;
+    const data = await body<{ corrected?: string[] }>(response);
+    if (!response.ok) throw new ToolError(data.error || "L’enregistrement a été refusé.");
+    return { result, corrected: data.corrected || [] };
+  }
+  throw new ToolError("La boutique est modifiée au même moment sur un autre appareil. Rien n’a été enregistré : réessayez dans un instant.");
+}
+
+/** Journal line, like the app writes after an operation. A failure here never undoes the
+ * operation itself (the phones behave the same way when the network drops in between). */
+async function journal(context: ToolContext, eventType: string, label: string, amount: number, metadata: Record<string, unknown>) {
+  try {
+    await eventsRoute.POST(new Request(`${context.origin}/api/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-barafor-shop": context.session.shopId },
+      body: JSON.stringify({ eventType, label, amount, metadata: { ...metadata, assistant: context.session.assistantName }, clientRef: crypto.randomUUID(), occurredAt: new Date().toISOString() }),
+    }));
+  } catch { /* the operation is saved; only its journal line is missing */ }
+}
+
+// ---- argument helpers -------------------------------------------------------------------
+const text = (value: unknown, label: string, max: number, min = 1) => {
+  const clean = typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ") : "";
+  if (clean.length < min || clean.length > max) fail(`« ${label} » doit contenir entre ${min} et ${max} caractères.`);
+  return clean;
+};
+const optionalText = (value: unknown, label: string, max: number) => value === undefined || value === null || value === "" ? "" : text(value, label, max);
+const amountOf = (value: unknown, label: string, min = 1) => {
+  const amount = typeof value === "number" ? Math.round(value) : NaN;
+  if (!Number.isFinite(amount) || amount < min || amount > 1_000_000_000) fail(`« ${label} » doit être un nombre entier entre ${min} et 1 000 000 000.`);
+  return amount;
+};
+const quantityOf = (value: unknown, label: string, divisible: boolean, min = 0) => {
+  const quantity = typeof value === "number" ? (divisible ? roundQty(value) : value) : NaN;
+  if (!Number.isFinite(quantity) || quantity < min || quantity > 100_000) fail(`« ${label} » doit être un nombre entre ${min} et 100 000.`);
+  if (!divisible && !Number.isInteger(quantity)) fail(`« ${label} » doit être un nombre entier (seuls les produits au kg ou au litre se vendent en fraction).`);
+  return quantity;
+};
+const findProduct = (products: Product[], id: unknown) =>
+  products.find((product) => product.id === id) ?? fail(`Produit inconnu (identifiant ${String(id)}). Utilisez lister_produits pour trouver le bon identifiant.`);
+
+const productView = (product: Product, showCost: boolean) => ({
+  id: product.id, nom: product.name, prix_vente: product.price, stock: product.stock, seuil_alerte: product.min, unite: product.unit,
+  stock_bas: product.stock <= product.min, ...(showCost ? { prix_achat: product.cost } : {}),
+});
+const saleView = (sale: Receipt) => ({
+  id: sale.id, date: sale.createdAt || sale.date, total: sale.total, mode_paiement: sale.method, annulee: sale.cancelled === true,
+  articles: (sale.items || []).map((item) => ({ nom: item.name, quantite: item.qty, prix_unitaire: item.price })),
+});
+const within = (iso: string | undefined, bounds: { start: string; end: string }) => {
+  const time = Date.parse(iso || "");
+  return Number.isFinite(time) && time >= Date.parse(bounds.start) && time < Date.parse(bounds.end);
+};
+const receiptDate = (date: Date, timeZone: string) => new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short", timeZone }).format(date);
+
+// ---- tools ------------------------------------------------------------------------------
+type Tool = {
+  name: string;
+  title: string;
+  description: string;
+  write: boolean;
+  inputSchema: Record<string, unknown>;
+  run: (context: ToolContext, args: Args) => Promise<unknown>;
+};
+const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false });
+
+const TOOLS: Tool[] = [
+  {
+    name: "boutique_info", title: "Informations sur la boutique", write: false,
+    description: "Nom, pays et devise de la boutique reliée, profil de la personne et ce que cet assistant a le droit de faire. À appeler en premier.",
+    inputSchema: object({}),
+    async run(context) {
+      const state = await readShop(context);
+      const allowed = Object.entries(state.permissions).filter(([, value]) => value).map(([key]) => key);
+      return {
+        boutique: state.snapshot.shop.name, pays: state.snapshot.shop.country, devise: state.snapshot.shop.currency, activite: state.snapshot.shop.activity,
+        compte: context.session.user.displayName, profil: roleLabels[state.role], acces_assistant: context.session.scope === "write" ? "lecture et écriture" : "lecture seule",
+        droits: allowed, nombre_de_produits: (state.snapshot.products || []).length,
+      };
+    },
+  },
+  {
+    name: "resume_du_jour", title: "Résumé d’une journée", write: false,
+    description: `Ventes, dépenses et versements reçus d’une journée (aujourd’hui par défaut), dans le fuseau horaire de la boutique. Limité aux ${SALES_WINDOW_DAYS} derniers jours.`,
+    inputSchema: object({ date: { type: "string", description: "Jour au format AAAA-MM-JJ. Absent : aujourd’hui.", pattern: "^\\d{4}-\\d{2}-\\d{2}$" } }),
+    async run(context, args) {
+      const state = await readShop(context);
+      if (!state.permissions.viewDailyBalance) fail(NOT_ALLOWED);
+      const timeZone = shopTimeZone(state.snapshot.shop);
+      const today = dayIn(new Date(), timeZone);
+      const day = args.date === undefined ? today : typeof args.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.date) ? args.date : fail("« date » doit être au format AAAA-MM-JJ.");
+      const bounds = dayBounds(day, timeZone);
+      if (day > today || Date.parse(bounds.start) < Date.now() - SALES_WINDOW_DAYS * 86_400_000) fail(`Seuls les ${SALES_WINDOW_DAYS} derniers jours sont disponibles ici. Pour une date plus ancienne, utilisez ventes_recentes.`);
+      const sales = (state.snapshot.sales || []).filter((sale) => !sale.cancelled && within(sale.createdAt, bounds));
+      const expenses = (state.snapshot.expenses || []).filter((expense) => within(expense.createdAt, bounds));
+      const byMethod: Record<string, number> = {};
+      for (const sale of sales) byMethod[sale.method] = (byMethod[sale.method] || 0) + sale.total;
+      const salesTotal = sales.reduce((sum, sale) => sum + sale.total, 0);
+      const expensesTotal = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+      const repaid = state.permissions.manageCredits
+        ? (state.snapshot.credits || []).filter((credit) => !credit.cancelled).reduce((sum, credit) => sum + (credit.payments || []).filter((payment) => within(payment.at, bounds)).reduce((total, payment) => total + (Number(payment.amount) || 0), 0), 0)
+        : null;
+      const cost = sales.reduce((sum, sale) => sum + sale.items.reduce((total, item) => total + (item.cost ?? 0) * item.qty, 0), 0);
+      return {
+        jour: day, devise: state.snapshot.shop.currency, nombre_de_ventes: sales.length, total_des_ventes: salesTotal, ventes_par_mode_de_paiement: byMethod,
+        total_des_depenses: expensesTotal, nombre_de_depenses: expenses.length,
+        ...(repaid === null ? {} : { versements_de_credits_recus: repaid }),
+        // Purchase costs are the owner's: other profiles get no profit figure (it would be wrong).
+        ...(state.permissions.viewSensitiveFinance ? { resultat_estime: Math.round(salesTotal - cost - expensesTotal) } : {}),
+      };
+    },
+  },
+  {
+    name: "lister_produits", title: "Produits et stock", write: false,
+    description: "Liste les produits avec leur identifiant, prix de vente, stock et seuil d’alerte. Sert aussi à trouver l’identifiant d’un produit avant une vente ou un ajustement.",
+    inputSchema: object({
+      recherche: { type: "string", description: "Texte à chercher dans le nom (accents et majuscules ignorés)." },
+      seulement_stock_bas: { type: "boolean", description: "Vrai : uniquement les produits au seuil d’alerte ou en dessous." },
+      limite: { type: "integer", minimum: 1, maximum: 200, description: "Nombre maximum de produits (50 par défaut)." },
+    }),
+    async run(context, args) {
+      const state = await readShop(context);
+      if (!state.permissions.viewStock) fail(NOT_ALLOWED);
+      const query = typeof args.recherche === "string" ? normalizeSearch(args.recherche) : "";
+      const limit = Math.min(200, Math.max(1, typeof args.limite === "number" ? Math.floor(args.limite) : 50));
+      const matching = (state.snapshot.products || []).filter((product) => (!query || normalizeSearch(product.name).includes(query)) && (args.seulement_stock_bas !== true || product.stock <= product.min));
+      return { devise: state.snapshot.shop.currency, total: matching.length, produits: matching.slice(0, limit).map((product) => productView(product, state.permissions.viewSensitiveFinance)), ...(matching.length > limit ? { tronque: true } : {}) };
+    },
+  },
+  {
+    name: "ventes_recentes", title: "Historique des ventes", write: false,
+    description: "Ventes de la boutique, de la plus récente à la plus ancienne, par pages de 30. Pour la page suivante, renvoyez la valeur « suite » reçue.",
+    inputSchema: object({ suite: object({ avant: { type: "string" }, id: { type: "string" } }, ["avant", "id"]) }),
+    async run(context, args) {
+      const cursor = args.suite && typeof args.suite === "object" ? args.suite as { avant?: unknown; id?: unknown } : null;
+      const query = cursor && typeof cursor.avant === "string" && typeof cursor.id === "string" ? `?before=${encodeURIComponent(cursor.avant)}&id=${encodeURIComponent(cursor.id)}` : "";
+      const response = await salesRoute.GET(new Request(`${context.origin}/api/sales${query}`));
+      const data = await body<{ sales?: Receipt[]; next?: { createdAt: string; id: string } | null }>(response);
+      if (!response.ok) throw new ToolError(data.error || NOT_ALLOWED);
+      return { ventes: (data.sales || []).map(saleView), ...(data.next ? { suite: { avant: data.next.createdAt, id: data.next.id } } : {}) };
+    },
+  },
+  {
+    name: "lister_credits", title: "Crédits clients", write: false,
+    description: "Crédits accordés aux clients : montant, déjà payé, reste à payer. Par défaut seulement ceux qui ne sont pas soldés.",
+    inputSchema: object({ inclure_soldes: { type: "boolean", description: "Vrai : inclure aussi les crédits entièrement remboursés ou annulés." } }),
+    async run(context, args) {
+      const state = await readShop(context);
+      if (!state.permissions.manageCredits) fail(NOT_ALLOWED);
+      const credits = (state.snapshot.credits || []).filter((credit) => args.inclure_soldes === true || (!credit.cancelled && credit.paid < credit.amount));
+      const view = credits.slice(0, 200).map((credit) => ({ id: credit.id, client: credit.customer, telephone: credit.phone, montant: credit.amount, deja_paye: credit.paid, reste: Math.max(0, credit.amount - credit.paid), motif: credit.reason, echeance: credit.due, annule: credit.cancelled === true }));
+      return { devise: state.snapshot.shop.currency, total_restant_du: view.filter((credit) => !credit.annule).reduce((sum, credit) => sum + credit.reste, 0), credits: view };
+    },
+  },
+  {
+    name: "lister_depenses", title: "Dépenses récentes", write: false,
+    description: "Dernières dépenses enregistrées dans la boutique, de la plus récente à la plus ancienne.",
+    inputSchema: object({ limite: { type: "integer", minimum: 1, maximum: 100, description: "Nombre maximum de dépenses (20 par défaut)." } }),
+    async run(context, args) {
+      const state = await readShop(context);
+      if (!state.permissions.manageExpenses && !state.permissions.viewDailyBalance) fail(NOT_ALLOWED);
+      const limit = Math.min(100, Math.max(1, typeof args.limite === "number" ? Math.floor(args.limite) : 20));
+      const expenses = [...(state.snapshot.expenses || [])].sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")).slice(0, limit);
+      return { devise: state.snapshot.shop.currency, depenses: expenses.map((expense) => ({ id: expense.id, libelle: expense.label, categorie: expense.category, montant: expense.amount, date: expense.createdAt })) };
+    },
+  },
+  {
+    name: "enregistrer_vente", title: "Enregistrer une vente", write: true,
+    description: "Enregistre une vente : le stock diminue, un reçu est créé et la vente entre dans le journal. Une vente ne peut pas être annulée par l’assistant : faites confirmer les articles, les quantités et le mode de paiement par la personne avant d’appeler cet outil.",
+    inputSchema: object({
+      articles: { type: "array", minItems: 1, maxItems: 50, items: object({
+        produit_id: { type: "number", description: "Identifiant donné par lister_produits." },
+        quantite: { type: "number", exclusiveMinimum: 0, description: "Nombre entier, sauf pour les produits au kg ou au litre." },
+        prix_unitaire: { type: "integer", minimum: 1, description: "Seulement si le prix a été négocié ; sinon le prix du catalogue s’applique." },
+      }, ["produit_id", "quantite"]) },
+      mode_paiement: { type: "string", enum: ["Espèces", "Mobile money", "Crédit"] },
+      client_credit: object({ nom: { type: "string" }, telephone: { type: "string" } }, ["nom"]),
+    }, ["articles", "mode_paiement"]),
+    async run(context, args) {
+      const method = ["Espèces", "Mobile money", "Crédit"].includes(String(args.mode_paiement)) ? String(args.mode_paiement) : fail("« mode_paiement » doit être Espèces, Mobile money ou Crédit.");
+      const lines = Array.isArray(args.articles) && args.articles.length >= 1 && args.articles.length <= 50 ? args.articles as Args[] : fail("« articles » doit contenir entre 1 et 50 lignes.");
+      const debtor = method === "Crédit" ? args.client_credit as Args | undefined : undefined;
+      const customer = method === "Crédit" ? text(debtor?.nom, "client_credit.nom", 80, 2) : "";
+      const phone = method === "Crédit" ? optionalText(debtor?.telephone, "client_credit.telephone", 30) : "";
+      // Named once: starting again after a conflict must never record the sale twice.
+      const saleId = generateReceiptId();
+      const qrToken = crypto.randomUUID();
+      const creditId = Date.now();
+      const createdAt = new Date();
+      const { result } = await writeShop(context, (state) => {
+        if (!state.permissions.sell) fail("Votre profil dans cette boutique ne permet pas d’enregistrer une vente.");
+        if (method === "Crédit" && !state.permissions.manageCredits) fail("Votre profil dans cette boutique ne permet pas de vendre à crédit.");
+        const products = state.snapshot.products || [];
+        const wanted = new Map<number, { product: Product; qty: number; price: number }>();
+        for (const line of lines) {
+          const product = findProduct(products, line?.produit_id);
+          const qty = quantityOf(line.quantite, `quantité de ${product.name}`, isDivisible(product.unit));
+          if (qty <= 0) fail(`La quantité de ${product.name} doit être supérieure à zéro.`);
+          const price = line.prix_unitaire === undefined ? product.price : amountOf(line.prix_unitaire, `prix de ${product.name}`);
+          const previous = wanted.get(product.id);
+          if (previous && previous.price !== price) fail(`${product.name} apparaît deux fois avec deux prix différents.`);
+          wanted.set(product.id, { product, qty: roundQty((previous?.qty || 0) + qty), price });
+        }
+        for (const { product, qty } of wanted.values()) {
+          if (qty > product.stock) fail(`Stock insuffisant pour ${product.name} : ${product.stock} ${product.unit} disponible(s), ${qty} demandé(s). Rien n’a été enregistré.`);
+        }
+        const items: ReceiptItem[] = [...wanted.values()].map(({ product, qty, price }) => ({ productId: product.id, name: product.name, qty, price, cost: product.cost }));
+        const total = items.reduce((sum, item) => sum + lineTotal(item.price, item.qty), 0);
+        const receipt: Receipt = { id: saleId, qrToken, items, total, method, date: receiptDate(createdAt, shopTimeZone(state.snapshot.shop)), createdAt: createdAt.toISOString() };
+        const decrement = Object.fromEntries([...wanted.values()].map(({ product, qty }) => [product.id, qty]));
+        const nextProducts = decrementStock(products, decrement);
+        const credit: Credit | null = method === "Crédit" ? { id: creditId, customer, phone, amount: total, paid: 0, payments: [], due: "", reason: `Vente ${saleId}`, saleId } : null;
+        return {
+          next: { ...state.snapshot, products: nextProducts, sales: [receipt, ...(state.snapshot.sales || [])], ...(credit ? { credits: [credit, ...(state.snapshot.credits || [])] } : {}) },
+          result: {
+            vente: saleId, total, devise: state.snapshot.shop.currency, mode_paiement: method,
+            articles: items.map((item) => ({ nom: item.name, quantite: item.qty, prix_unitaire: item.price })),
+            stock_restant: nextProducts.filter((product) => wanted.has(product.id)).map((product) => ({ produit: product.name, stock: product.stock, stock_bas: product.stock <= product.min })),
+            recu: `${context.origin}/recu/${qrToken}`,
+            ...(credit ? { credit: { id: credit.id, client: customer, montant: total } } : {}),
+          },
+        };
+      });
+      await journal(context, "sale", `Vente ${saleId}`, result.total, { saleId, method });
+      if (method === "Crédit") await journal(context, "credit", `Crédit accordé à ${customer}`, result.total, { saleId });
+      return result;
+    },
+  },
+  {
+    name: "enregistrer_depense", title: "Enregistrer une dépense", write: true,
+    description: "Ajoute une dépense de la boutique (transport, achats, loyer…) datée de maintenant.",
+    inputSchema: object({
+      libelle: { type: "string", minLength: 2, maxLength: 80 },
+      montant: { type: "integer", minimum: 1 },
+      categorie: { type: "string", enum: EXPENSE_CATEGORIES, description: "« Autre » par défaut." },
+    }, ["libelle", "montant"]),
+    async run(context, args) {
+      const label = text(args.libelle, "libelle", 80, 2);
+      const amount = amountOf(args.montant, "montant");
+      const category = args.categorie === undefined ? "Autre" : EXPENSE_CATEGORIES.includes(String(args.categorie)) ? String(args.categorie) : fail(`« categorie » doit être l’une de : ${EXPENSE_CATEGORIES.join(", ")}.`);
+      const createdAt = new Date().toISOString();
+      let expenseId = Date.parse(createdAt);
+      const { result } = await writeShop(context, (state) => {
+        if (!state.permissions.manageExpenses) fail("Votre profil dans cette boutique ne permet pas d’enregistrer une dépense.");
+        const expenses = state.snapshot.expenses || [];
+        while (expenses.some((expense) => expense.id === expenseId)) expenseId += 1;
+        return { next: { ...state.snapshot, expenses: [{ id: expenseId, label, category, amount, createdAt }, ...expenses] }, result: { depense: expenseId, libelle: label, categorie: category, montant: amount, devise: state.snapshot.shop.currency } };
+      });
+      await journal(context, "expense", label, amount, { category, expenseId });
+      return result;
+    },
+  },
+  {
+    name: "ajuster_stock", title: "Ajuster le stock d’un produit", write: true,
+    description: "Corrige la quantité en stock d’un produit (livraison reçue, casse, erreur de comptage). Donnez soit la nouvelle quantité, soit la variation, et toujours le motif : il est inscrit au journal de la boutique.",
+    inputSchema: object({
+      produit_id: { type: "number" },
+      nouvelle_quantite: { type: "number", minimum: 0, description: "Quantité réellement en stock après correction." },
+      variation: { type: "number", description: "Ou : quantité à ajouter (positive) ou à retirer (négative)." },
+      motif: { type: "string", minLength: 5, maxLength: 200 },
+    }, ["produit_id", "motif"]),
+    async run(context, args) {
+      const reason = text(args.motif, "motif", 200, 5);
+      if ((args.nouvelle_quantite === undefined) === (args.variation === undefined)) fail("Donnez soit « nouvelle_quantite », soit « variation », pas les deux.");
+      const acting = actingIdentity();
+      if (acting) acting.note = reason;
+      let wanted = 0;
+      const { result, corrected } = await writeShop(context, (state) => {
+        if (!state.permissions.adjustStock) fail("Votre profil dans cette boutique ne permet pas d’ajuster le stock.");
+        const products = state.snapshot.products || [];
+        const product = findProduct(products, args.produit_id);
+        const divisible = isDivisible(product.unit);
+        const after = args.nouvelle_quantite !== undefined
+          ? quantityOf(args.nouvelle_quantite, "nouvelle_quantite", divisible)
+          : roundQty(product.stock + quantityOf(Math.abs(Number(args.variation)), "variation", divisible) * Math.sign(Number(args.variation)));
+        if (after < 0) fail(`Le stock de ${product.name} ne peut pas devenir négatif (stock actuel : ${product.stock}).`);
+        if (after === product.stock) fail(`Le stock de ${product.name} est déjà de ${product.stock}.`);
+        wanted = after;
+        return { next: { ...state.snapshot, products: products.map((item) => item.id === product.id ? { ...item, stock: after } : item) }, result: { produit: product.name, unite: product.unit, stock_avant: product.stock, stock_apres: after, motif: reason } };
+      });
+      // The cashier profile may only correct by 10 units: beyond that the server keeps the
+      // stock as it was and says which product it left alone.
+      if (corrected.length) {
+        const actual = findProduct((await readShop(context)).snapshot.products || [], args.produit_id).stock;
+        if (actual !== wanted) fail(`Correction refusée : le profil Caisse ne peut corriger un stock que de 10 unités au plus. Le stock de ${result.produit} reste à ${actual}.`);
+      }
+      return result;
+    },
+  },
+  {
+    name: "creer_produit", title: "Créer un produit", write: true,
+    description: "Ajoute un produit au catalogue de la boutique, avec son QR. Vérifiez d’abord avec lister_produits qu’il n’existe pas déjà.",
+    inputSchema: object({
+      nom: { type: "string", minLength: 2, maxLength: 80 },
+      prix_vente: { type: "integer", minimum: 1 },
+      prix_achat: { type: "integer", minimum: 0, description: "Réservé au propriétaire de la boutique." },
+      stock: { type: "number", minimum: 0, description: "Quantité de départ (0 par défaut)." },
+      seuil_alerte: { type: "number", minimum: 0, description: "En dessous de ce stock, le produit est signalé." },
+      unite: { type: "string", enum: PRODUCT_UNITS, description: "« pièce » par défaut." },
+    }, ["nom", "prix_vente"]),
+    async run(context, args) {
+      const name = text(args.nom, "nom", 80, 2);
+      const price = amountOf(args.prix_vente, "prix_vente");
+      const unit = args.unite === undefined ? "pièce" : PRODUCT_UNITS.includes(String(args.unite)) ? String(args.unite) : fail(`« unite » doit être l’une de : ${PRODUCT_UNITS.join(", ")}.`);
+      const stock = args.stock === undefined ? 0 : quantityOf(args.stock, "stock", isDivisible(unit));
+      const min = args.seuil_alerte === undefined ? Math.max(1, Math.ceil(stock * 0.2)) : quantityOf(args.seuil_alerte, "seuil_alerte", isDivisible(unit));
+      const cost = args.prix_achat === undefined ? 0 : amountOf(args.prix_achat, "prix_achat", 0);
+      let id = Date.now();
+      const qrId = crypto.randomUUID();
+      const acting = actingIdentity();
+      if (acting) acting.note = name;
+      const { result } = await writeShop(context, (state) => {
+        if (!state.permissions.manageCatalog) fail("Votre profil dans cette boutique ne permet pas de créer un produit.");
+        if (args.prix_achat !== undefined && !state.permissions.viewSensitiveFinance) fail("Seul le propriétaire de la boutique peut enregistrer un prix d’achat.");
+        const products = state.snapshot.products || [];
+        if (products.some((product) => normalizeSearch(product.name) === normalizeSearch(name))) fail(`Un produit nommé « ${name} » existe déjà. Utilisez modifier_produit ou ajuster_stock.`);
+        while (products.some((product) => product.id === id)) id += 1;
+        const product: Product = { id, name, emoji: "📦", price, cost, stock, min, unit, qrId };
+        return { next: { ...state.snapshot, products: [...products, product] }, result: productView(product, state.permissions.viewSensitiveFinance) };
+      });
+      return result;
+    },
+  },
+  {
+    name: "modifier_produit", title: "Modifier un produit", write: true,
+    description: "Change le nom, le prix de vente, le seuil d’alerte ou l’unité d’un produit. Le stock se corrige avec ajuster_stock. Ne supprime jamais de produit.",
+    inputSchema: object({
+      produit_id: { type: "number" },
+      nom: { type: "string", minLength: 2, maxLength: 80 },
+      prix_vente: { type: "integer", minimum: 1 },
+      prix_achat: { type: "integer", minimum: 0, description: "Réservé au propriétaire de la boutique." },
+      seuil_alerte: { type: "number", minimum: 0 },
+      unite: { type: "string", enum: PRODUCT_UNITS },
+    }, ["produit_id"]),
+    async run(context, args) {
+      const changes: Partial<Product> = {};
+      if (args.nom !== undefined) changes.name = text(args.nom, "nom", 80, 2);
+      if (args.prix_vente !== undefined) changes.price = amountOf(args.prix_vente, "prix_vente");
+      if (args.prix_achat !== undefined) changes.cost = amountOf(args.prix_achat, "prix_achat", 0);
+      if (args.unite !== undefined) changes.unit = PRODUCT_UNITS.includes(String(args.unite)) ? String(args.unite) : fail(`« unite » doit être l’une de : ${PRODUCT_UNITS.join(", ")}.`);
+      if (args.seuil_alerte !== undefined) changes.min = quantityOf(args.seuil_alerte, "seuil_alerte", true);
+      if (!Object.keys(changes).length) fail("Indiquez au moins un élément à modifier : nom, prix_vente, prix_achat, seuil_alerte ou unite.");
+      const { result } = await writeShop(context, (state) => {
+        if (!state.permissions.manageCatalog) fail("Votre profil dans cette boutique ne permet pas de modifier un produit.");
+        if (changes.cost !== undefined && !state.permissions.viewSensitiveFinance) fail("Seul le propriétaire de la boutique peut modifier un prix d’achat.");
+        const products = state.snapshot.products || [];
+        const product = findProduct(products, args.produit_id);
+        if (changes.name && products.some((other) => other.id !== product.id && normalizeSearch(other.name) === normalizeSearch(changes.name!))) fail(`Un autre produit s’appelle déjà « ${changes.name} ».`);
+        const updated = { ...product, ...changes };
+        return { next: { ...state.snapshot, products: products.map((item) => item.id === product.id ? updated : item) }, result: { avant: productView(product, state.permissions.viewSensitiveFinance), apres: productView(updated, state.permissions.viewSensitiveFinance) } };
+      });
+      return result;
+    },
+  },
+  {
+    name: "enregistrer_versement", title: "Enregistrer un versement sur un crédit", write: true,
+    description: "Enregistre ce qu’un client vient de rembourser sur son crédit. Le montant ne peut pas dépasser ce qu’il reste à payer.",
+    inputSchema: object({ credit_id: { type: "number", description: "Identifiant donné par lister_credits." }, montant: { type: "integer", minimum: 1 } }, ["credit_id", "montant"]),
+    async run(context, args) {
+      const amount = amountOf(args.montant, "montant");
+      const paymentId = crypto.randomUUID();
+      const at = new Date().toISOString();
+      const { result } = await writeShop(context, (state) => {
+        if (!state.permissions.manageCredits) fail("Votre profil dans cette boutique ne permet pas de gérer les crédits clients.");
+        const credits = state.snapshot.credits || [];
+        const credit = credits.find((item) => item.id === args.credit_id) ?? fail(`Crédit inconnu (identifiant ${String(args.credit_id)}). Utilisez lister_credits.`);
+        if (credit.cancelled) fail("Ce crédit a été fermé : sa vente a été annulée.");
+        const remaining = credit.amount - credit.paid;
+        if (remaining <= 0) fail(`Le crédit de ${credit.customer} est déjà entièrement remboursé.`);
+        if (amount > remaining) fail(`${credit.customer} ne doit plus que ${remaining} ${state.snapshot.shop.currency}. Rien n’a été enregistré.`);
+        const paid = addPayment(credit, amount, paymentId, at);
+        return { next: { ...state.snapshot, credits: credits.map((item) => item.id === credit.id ? paid : item) }, result: { client: credit.customer, versement: amount, deja_paye: paid.paid, reste: Math.max(0, paid.amount - paid.paid), devise: state.snapshot.shop.currency, creditId: credit.id } };
+      });
+      await journal(context, "payment", `Versement de ${result.client}`, amount, { creditId: result.creditId });
+      return { client: result.client, versement: result.versement, deja_paye: result.deja_paye, reste: result.reste, devise: result.devise };
+    },
+  },
+];
+
+/** Tools shown to this connection: a "lecture seule" connection never sees the write tools. */
+export const toolsFor = (scope: AssistantSession["scope"]) => TOOLS.filter((tool) => !tool.write || scope === "write").map((tool) => ({
+  name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.inputSchema,
+  annotations: { title: tool.title, readOnlyHint: !tool.write, destructiveHint: false, idempotentHint: !tool.write, openWorldHint: false },
+}));
+
+export const hasTool = (name: unknown) => TOOLS.some((tool) => tool.name === name);
+
+/** Runs one tool. Refusals come back as readable text for the assistant, never as a crash. */
+export async function callTool(context: ToolContext, name: string, args: Args): Promise<{ ok: true; value: unknown } | { ok: false; message: string }> {
+  const tool = TOOLS.find((candidate) => candidate.name === name)!;
+  if (tool.write && context.session.scope !== "write") return { ok: false, message: "Cet assistant est relié en lecture seule. Pour lui permettre d’enregistrer, reliez-le de nouveau en choisissant « Lecture et écriture »." };
+  try {
+    return { ok: true, value: await tool.run(context, args) };
+  } catch (error) {
+    if (error instanceof ToolError) return { ok: false, message: error.message };
+    console.error("assistant tool failed", name, error instanceof Error ? error.message : error);
+    return { ok: false, message: "BARAFOR n’a pas pu traiter cette demande. Rien n’est garanti enregistré : vérifiez dans l’application avant de réessayer." };
+  }
+}
