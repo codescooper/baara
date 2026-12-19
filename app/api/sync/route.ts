@@ -14,6 +14,7 @@ import { recentSales } from "../../lib/sales-window";
 import { closeSaleCredits } from "../../lib/credit-ledger";
 import type { Credit } from "../../types";
 import { archivedSaleIds, archiveCancellationStatements, archiveStatements } from "../../lib/sales-archive";
+import { assistantAuditNote } from "../../lib/assistant/acting-identity";
 
 const MAX_PAYLOAD = 750_000;
 // A device names each push; one whose answer was lost later asks which of its pushes
@@ -296,9 +297,9 @@ async function auditProductChanges(
   }
 
   const common = { ownerId: context.ownerId, memberId: context.memberId, subjectUserId: user.userId, actorUserId: user.userId, actorEmail: user.email };
-  if (stock.length) await appendAccessAudit({ ...common, action: "stock_adjusted", reason: `${stock.length} produit${stock.length > 1 ? "s" : ""} · stock ajusté`, after: stock.slice(0, 50), metadata: { role: context.role, actorName: user.displayName, savedAt } });
-  if (catalog.length) await appendAccessAudit({ ...common, action: "catalog_updated", reason: `${catalog.length} produit${catalog.length > 1 ? "s" : ""} · catalogue modifié`, after: catalog.slice(0, 50), metadata: { role: context.role, actorName: user.displayName, savedAt } });
-  if (qr.length) await appendAccessAudit({ ...common, action: "qr_updated", reason: `${qr.length} produit${qr.length > 1 ? "s" : ""} · QR modifié`, after: qr.slice(0, 50), metadata: { role: context.role, actorName: user.displayName, savedAt } });
+  if (stock.length) await appendAccessAudit({ ...common, action: "stock_adjusted", reason: `${stock.length} produit${stock.length > 1 ? "s" : ""} · stock ajusté${assistantAuditNote()}`, after: stock.slice(0, 50), metadata: { role: context.role, actorName: user.displayName, savedAt } });
+  if (catalog.length) await appendAccessAudit({ ...common, action: "catalog_updated", reason: `${catalog.length} produit${catalog.length > 1 ? "s" : ""} · catalogue modifié${assistantAuditNote()}`, after: catalog.slice(0, 50), metadata: { role: context.role, actorName: user.displayName, savedAt } });
+  if (qr.length) await appendAccessAudit({ ...common, action: "qr_updated", reason: `${qr.length} produit${qr.length > 1 ? "s" : ""} · QR modifié${assistantAuditNote()}`, after: qr.slice(0, 50), metadata: { role: context.role, actorName: user.displayName, savedAt } });
 }
 
 export async function GET(request?: Request) {

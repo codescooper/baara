@@ -22,6 +22,8 @@ const TEAM_ACTIONS: Record<string, { type: "team" | "access"; label: string }> =
   temporary_permission_denied: { type: "access", label: "Droit temporaire refusé" },
   temporary_permission_revoked: { type: "access", label: "Droit temporaire retiré" },
   temporary_privilege_used: { type: "access", label: "Droit temporaire utilisé" },
+  assistant_connected: { type: "access", label: "Assistant relié à la boutique" },
+  assistant_disconnected: { type: "access", label: "Assistant déconnecté" },
 };
 
 type TransactionRow = {
@@ -101,6 +103,7 @@ export async function GET(request: Request) {
         actorName: row.actor_name || row.actor_email,
         actorRole: role,
         method: typeof raw.method === "string" ? raw.method : undefined,
+        ...(typeof raw.assistant === "string" && raw.assistant ? { assistant: raw.assistant.slice(0, 80) } : {}),
         ...(row.event_type === "sale" && !sale ? { saleUnconfirmed: true } : {}),
         ...(access.permissions.viewSensitiveFinance && row.event_type === "sale" ? {
           purchaseCost,

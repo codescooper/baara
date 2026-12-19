@@ -117,6 +117,8 @@ export type JournalEvent = {
     actorEmail?: string;
     actorName?: string;
     actorRole?: string;
+    /** Name of the AI assistant that recorded this operation for the actor (MCP). */
+    assistant?: string;
     method?: string;
     purchaseCost?: number | null;
     saleAmount?: number;

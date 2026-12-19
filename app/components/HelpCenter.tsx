@@ -98,6 +98,13 @@ export function HelpCenter({ initialCategory, guideViews = [], onOpenGuide }: { 
         <div>{guideViews.map((guideView) => { const guide = FEATURE_GUIDES[guideView]; return guide ? <button key={guideView} type="button" onClick={() => onOpenGuide?.(guideView)}><span aria-hidden="true">{guide.icon}</span><b>{guide.label}</b><small>{guide.purpose}</small><em>Revoir →</em></button> : null; })}</div>
       </section>}
 
+      <section className="panel assistant-help">
+        <p className="eyebrow">ASSISTANT IA</p>
+        <h2>Relier un assistant à la boutique</h2>
+        <p>Demandez vos ventes du jour ou dictez une vente à Claude ou ChatGPT. Vous choisissez la boutique et ce que l&rsquo;assistant peut faire, et vous pouvez couper l&rsquo;accès à tout moment.</p>
+        <a className="assistant-help-link" href="/assistant">Assistants connectés →</a>
+      </section>
+
       <form className="panel support-card" onSubmit={send}>
         <p className="eyebrow">VOS RETOURS BÊTA</p>
         <h2>Dites-nous ce qu&rsquo;il faut adapter</h2>

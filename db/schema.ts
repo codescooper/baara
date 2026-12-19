@@ -239,3 +239,48 @@ export const paymentWebhookEvents = sqliteTable("payment_webhook_events", {
   providerReference: text("provider_reference"),
   receivedAt: text("received_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+/** Applications allowed to ask for an assistant connection (OAuth dynamic registration). */
+export const oauthClients = sqliteTable("oauth_clients", {
+  clientId: text("client_id").primaryKey(),
+  clientName: text("client_name").notNull(),
+  redirectUrisJson: text("redirect_uris_json").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+/** One-time authorization codes (hash only), bound to a shop, a scope and a PKCE challenge. */
+export const oauthAuthCodes = sqliteTable("oauth_auth_codes", {
+  codeHash: text("code_hash").primaryKey(),
+  clientId: text("client_id").notNull(),
+  userId: text("user_id").notNull(),
+  shopId: text("shop_id").notNull(),
+  scope: text("scope").notNull(),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  resource: text("resource").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  usedAt: text("used_at"),
+});
+
+/** An AI assistant connected to one shop on behalf of one account (MCP). Token hashes only. */
+export const assistantConnections = sqliteTable("assistant_connections", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  shopId: text("shop_id").notNull(),
+  clientId: text("client_id").notNull(),
+  clientName: text("client_name").notNull(),
+  scope: text("scope").notNull(),
+  accessHash: text("access_hash").notNull(),
+  accessExpiresAt: text("access_expires_at").notNull(),
+  refreshHash: text("refresh_hash").notNull(),
+  previousRefreshHash: text("previous_refresh_hash"),
+  refreshExpiresAt: text("refresh_expires_at").notNull(),
+  createdAt: text("created_at").notNull(),
+  lastUsedAt: text("last_used_at"),
+  revokedAt: text("revoked_at"),
+}, table => [
+  uniqueIndex("assistant_connections_access_idx").on(table.accessHash),
+  uniqueIndex("assistant_connections_refresh_idx").on(table.refreshHash),
+  index("assistant_connections_user_idx").on(table.userId),
+  index("assistant_connections_shop_idx").on(table.shopId),
+]);
