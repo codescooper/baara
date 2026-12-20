@@ -1,4 +1,4 @@
-export type View = "accueil" | "caisse" | "stock" | "qr" | "partage" | "depenses" | "credit" | "journal" | "outils" | "equipe" | "aide" | "pilotage" | "ecosysteme" | "langues" | "atelier";
+export type View = "accueil" | "caisse" | "stock" | "qr" | "partage" | "depenses" | "credit" | "journal" | "outils" | "equipe" | "aide" | "pilotage" | "ecosysteme" | "langues" | "atelier" | "bilan" | "reglages";
 
 export type ShopRole = "owner" | "manager" | "cashier" | "stock" | "seller" | "reception" | "technician";
 

@@ -22,7 +22,7 @@ export function ShopActivity({ shop, onChange }: { shop: Shop; onChange: (shop: 
         </select>
       </label>
       <small>{isElectronicsWorkshop(activity)
-        ? "Le module Réparation / SAV est disponible pour vous, les techniciens et l’accueil (bouton « Ouvrir l’atelier » sur l’Accueil)."
+        ? "Le module Réparation / SAV est disponible pour vous, les techniciens et l’accueil (« Atelier » dans le menu)."
         : "Choisissez « Atelier de réparation et vente électronique » pour activer le module Réparation / SAV."}</small>
       <button type="submit" disabled={activity === shop.activity}>Enregistrer</button>
       {saved && <small role="status">Modèle enregistré. Il s’applique à toute l’équipe après synchronisation.</small>}

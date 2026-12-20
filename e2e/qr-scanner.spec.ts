@@ -10,14 +10,16 @@ test("QR commun : produit en caisse, bon de dépôt vers l’atelier", async ({ 
   await expect.poll(async()=>(await (await page.request.get("/api/sync")).json()).snapshot?.products?.[0]?.qrId).toBeTruthy();
   const qrId=(await (await page.request.get("/api/sync")).json()).snapshot.products[0].qrId as string;
 
-  await openView(page,"Accueil");
-  await page.getByRole("button",{name:/Ouvrir l.atelier de réparation/i}).click();
-  const deposit=page.locator("form").filter({has:page.getByRole("heading",{name:"Nouveau dépôt"})});
+  await openView(page,"Atelier");
+  await page.getByRole("button",{name:"Nouveau dépôt"}).click();
+  const deposit=page.getByRole("dialog",{name:"Nouveau dépôt"});
+  const dossier=page.getByRole("dialog",{name:"Téléphone fictif QR"});
   await deposit.getByLabel("Appareil",{exact:true}).fill("Téléphone fictif QR");
   await deposit.getByLabel("Référence client").fill("REF-QR");
   await deposit.getByLabel("Panne et état au dépôt").fill("Écran fictif à remplacer");
   await deposit.getByRole("button",{name:"Enregistrer le dépôt"}).click();
-  await expect(page.getByRole("heading",{name:"Téléphone fictif QR"})).toBeVisible();
+  await expect(dossier).toBeVisible();
+  await dossier.getByRole("button",{name:"Fermer"}).click();
   const repair=(await (await page.request.get("/api/bej-reparations?catalog=1")).json()).repairs[0] as {id:string;token:string};
 
   // In the workshop: a foreign slip is refused, the shop's own opens its file.
@@ -31,7 +33,8 @@ test("QR commun : produit en caisse, bon de dépôt vers l’atelier", async ({ 
   await scanner.getByRole("button",{name:"Ouvrir"}).click();
   await expect(scanner).toHaveCount(0);
   await expect(page.getByText("Dossier "+repair.id+" ouvert depuis le bon de dépôt.")).toBeVisible();
-  await expect(page.getByLabel("Rechercher")).toHaveValue(repair.id);
+  await expect(dossier).toBeVisible();
+  await dossier.getByRole("button",{name:"Fermer"}).click();
 
   // At the checkout: the product label goes to the cart, a receipt is only pointed to,
   // and the deposit slip opens the workshop on its file.
@@ -48,5 +51,5 @@ test("QR commun : produit en caisse, bon de dépôt vers l’atelier", async ({ 
   await checkout.getByLabel("Lecteur manuel ou douchette").fill(repair.token.toUpperCase());
   await checkout.getByRole("button",{name:"Ajouter"}).click();
   await expect(page.getByText("Dossier "+repair.id+" ouvert depuis le bon de dépôt.")).toBeVisible();
-  await expect(page.getByRole("heading",{name:"Téléphone fictif QR"})).toBeVisible();
+  await expect(dossier).toBeVisible();
 });

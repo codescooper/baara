@@ -5,6 +5,8 @@ import * as syncRoute from "../../api/sync/route";
 import type { Credit, Expense, Product, Receipt, ReceiptItem, Shop, ShopPermissions, ShopRole } from "../../types";
 import { labels as repairLabels, moves as repairMoves, PART_STATUSES, PAYMENT_METHODS as REPAIR_PAYMENT_METHODS, uuidOK, type Repair, type Status as RepairStatus } from "../bej-repairs";
 import { addPayment } from "../credit-ledger";
+import { approvedPastExpenses } from "../past-expenses";
+import { buildReport, DAY_PATTERN, daysBetween, isDay, REPORT_DAILY_DAYS, REPORT_MAX_DAYS, shiftDay } from "../period-report";
 import { roleLabels } from "../permissions";
 import { SALES_WINDOW_DAYS } from "../sales-window";
 import { dayBounds, dayIn, shopTimeZone } from "../shop-time";
@@ -109,12 +111,8 @@ const within = (iso: string | undefined, bounds: { start: string; end: string })
   const time = Date.parse(iso || "");
   return Number.isFinite(time) && time >= Date.parse(bounds.start) && time < Date.parse(bounds.end);
 };
-const DAY_PATTERN = "^\\d{4}-\\d{2}-\\d{2}$";
-const BILAN_MAX_DAYS = 366;
-const BILAN_DAILY_DAYS = 62;
 /** Pages of 30 sales read for one report: beyond it the report says it is incomplete. */
 const BILAN_MAX_PAGES = 400;
-const shiftDay = (day: string, by: number) => new Date(Date.parse(`${day}T00:00:00.000Z`) + by * 86_400_000).toISOString().slice(0, 10);
 const receiptDate = (date: Date, timeZone: string) => new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short", timeZone }).format(date);
 
 
@@ -231,13 +229,13 @@ const TOOLS: Tool[] = [
       if (!state.permissions.viewDailyBalance) fail(NOT_ALLOWED);
       const timeZone = shopTimeZone(state.snapshot.shop);
       const today = dayIn(new Date(), timeZone);
-      const dayArg = (value: unknown, label: string) => value === undefined ? null : typeof value === "string" && new RegExp(DAY_PATTERN).test(value) && Number.isFinite(Date.parse(`${value}T00:00:00.000Z`)) ? value : fail(`« ${label} » doit être au format AAAA-MM-JJ.`);
+      const dayArg = (value: unknown, label: string) => value === undefined ? null : isDay(value) ? value : fail(`« ${label} » doit être au format AAAA-MM-JJ.`);
       const last = dayArg(args.fin, "fin") ?? today;
       const first = dayArg(args.debut, "debut") ?? shiftDay(last, -29);
       if (first > last) fail("« debut » doit être avant « fin ».");
       if (last > today) fail("« fin » ne peut pas être dans le futur.");
-      const days = Math.round((Date.parse(`${last}T00:00:00.000Z`) - Date.parse(`${first}T00:00:00.000Z`)) / 86_400_000) + 1;
-      if (days > BILAN_MAX_DAYS) fail(`Un bilan couvre au plus ${BILAN_MAX_DAYS} jours. Demandez une période plus courte.`);
+      const days = daysBetween(first, last);
+      if (days > REPORT_MAX_DAYS) fail(`Un bilan couvre au plus ${REPORT_MAX_DAYS} jours. Demandez une période plus courte.`);
       const top = Math.min(50, Math.max(1, typeof args.nombre_de_produits === "number" ? Math.floor(args.nombre_de_produits) : 10));
       const bounds = { start: dayBounds(first, timeZone).start, end: dayBounds(last, timeZone).end };
       const showCost = state.permissions.viewSensitiveFinance;
@@ -262,56 +260,28 @@ const TOOLS: Tool[] = [
         cursor = `?before=${encodeURIComponent(data.next.createdAt)}&id=${encodeURIComponent(data.next.id)}`;
       }
 
-      const byMethod: Record<string, number> = {};
-      const byDay = new Map<string, { ventes: number; total: number; depenses: number }>();
-      const dayRow = (day: string) => byDay.get(day) ?? byDay.set(day, { ventes: 0, total: 0, depenses: 0 }).get(day)!;
-      const byProduct = new Map<string, { nom: string; quantite: number; chiffre: number; cout: number }>();
-      let salesTotal = 0, cost = 0;
-      for (const sale of sales) {
-        salesTotal += sale.total;
-        byMethod[sale.method] = (byMethod[sale.method] || 0) + sale.total;
-        const row = dayRow(dayIn(new Date(sale.createdAt || ""), timeZone));
-        row.ventes += 1; row.total += sale.total;
-        for (const item of sale.items || []) {
-          const key = item.productId === undefined ? `nom:${item.name}` : `id:${item.productId}`;
-          const product = byProduct.get(key) ?? byProduct.set(key, { nom: item.name, quantite: 0, chiffre: 0, cout: 0 }).get(key)!;
-          product.quantite = roundQty(product.quantite + item.qty);
-          product.chiffre += lineTotal(item.price, item.qty);
-          product.cout += (item.cost ?? 0) * item.qty;
-          cost += (item.cost ?? 0) * item.qty;
-        }
-      }
-      const expenses = (state.snapshot.expenses || []).filter((expense) => within(expense.createdAt, bounds));
-      const byCategory: Record<string, number> = {};
-      let expensesTotal = 0;
-      for (const expense of expenses) {
-        expensesTotal += expense.amount;
-        byCategory[expense.category || "Autre"] = (byCategory[expense.category || "Autre"] || 0) + expense.amount;
-        dayRow(dayIn(new Date(expense.createdAt || ""), timeZone)).depenses += expense.amount;
-      }
+      const report = buildReport({ sales, expenses: [...(state.snapshot.expenses || []), ...await approvedPastExpenses(context.session.shopId, first, last, state.snapshot.shop.currency)], first, last, dayOf: (date) => dayIn(date, timeZone) });
       const repaid = state.permissions.manageCredits
         ? (state.snapshot.credits || []).filter((credit) => !credit.cancelled).reduce((sum, credit) => sum + (credit.payments || []).filter((payment) => within(payment.at, bounds)).reduce((total, payment) => total + (Number(payment.amount) || 0), 0), 0)
         : null;
-      const ranking = [...byProduct.values()].sort((a, b) => b.chiffre - a.chiffre);
-      const gross = Math.round(salesTotal - cost);
       return {
         periode: { debut: first, fin: last, jours: days }, devise: state.snapshot.shop.currency,
         ...(complete ? {} : { incomplet: `Plus de ${BILAN_MAX_PAGES * 30} ventes sur cette période : seules les plus récentes sont comptées. Demandez une période plus courte.` }),
         ventes: {
-          nombre: sales.length, total: salesTotal, panier_moyen: sales.length ? Math.round(salesTotal / sales.length) : 0,
-          par_mode_de_paiement: byMethod, ventes_annulees_non_comptees: cancelled,
+          nombre: report.count, total: report.total, panier_moyen: report.averageBasket,
+          par_mode_de_paiement: report.byMethod, ventes_annulees_non_comptees: cancelled,
         },
         produits: {
-          nombre_de_produits_vendus: ranking.length,
-          meilleurs: ranking.slice(0, top).map((product) => ({ nom: product.nom, quantite: product.quantite, chiffre: product.chiffre, ...(showCost ? { marge: Math.round(product.chiffre - product.cout) } : {}) })),
+          nombre_de_produits_vendus: report.products.length,
+          meilleurs: report.products.slice(0, top).map((product) => ({ nom: product.name, quantite: product.qty, chiffre: product.revenue, ...(showCost ? { marge: Math.round(product.revenue - product.cost) } : {}) })),
         },
-        depenses: { nombre: expenses.length, total: expensesTotal, hors_achats_de_marchandises: operatingExpenses(expenses), par_categorie: byCategory },
+        depenses: { nombre: report.expensesCount, total: report.expensesTotal, hors_achats_de_marchandises: report.operating, par_categorie: report.byCategory },
         ...(repaid === null ? {} : { versements_de_credits_recus: repaid }),
         // Same definition as the app's dashboard (gross profit minus expenses other than
         // purchases of goods), and the owner's only (purchase costs).
-        ...(showCost ? { cout_des_articles_vendus: Math.round(cost), benefice_brut: gross, taux_de_marge_pourcent: salesTotal > 0 ? Math.round((gross / salesTotal) * 100) : 0, resultat_estime: Math.round(gross - operatingExpenses(expenses)) } : {}),
+        ...(showCost ? { cout_des_articles_vendus: report.cost, benefice_brut: report.gross, taux_de_marge_pourcent: report.total > 0 ? Math.round((report.gross / report.total) * 100) : 0, resultat_estime: report.result } : {}),
         // Only the days with something to show, oldest first.
-        ...(days <= BILAN_DAILY_DAYS ? { par_jour: [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([jour, row]) => ({ jour, ...row })) } : {}),
+        ...(days <= REPORT_DAILY_DAYS ? { par_jour: report.byDay.map((row) => ({ jour: row.day, ventes: row.count, total: row.total, depenses: row.expenses })) } : {}),
       };
     },
   },

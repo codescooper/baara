@@ -163,7 +163,7 @@ export function PilotTools({
         </small>
       </section>
 
-      {canBackupRestore && <section className="panel backup-card">
+      {canBackupRestore && <details className="panel backup-card quiet-details"><summary>Sauvegarde et restauration</summary>
         <p className="eyebrow">PROTECTION DES DONNÉES</p>
         <h2>Sauvegarde complète</h2>
         <button type="button" onClick={() => {
@@ -189,7 +189,7 @@ export function PilotTools({
         </label>
         <button type="button" className="outline-button" onClick={() => { try { onUndoRestore(); setError(''); } catch (error) { setError(error instanceof Error ? error.message : 'Retour arrière impossible.'); } }}>Revenir avant la dernière restauration</button>
         {error && <p className="restore-error">{error}</p>}
-      </section>}
+      </details>}
 
       <section className="panel sales-history">
         <div className="section-title">
