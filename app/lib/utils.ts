@@ -40,9 +40,18 @@ export const calculateSalesCost = (
     0,
   ));
 
+/** Buying goods to resell. Their cost is already counted, sale by sale, as the purchase
+ * cost of what was sold: counting the purchase again as an expense would subtract the
+ * same money twice from the result. */
+export const STOCK_PURCHASE_CATEGORY = "Achats";
+
+/** Expenses that weigh on the result: everything except purchases of goods to resell. */
+export const operatingExpenses = (expenses: { amount: number; category?: string }[]) =>
+  expenses.reduce((sum, expense) => sum + (expense.category === STOCK_PURCHASE_CATEGORY ? 0 : expense.amount), 0);
+
 export const calculateProfit = (
   sales: { total: number; items: ReceiptItem[]; cancelled?: boolean }[],
-  expenses: { amount: number }[]
+  expenses: { amount: number; category?: string }[]
 ): number => {
   const totalRevenue = sales
     .filter((s) => !s.cancelled)
@@ -50,8 +59,7 @@ export const calculateProfit = (
 
   const totalCost = calculateSalesCost(sales);
 
-  const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
-  return Math.round(totalRevenue - totalCost - totalExpenses);
+  return Math.round(totalRevenue - totalCost - operatingExpenses(expenses));
 };
 
 /** Calculate sales count (non-cancelled) */

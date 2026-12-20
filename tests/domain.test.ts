@@ -63,6 +63,9 @@ test("daily figures exclude older records and retain losses", () => {
   assert.equal(todaysSales(sales, now).length, 1);
   assert.equal(todaysExpenses(expenses, now).length, 1);
   assert.equal(calculateProfit(todaysSales(sales, now), todaysExpenses(expenses, now)), -200);
+  // Un achat de marchandises ne pèse pas une seconde fois sur le résultat : son coût est
+  // déjà compté dans le coût d'achat des articles vendus.
+  assert.equal(calculateProfit(todaysSales(sales, now), [...todaysExpenses(expenses, now), { amount: 50000, category: "Achats" }]), -200);
 });
 
 test("backup validation rejects malformed business data", () => {

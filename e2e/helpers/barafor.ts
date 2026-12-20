@@ -114,6 +114,9 @@ export async function expectNoHorizontalOverflow(page: Page) {
   expect(dimensions.document, `débordement horizontal: ${dimensions.document}px > ${dimensions.viewport}px`).toBeLessThanOrEqual(dimensions.viewport + 1);
 }
 
+// The date in the top bar is masked in the screenshots, but its height still moved the whole
+// page: a long day name (« dimanche 20 décembre 2026 ») wraps on a phone, a short one does
+// not. It is kept to one line here so the references do not depend on the day of the run.
 export async function prepareStableVisuals(page: Page) {
-  await page.addStyleTag({ content: `nextjs-portal{display:none!important}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}` });
+  await page.addStyleTag({ content: `nextjs-portal{display:none!important}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}.topbar .eyebrow{max-height:1lh!important;overflow:hidden!important}` });
 }
