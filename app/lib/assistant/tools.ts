@@ -1,7 +1,9 @@
+import * as workshopRoute from "../../api/bej-reparations/route";
 import * as eventsRoute from "../../api/events/route";
 import * as salesRoute from "../../api/sales/route";
 import * as syncRoute from "../../api/sync/route";
 import type { Credit, Expense, Product, Receipt, ReceiptItem, Shop, ShopPermissions, ShopRole } from "../../types";
+import { labels as repairLabels, moves as repairMoves, PART_STATUSES, PAYMENT_METHODS as REPAIR_PAYMENT_METHODS, uuidOK, type Repair, type Status as RepairStatus } from "../bej-repairs";
 import { addPayment } from "../credit-ledger";
 import { roleLabels } from "../permissions";
 import { SALES_WINDOW_DAYS } from "../sales-window";
@@ -114,6 +116,49 @@ const BILAN_DAILY_DAYS = 62;
 const BILAN_MAX_PAGES = 400;
 const shiftDay = (day: string, by: number) => new Date(Date.parse(`${day}T00:00:00.000Z`) + by * 86_400_000).toISOString().slice(0, 10);
 const receiptDate = (date: Date, timeZone: string) => new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short", timeZone }).format(date);
+
+
+// ---- atelier de réparation --------------------------------------------------------------
+// Same rule as the rest: the workshop route does the work (rights, stock, cash, receipts,
+// checks before repair and before handing back); these helpers only call it in-process.
+const REPAIR_CLOSED: RepairStatus[] = ["restitue", "sansReparation", "annule"];
+/** Quote accepted, device not handed back yet: money the shop still has to collect. */
+const REPAIR_TO_COLLECT: RepairStatus[] = ["accepte", "piece", "commande", "pieceRecue", "reparation", "controle", "pret"];
+const REPAIR_STATUSES = Object.keys(repairLabels) as RepairStatus[];
+/** Repair files one shop can hold (limit of the workshop route). */
+const REPAIR_FILES_MAX = 200;
+
+async function readRepairs(context: ToolContext): Promise<Repair[]> {
+  const response = await workshopRoute.GET(new Request(`${context.origin}/api/bej-reparations`));
+  const data = await body<{ repairs?: Repair[] }>(response);
+  if (!response.ok) throw new ToolError(data.error || NOT_ALLOWED);
+  return data.repairs || [];
+}
+async function writeRepair(context: ToolContext, payload: Record<string, unknown>) {
+  const response = await workshopRoute.POST(new Request(`${context.origin}/api/bej-reparations`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) }));
+  const data = await body<{ repair?: Repair; stock?: { name: string; stock: number } }>(response);
+  return { status: response.status, repair: response.ok ? data.repair : undefined, stock: data.stock, error: data.error };
+}
+/** The file the assistant named, read fresh (its revision is needed to change it). */
+async function findRepair(context: ToolContext, id: unknown): Promise<Repair> {
+  if (!uuidOK(id)) fail("« dossier_id » doit être l’identifiant donné par atelier_reparations.");
+  return (await readRepairs(context)).find((repair) => repair.id === id) ?? fail("Dossier de réparation introuvable. Utilisez atelier_reparations pour trouver le bon identifiant.");
+}
+const repairView = (repair: Repair) => ({
+  id: repair.id, appareil: repair.device, panne: repair.issue, client: repair.customer,
+  statut: repairLabels[repair.status], code_statut: repair.status, devis: repair.quote, regle: repair.paid,
+  depose_le: repair.created, mis_a_jour: repair.updated, pieces_utilisees: (repair.parts || []).reduce((sum, part) => sum + part.qty, 0),
+});
+const nextSteps = (repair: Repair) => repairMoves[repair.status].map((status) => ({ code: status, libelle: repairLabels[status] }));
+const repairDetail = (repair: Repair) => ({
+  ...repairView(repair), ...(repair.category ? { categorie: repair.category } : {}),
+  etapes_possibles: nextSteps(repair),
+  historique: repair.events.map((event) => ({ date: event.at, statut: repairLabels[event.status], par: event.actor, ...(event.note ? { note: event.note } : {}) })),
+  pieces: (repair.parts || []).map((part) => ({ nom: part.name, quantite: part.qty, par: part.actor, date: part.at })),
+  ...(repair.sale ? { vente: { id: repair.sale.id, mode_paiement: repair.sale.method, montant: repair.sale.amount, date: repair.sale.at } } : {}),
+  // What the customer types on the public tracking page; it only shows the status.
+  code_de_suivi: repair.token,
+});
 
 // ---- tools ------------------------------------------------------------------------------
 type Tool = {
@@ -533,6 +578,127 @@ const TOOLS: Tool[] = [
       });
       await journal(context, "payment", `Versement de ${result.client}`, amount, { creditId: result.creditId });
       return { client: result.client, versement: result.versement, deja_paye: result.deja_paye, reste: result.reste, devise: result.devise };
+    },
+  },
+  {
+    name: "atelier_reparations", title: "Atelier : dossiers de réparation", write: false,
+    description: "Pour les boutiques avec atelier de réparation : liste les dossiers (appareil, panne, client, statut, devis) avec un résumé de l’atelier (en cours, prêts au retrait, devis en attente, montant à encaisser). Par défaut seulement les dossiers en cours.",
+    inputSchema: object({
+      statut: { type: "string", enum: ["en_cours", "termines", "tous", ...REPAIR_STATUSES], description: "« en_cours » (défaut), « termines », « tous », ou un statut précis : " + REPAIR_STATUSES.map((status) => `${status} = ${repairLabels[status]}`).join(", ") + "." },
+      recherche: { type: "string", description: "Texte à chercher dans l’appareil, la panne ou le client (accents et majuscules ignorés)." },
+      limite: { type: "integer", minimum: 1, maximum: 100, description: "Nombre maximum de dossiers (30 par défaut)." },
+    }),
+    async run(context, args) {
+      const repairs = await readRepairs(context);
+      const wanted = args.statut === undefined ? "en_cours" : typeof args.statut === "string" && (["en_cours", "termines", "tous"].includes(args.statut) || args.statut in repairLabels) ? args.statut : fail("« statut » inconnu. Valeurs : en_cours, termines, tous, ou " + REPAIR_STATUSES.join(", ") + ".");
+      const query = typeof args.recherche === "string" ? normalizeSearch(args.recherche) : "";
+      const limit = Math.min(100, Math.max(1, typeof args.limite === "number" ? Math.floor(args.limite) : 30));
+      const open = repairs.filter((repair) => !REPAIR_CLOSED.includes(repair.status));
+      const matching = repairs.filter((repair) =>
+        (wanted === "tous" || (wanted === "en_cours" ? !REPAIR_CLOSED.includes(repair.status) : wanted === "termines" ? REPAIR_CLOSED.includes(repair.status) : repair.status === wanted))
+        && (!query || normalizeSearch(`${repair.device} ${repair.issue} ${repair.customer}`).includes(query)));
+      const byStatus: Record<string, number> = {};
+      for (const repair of repairs) byStatus[repairLabels[repair.status]] = (byStatus[repairLabels[repair.status]] || 0) + 1;
+      const state = await readShop(context);
+      return {
+        devise: state.snapshot.shop.currency,
+        resume: {
+          dossiers_en_cours: open.length, prets_au_retrait: open.filter((repair) => repair.status === "pret").length,
+          devis_en_attente_de_reponse: open.filter((repair) => repair.status === "devis").length,
+          a_encaisser_a_la_restitution: open.filter((repair) => REPAIR_TO_COLLECT.includes(repair.status)).reduce((sum, repair) => sum + (repair.quote || 0), 0),
+          deja_encaisse: repairs.reduce((sum, repair) => sum + (repair.sale?.amount || 0), 0),
+          par_statut: byStatus, nombre_total_de_dossiers: repairs.length,
+          ...(repairs.length >= REPAIR_FILES_MAX * 0.9 ? { alerte: `L’atelier garde au plus ${REPAIR_FILES_MAX} dossiers : il en contient ${repairs.length}. Au-delà, les nouveaux dépôts sont refusés.` } : {}),
+        },
+        total: matching.length, dossiers: matching.slice(0, limit).map(repairView), ...(matching.length > limit ? { tronque: true } : {}),
+      };
+    },
+  },
+  {
+    name: "atelier_dossier", title: "Atelier : détail d’un dossier", write: false,
+    description: "Détail d’un dossier de réparation : historique des étapes avec leurs notes, pièces sorties du stock, encaissement, étapes possibles ensuite et code de suivi à donner au client.",
+    inputSchema: object({ dossier_id: { type: "string", description: "Identifiant donné par atelier_reparations." } }, ["dossier_id"]),
+    async run(context, args) {
+      return repairDetail(await findRepair(context, args.dossier_id));
+    },
+  },
+  {
+    name: "atelier_deposer_appareil", title: "Atelier : enregistrer un dépôt", write: true,
+    description: "Ouvre un dossier de réparation pour un appareil déposé par un client. Renvoie le code de suivi à remettre au client. Les contrôles de réception se font ensuite dans l’application.",
+    inputSchema: object({
+      appareil: { type: "string", description: "Marque et modèle, par exemple « Tecno Spark 10 »." },
+      panne: { type: "string", description: "Panne décrite par le client et état de l’appareil au dépôt." },
+      client: { type: "string", description: "Nom ou référence du client." },
+      categorie: { type: "string", enum: ["mobile", "ordinateur"] },
+    }, ["appareil", "panne", "client"]),
+    async run(context, args) {
+      const payload = {
+        action: "depot", id: crypto.randomUUID(), device: text(args.appareil, "appareil", 100, 2), issue: text(args.panne, "panne", 300, 3),
+        customer: text(args.client, "client", 100, 2), reference: "",
+        ...(args.categorie === undefined ? {} : { category: args.categorie === "mobile" || args.categorie === "ordinateur" ? args.categorie : fail("« categorie » doit être mobile ou ordinateur.") }),
+      };
+      const saved = await writeRepair(context, payload);
+      if (!saved.repair) throw new ToolError(saved.error || "Le dépôt n’a pas été enregistré.");
+      return { ...repairView(saved.repair), etapes_possibles: nextSteps(saved.repair), code_de_suivi: saved.repair.token, page_de_suivi: `${context.origin}/suivi` };
+    },
+  },
+  {
+    name: "atelier_changer_statut", title: "Atelier : faire avancer un dossier", write: true,
+    description: "Fait passer un dossier de réparation à l’étape suivante (diagnostic, devis, accord du client, pièce, réparation, contrôle, prêt, restitution…). Les étapes permises sont données par atelier_dossier. Le devis demande « montant ». La restitution demande « montant » égal au devis et « mode_paiement » : elle encaisse et crée une vente, qui ne peut pas être annulée par l’assistant. Certaines étapes exigent une note (refus, non réparable, annulation, pièce commandée ou reçue).",
+    inputSchema: object({
+      dossier_id: { type: "string", description: "Identifiant donné par atelier_reparations." },
+      statut: { type: "string", enum: REPAIR_STATUSES, description: "Étape visée (code)." },
+      note: { type: "string", description: "Motif ou précision, 220 caractères au plus." },
+      montant: { type: "integer", minimum: 0, description: "Montant du devis (étape devis) ou du règlement (étape restitue)." },
+      mode_paiement: { type: "string", enum: [...REPAIR_PAYMENT_METHODS], description: "Pour la restitution contre règlement." },
+    }, ["dossier_id", "statut"]),
+    async run(context, args) {
+      const target = typeof args.statut === "string" && args.statut in repairLabels ? args.statut as RepairStatus : fail("« statut » inconnu. Valeurs : " + REPAIR_STATUSES.join(", ") + ".");
+      const note = optionalText(args.note, "note", 220);
+      const amount = args.montant === undefined ? undefined : amountOf(args.montant, "montant", 0);
+      // Named once: trying again after a conflict must never apply the step twice.
+      const command = crypto.randomUUID();
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const repair = await findRepair(context, args.dossier_id);
+        if (repair.events.some((event) => event.command === command)) return { ...repairView(repair), etapes_possibles: nextSteps(repair) };
+        if (!repairMoves[repair.status].includes(target)) {
+          const allowed = nextSteps(repair).map((step) => `${step.code} (${step.libelle})`).join(", ");
+          fail(`Ce dossier est à l’étape « ${repairLabels[repair.status]} ». ${allowed ? `Étapes possibles : ${allowed}.` : "Il est clos : aucune étape n’est possible."}`);
+        }
+        const saved = await writeRepair(context, { action: "statut", id: repair.id, command, rev: repair.rev, status: target, note, ...(amount === undefined ? {} : { amount }), ...(args.mode_paiement === undefined ? {} : { method: args.mode_paiement }) });
+        if (saved.status === 409 && /a changé/.test(saved.error || "")) continue;
+        if (!saved.repair) throw new ToolError(`${saved.error || "L’étape n’a pas été enregistrée."} Rien n’a été modifié.`);
+        if (saved.repair.sale) await journal(context, "sale", `Vente ${saved.repair.sale.id}`, saved.repair.sale.amount, { saleId: saved.repair.sale.id, method: saved.repair.sale.method, repairId: saved.repair.id });
+        return {
+          ...repairView(saved.repair), etapes_possibles: nextSteps(saved.repair),
+          ...(saved.repair.sale ? { vente: { id: saved.repair.sale.id, mode_paiement: saved.repair.sale.method, montant: saved.repair.sale.amount } } : {}),
+        };
+      }
+      throw new ToolError("Ce dossier est modifié au même moment sur un autre appareil. Rien n’a été enregistré : réessayez dans un instant.");
+    },
+  },
+  {
+    name: "atelier_utiliser_piece", title: "Atelier : sortir une pièce du stock", write: true,
+    description: "Sort une pièce du stock de la boutique pour une réparation : le stock diminue et la pièce est inscrite au dossier. Possible une fois le devis accepté et avant la restitution. L’identifiant du produit vient de lister_produits.",
+    inputSchema: object({
+      dossier_id: { type: "string", description: "Identifiant donné par atelier_reparations." },
+      produit_id: { type: "number", description: "Identifiant donné par lister_produits." },
+      quantite: { type: "integer", minimum: 1, maximum: 20, description: "1 par défaut." },
+    }, ["dossier_id", "produit_id"]),
+    async run(context, args) {
+      const quantity = args.quantite === undefined ? 1 : typeof args.quantite === "number" && Number.isInteger(args.quantite) && args.quantite >= 1 && args.quantite <= 20 ? args.quantite : fail("« quantite » doit être un nombre entier de 1 à 20.");
+      if (typeof args.produit_id !== "number") fail("« produit_id » doit être l’identifiant donné par lister_produits.");
+      const command = crypto.randomUUID();
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const repair = await findRepair(context, args.dossier_id);
+        if (!PART_STATUSES.includes(repair.status)) fail(`Ce dossier est à l’étape « ${repairLabels[repair.status]} ». Une pièce se sort du stock une fois le devis accepté, avant la restitution.`);
+        const saved = await writeRepair(context, { action: "piece", id: repair.id, command, rev: repair.rev, productId: args.produit_id, qty: quantity });
+        if (saved.status === 409 && /a changé/.test(saved.error || "")) continue;
+        if (!saved.repair) throw new ToolError(`${saved.error || "La pièce n’a pas été enregistrée."} Rien n’a été modifié.`);
+        const part = (saved.repair.parts || []).find((item) => item.command === command);
+        return { dossier: saved.repair.id, appareil: saved.repair.device, piece: part?.name, quantite: part?.qty, ...(saved.stock ? { stock_restant: saved.stock.stock } : {}) };
+      }
+      throw new ToolError("Ce dossier est modifié au même moment sur un autre appareil. Rien n’a été enregistré : réessayez dans un instant.");
     },
   },
 ];
