@@ -153,7 +153,7 @@ test("lecture : résumé, produits, et rien sans l'accord « écriture »", asyn
   assert.equal(notification.status, 202);
 
   const listed = await (await rpc(reader.access_token, "tools/list")).json() as { result: { tools: Array<{ name: string; annotations: { readOnlyHint: boolean } }> } };
-  assert.deepEqual(listed.result.tools.map((tool) => tool.name), ["boutique_info", "resume_du_jour", "lister_produits", "ventes_recentes", "lister_credits", "lister_depenses"]);
+  assert.deepEqual(listed.result.tools.map((tool) => tool.name), ["boutique_info", "resume_du_jour", "bilan_periode", "lister_produits", "ventes_recentes", "lister_credits", "lister_depenses"]);
   assert.ok(listed.result.tools.every((tool) => tool.annotations.readOnlyHint));
 
   const info = await call<{ boutique: string; acces_assistant: string; profil: string }>(reader.access_token, "boutique_info");
@@ -174,7 +174,7 @@ test("écriture : vente, vente à crédit, versement, dépense, stock, produit �
   const writer = await connect(owner, owner.id, "write", "ChatGPT");
   assert.equal(writer.scope, "boutique.lecture boutique.ecriture");
   const tools = await (await rpc(writer.access_token, "tools/list")).json() as { result: { tools: unknown[] } };
-  assert.equal(tools.result.tools.length, 12);
+  assert.equal(tools.result.tools.length, 13);
 
   const sale = await call<{ vente: string; total: number; recu: string; stock_restant: Array<{ stock: number }> }>(writer.access_token, "enregistrer_vente", { articles: [{ produit_id: 1, quantite: 1.5 }, { produit_id: 2, quantite: 2, prix_unitaire: 250 }], mode_paiement: "Espèces" });
   assert.ok(!sale.failed, sale.text);
@@ -321,4 +321,80 @@ test("deux appareils : une vente de l'assistant et une modification du télépho
   const copy = await copyOf(owner.id);
   assert.equal(copy.sales.length, 1);
   assert.equal(copy.products[0].stock, 7);
+});
+
+test("bilan : un mois en un seul appel, y compris les ventes sorties de la copie de la boutique", async () => {
+  const owner = await account("Bintou", "bintou@fixture.test");
+  await shopFor(owner.id, owner.email);
+  const seller = await account("Vendeuse", "vendeuse@fixture.test");
+  await env.DB.prepare("INSERT INTO shop_members(id, shop_owner_id, user_id, role, status, permissions_json, created_by, created_at, updated_at) VALUES(?, ?, ?, 'seller', 'active', '{}', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(crypto.randomUUID(), owner.id, seller.id, owner.id).run();
+  const syncRoute = await import("../app/api/sync/route.ts");
+  const day = (back: number, hour = 10) => new Date(Date.now() - back * 86_400_000 - (new Date().getUTCHours() - hour) * 3_600_000);
+  const iso = (date: Date) => date.toISOString();
+  const dayOf = (date: Date) => iso(date).slice(0, 10);
+  const sale = (id: string, at: Date, items: Array<[number, number, number?]>, method = "Espèces", cancelled = false) => {
+    const lines = items.map(([productId, qty, price]) => { const product = productId === 1 ? riz : savon; return { productId, name: product.name, qty, price: price ?? product.price, cost: product.cost }; });
+    return { id, qrToken: crypto.randomUUID(), items: lines, total: lines.reduce((sum, line) => sum + line.price * line.qty, 0), method, date: "", createdAt: iso(at), ...(cancelled ? { cancelled: true } : {}) };
+  };
+  // 40 jours : sorti de la copie de la boutique (31 jours), mais gardé dans l'historique.
+  const old = sale("BA-OLD-0001", day(40), [[1, 2]]);
+  const sales = [
+    sale("BA-NEW-0003", day(0, 0), [[2, 1]], "Mobile money"),
+    sale("BA-NEW-0002", day(3), [[1, 1], [2, 2, 250]], "Crédit"),
+    sale("BA-NEW-0001", day(10), [[1, 4]]),
+    sale("BA-NEW-0000", day(10), [[2, 1]], "Espèces", true),
+    old,
+  ];
+  const expenses = [
+    { id: 1, label: "Taxi", category: "Transport", amount: 1000, createdAt: iso(day(0, 0)) },
+    { id: 2, label: "Réassort", category: "Achats", amount: 20000, createdAt: iso(day(0, 0)) },
+  ];
+  const credits = [{ id: 7, customer: "Ali", phone: "", amount: 1000, paid: 400, due: "", reason: "Vente BA-NEW-0002", saleId: "BA-NEW-0002", payments: [{ id: crypto.randomUUID(), amount: 400, at: iso(day(2)) }] }];
+  jar["baara-session"] = owner.token;
+  const loaded = await (await syncRoute.GET(new Request(`${ORIGIN}/api/sync`))).json() as { snapshot: Record<string, unknown>; updatedAt: string };
+  const saved = await syncRoute.PUT(new Request(`${ORIGIN}/api/sync`, { method: "PUT", headers: { "content-type": "application/json", "x-barafor-shop": owner.id, "x-barafor-version": loaded.updatedAt }, body: JSON.stringify({ ...loaded.snapshot, sales, expenses, credits }) }));
+  delete jar["baara-session"];
+  assert.equal(saved.status, 200);
+  assert.ok(!(await copyOf(owner.id)).sales.some((row: { id: string }) => row.id === old.id), "la vente de 40 jours n'est plus dans la copie");
+
+  type Bilan = { periode: { debut: string; fin: string; jours: number }; ventes: { nombre: number; total: number; panier_moyen: number; par_mode_de_paiement: Record<string, number>; ventes_annulees_non_comptees: number }; produits: { meilleurs: Array<{ nom: string; quantite: number; chiffre: number; marge?: number }> }; depenses: { total: number; hors_achats_de_marchandises: number; par_categorie: Record<string, number> }; versements_de_credits_recus?: number; benefice_brut?: number; resultat_estime?: number; cout_des_articles_vendus?: number; par_jour?: Array<{ jour: string; ventes: number; total: number; depenses: number }> };
+  const assistant = await connect(owner, owner.id, "read");
+  const month = await call<Bilan>(assistant.access_token, "bilan_periode");
+  assert.ok(!month.failed, month.text);
+  assert.equal(month.data.periode.jours, 30);
+  assert.deepEqual([month.data.ventes.nombre, month.data.ventes.total, month.data.ventes.panier_moyen, month.data.ventes.ventes_annulees_non_comptees], [3, 300 + 1000 + 2000, 1100, 1]);
+  assert.deepEqual(month.data.ventes.par_mode_de_paiement, { "Mobile money": 300, "Crédit": 1000, "Espèces": 2000 });
+  assert.deepEqual(month.data.produits.meilleurs, [{ nom: "Riz parfumé", quantite: 5, chiffre: 2500, marge: 500 }, { nom: "Savon", quantite: 3, chiffre: 800, marge: 200 }]);
+  assert.deepEqual(month.data.depenses, { nombre: 2, total: 21000, hors_achats_de_marchandises: 1000, par_categorie: { Transport: 1000, Achats: 20000 } } as unknown as Bilan["depenses"]);
+  assert.equal(month.data.versements_de_credits_recus, 400);
+  // Les achats de marchandises ne sont pas retirés une seconde fois du résultat.
+  assert.deepEqual([month.data.cout_des_articles_vendus, month.data.benefice_brut, month.data.resultat_estime], [2600, 700, 700 - 1000]);
+  assert.deepEqual(month.data.par_jour!.map((row) => [row.jour, row.ventes, row.total, row.depenses]), [[dayOf(day(10)), 1, 2000, 0], [dayOf(day(3)), 1, 1000, 0], [dayOf(day(0, 0)), 1, 300, 21000]]);
+  assert.equal((await call<{ resultat_estime: number }>(assistant.access_token, "resume_du_jour")).data.resultat_estime, 300 - 200 - 1000);
+
+  // Une période plus ancienne lit l'historique du serveur, pas la copie.
+  const wide = await call<Bilan>(assistant.access_token, "bilan_periode", { debut: dayOf(day(45)), fin: dayOf(day(35)), nombre_de_produits: 1 });
+  assert.deepEqual([wide.data.ventes.nombre, wide.data.ventes.total, wide.data.periode.jours], [1, 1000, 11]);
+  assert.deepEqual(wide.data.produits.meilleurs.map((row) => row.nom), ["Riz parfumé"]);
+  const oneDay = await call<Bilan>(assistant.access_token, "bilan_periode", { debut: dayOf(day(10)), fin: dayOf(day(10)) });
+  assert.deepEqual([oneDay.data.ventes.nombre, oneDay.data.ventes.total], [1, 2000]);
+
+  assert.match((await call(assistant.access_token, "bilan_periode", { debut: dayOf(day(1)), fin: dayOf(day(5)) })).text, /avant/);
+  assert.match((await call(assistant.access_token, "bilan_periode", { fin: dayOf(new Date(Date.now() + 3 * 86_400_000)) })).text, /futur/);
+  assert.match((await call(assistant.access_token, "bilan_periode", { debut: "2020-01-01" })).text, /au plus 366 jours/);
+  assert.match((await call(assistant.access_token, "bilan_periode", { debut: "hier" })).text, /AAAA-MM-JJ/);
+  // Un vendeur n'a pas accès au bilan ; le texte renvoyé est compact.
+  assert.ok((await call(await connect(seller, owner.id, "read").then((c) => c.access_token), "bilan_periode")).failed);
+  assert.ok(!month.text.includes("\n"));
+});
+
+test("journal : le motif d'une correction de stock faite dans l'application est conservé", async () => {
+  const owner = await account("Salif", "salif@fixture.test");
+  await shopFor(owner.id, owner.email);
+  const eventsRoute = await import("../app/api/events/route.ts");
+  jar["baara-session"] = owner.token;
+  const posted = await eventsRoute.POST(new Request(`${ORIGIN}/api/events`, { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json", "x-barafor-shop": owner.id }, body: JSON.stringify({ eventType: "stock", label: "Correction stock · Savon (5 → 3) : deux savons abîmés", amount: 0, metadata: { productId: 2, before: 5, after: 3, delta: -2, reason: "deux savons abîmés" }, clientRef: crypto.randomUUID() }) }));
+  delete jar["baara-session"];
+  assert.equal(posted.status, 201, await posted.clone().text());
+  assert.equal(await env.DB.prepare("SELECT label FROM transaction_events WHERE owner_id = ? AND event_type = 'stock'").bind(owner.id).first("label"), "Correction stock · Savon (5 → 3) : deux savons abîmés");
 });

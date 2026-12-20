@@ -319,7 +319,7 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
           )}
           {view === "stock" && state.permissions.viewStock && (
             <Stock products={state.products} setProducts={state.updateProducts} currency={state.shop.currency} onOpenQr={() => setView("qr")} showCost={state.permissions.viewSensitiveFinance} canAdjustStock={state.permissions.adjustStock} canManageCatalog={state.permissions.manageCatalog} canManageQr={state.permissions.manageQr} stockAdjustmentLimit={state.role === "cashier" ? 10 : null} onStockAdjusted={(details) => {
-              recordAppEvent("stock", `Correction stock · ${details.productName}`, 0, details);
+              recordAppEvent("stock", `Correction stock · ${details.productName} (${details.before} → ${details.after}) : ${details.reason}`.slice(0, 160), 0, details);
               showToast(`Stock corrigé · ${details.delta > 0 ? "+" : ""}${details.delta}`);
             }} />
           )}

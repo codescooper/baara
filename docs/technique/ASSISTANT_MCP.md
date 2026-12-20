@@ -18,7 +18,7 @@ et, si la personne l'a permis, écrit dans cette boutique, avec les droits de ce
 | Sujet | Fichier |
 | --- | --- |
 | Serveur MCP (JSON-RPC, sans session, réponses JSON) | `app/api/mcp/route.ts` |
-| Les 12 outils | `app/lib/assistant/tools.ts` |
+| Les 13 outils | `app/lib/assistant/tools.ts` |
 | Serveur d'autorisation OAuth 2.1 | `app/lib/assistant/oauth.ts` |
 | Identité de l'assistant pendant un appel | `app/lib/assistant/acting-identity.ts` |
 | Découverte | `app/.well-known/oauth-protected-resource/`, `app/.well-known/oauth-authorization-server/` |
@@ -48,12 +48,21 @@ accès (membre suspendu, boutique archivée), il n'obtient rien.
 
 ## Outils
 
-Lecture : `boutique_info`, `resume_du_jour`, `lister_produits`, `ventes_recentes`,
+Lecture : `boutique_info`, `resume_du_jour`, `bilan_periode`, `lister_produits`, `ventes_recentes`,
 `lister_credits`, `lister_depenses`.
 
 Écriture (connexion « Lecture et écriture » seulement) : `enregistrer_vente` (y compris à
 crédit), `enregistrer_depense`, `ajuster_stock` (motif obligatoire), `creer_produit`,
 `modifier_produit`, `enregistrer_versement`.
+
+`bilan_periode` répond en un appel aux questions sur une semaine, un mois ou plus (jusqu'à
+366 jours) : ventes, panier moyen, modes de paiement, meilleurs produits, dépenses par
+catégorie, versements, activité par jour. Il lit l'historique des ventes du serveur, donc
+aussi les ventes de plus de 31 jours. Sur un mois simulé de 333 ventes, la même question
+demandait 12 pages de `ventes_recentes` (environ 69 000 jetons).
+
+Le résultat estimé suit l'application : bénéfice brut moins les dépenses, hors catégorie
+« Achats » (le coût des marchandises est déjà compté dans le coût des articles vendus).
 
 Volontairement absents : annuler une vente, clôturer la journée, supprimer un produit,
 équipe, abonnement, sauvegarde et restauration, atelier.

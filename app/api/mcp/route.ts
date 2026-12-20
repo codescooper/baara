@@ -88,7 +88,7 @@ export async function POST(request: Request) {
         () => callTool({ origin, session }, String(params.name), args),
       );
       if (!outcome.ok) return result({ content: [{ type: "text", text: outcome.message }], isError: true });
-      return result({ content: [{ type: "text", text: JSON.stringify(outcome.value, null, 2) }], structuredContent: outcome.value, isError: false });
+      return result({ content: [{ type: "text", text: JSON.stringify(outcome.value) }], structuredContent: outcome.value, isError: false });
     }
     default:
       return rpcError(id, -32601, `Method not found: ${message.method}`);

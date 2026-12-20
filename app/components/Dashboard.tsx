@@ -124,7 +124,7 @@ export function Dashboard({ salesTotal, purchaseCost, grossProfit, expensesTotal
         </article>
         {showSensitiveFinance && <article className="finance-result">
           <span className="stat-icon mint">=</span>
-          <div><small>Résultat estimé</small><strong>{money(profit, currency)}</strong><p>Bénéfice brut − dépenses</p></div>
+          <div><small>Résultat estimé</small><strong>{money(profit, currency)}</strong><p>Bénéfice brut − dépenses, hors achats de marchandises</p></div>
         </article>}
       </section>}
 

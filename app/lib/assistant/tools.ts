@@ -6,7 +6,7 @@ import { addPayment } from "../credit-ledger";
 import { roleLabels } from "../permissions";
 import { SALES_WINDOW_DAYS } from "../sales-window";
 import { dayBounds, dayIn, shopTimeZone } from "../shop-time";
-import { decrementStock, EXPENSE_CATEGORIES, generateReceiptId, isDivisible, lineTotal, normalizeSearch, PRODUCT_UNITS, roundQty } from "../utils";
+import { decrementStock, EXPENSE_CATEGORIES, generateReceiptId, isDivisible, lineTotal, normalizeSearch, operatingExpenses, PRODUCT_UNITS, roundQty } from "../utils";
 import { actingIdentity } from "./acting-identity";
 import type { AssistantSession } from "./oauth";
 
@@ -107,6 +107,12 @@ const within = (iso: string | undefined, bounds: { start: string; end: string })
   const time = Date.parse(iso || "");
   return Number.isFinite(time) && time >= Date.parse(bounds.start) && time < Date.parse(bounds.end);
 };
+const DAY_PATTERN = "^\\d{4}-\\d{2}-\\d{2}$";
+const BILAN_MAX_DAYS = 366;
+const BILAN_DAILY_DAYS = 62;
+/** Pages of 30 sales read for one report: beyond it the report says it is incomplete. */
+const BILAN_MAX_PAGES = 400;
+const shiftDay = (day: string, by: number) => new Date(Date.parse(`${day}T00:00:00.000Z`) + by * 86_400_000).toISOString().slice(0, 10);
 const receiptDate = (date: Date, timeZone: string) => new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short", timeZone }).format(date);
 
 // ---- tools ------------------------------------------------------------------------------
@@ -146,7 +152,7 @@ const TOOLS: Tool[] = [
       const today = dayIn(new Date(), timeZone);
       const day = args.date === undefined ? today : typeof args.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.date) ? args.date : fail("« date » doit être au format AAAA-MM-JJ.");
       const bounds = dayBounds(day, timeZone);
-      if (day > today || Date.parse(bounds.start) < Date.now() - SALES_WINDOW_DAYS * 86_400_000) fail(`Seuls les ${SALES_WINDOW_DAYS} derniers jours sont disponibles ici. Pour une date plus ancienne, utilisez ventes_recentes.`);
+      if (day > today || Date.parse(bounds.start) < Date.now() - SALES_WINDOW_DAYS * 86_400_000) fail(`Seuls les ${SALES_WINDOW_DAYS} derniers jours sont disponibles ici. Pour une date plus ancienne ou une période, utilisez bilan_periode.`);
       const sales = (state.snapshot.sales || []).filter((sale) => !sale.cancelled && within(sale.createdAt, bounds));
       const expenses = (state.snapshot.expenses || []).filter((expense) => within(expense.createdAt, bounds));
       const byMethod: Record<string, number> = {};
@@ -162,7 +168,105 @@ const TOOLS: Tool[] = [
         total_des_depenses: expensesTotal, nombre_de_depenses: expenses.length,
         ...(repaid === null ? {} : { versements_de_credits_recus: repaid }),
         // Purchase costs are the owner's: other profiles get no profit figure (it would be wrong).
-        ...(state.permissions.viewSensitiveFinance ? { resultat_estime: Math.round(salesTotal - cost - expensesTotal) } : {}),
+        // Like the app: purchases of goods are not subtracted again (their cost is in `cost`).
+        ...(state.permissions.viewSensitiveFinance ? { resultat_estime: Math.round(salesTotal - cost - operatingExpenses(expenses)) } : {}),
+      };
+    },
+  },
+  {
+    name: "bilan_periode", title: "Bilan sur une période", write: false,
+    description: "Bilan de la boutique entre deux dates, en un seul appel : ventes, panier moyen, modes de paiement, meilleurs produits, dépenses par catégorie, versements reçus et activité par jour. Sans dates : les 30 derniers jours. À préférer à ventes_recentes pour toute question sur une semaine, un mois ou plus.",
+    inputSchema: object({
+      debut: { type: "string", description: "Premier jour, au format AAAA-MM-JJ. Absent : 29 jours avant « fin ».", pattern: DAY_PATTERN },
+      fin: { type: "string", description: "Dernier jour inclus, au format AAAA-MM-JJ. Absent : aujourd’hui.", pattern: DAY_PATTERN },
+      nombre_de_produits: { type: "integer", minimum: 1, maximum: 50, description: "Taille du classement des produits (10 par défaut)." },
+    }),
+    async run(context, args) {
+      const state = await readShop(context);
+      if (!state.permissions.viewDailyBalance) fail(NOT_ALLOWED);
+      const timeZone = shopTimeZone(state.snapshot.shop);
+      const today = dayIn(new Date(), timeZone);
+      const dayArg = (value: unknown, label: string) => value === undefined ? null : typeof value === "string" && new RegExp(DAY_PATTERN).test(value) && Number.isFinite(Date.parse(`${value}T00:00:00.000Z`)) ? value : fail(`« ${label} » doit être au format AAAA-MM-JJ.`);
+      const last = dayArg(args.fin, "fin") ?? today;
+      const first = dayArg(args.debut, "debut") ?? shiftDay(last, -29);
+      if (first > last) fail("« debut » doit être avant « fin ».");
+      if (last > today) fail("« fin » ne peut pas être dans le futur.");
+      const days = Math.round((Date.parse(`${last}T00:00:00.000Z`) - Date.parse(`${first}T00:00:00.000Z`)) / 86_400_000) + 1;
+      if (days > BILAN_MAX_DAYS) fail(`Un bilan couvre au plus ${BILAN_MAX_DAYS} jours. Demandez une période plus courte.`);
+      const top = Math.min(50, Math.max(1, typeof args.nombre_de_produits === "number" ? Math.floor(args.nombre_de_produits) : 10));
+      const bounds = { start: dayBounds(first, timeZone).start, end: dayBounds(last, timeZone).end };
+      const showCost = state.permissions.viewSensitiveFinance;
+
+      // The sales history, page by page, down to the first day asked: the shop copy only
+      // holds the recent sales, and this is the path the app itself reads older ones by.
+      const sales: Receipt[] = [];
+      let cancelled = 0, complete = true;
+      let cursor = `?before=${encodeURIComponent(bounds.end)}&id=${encodeURIComponent("\uffff")}`;
+      for (let page = 0; ; page += 1) {
+        if (page >= BILAN_MAX_PAGES) { complete = false; break; }
+        const response = await salesRoute.GET(new Request(`${context.origin}/api/sales${cursor}`));
+        const data = await body<{ sales?: Receipt[]; next?: { createdAt: string; id: string } | null }>(response);
+        if (!response.ok) throw new ToolError(data.error || NOT_ALLOWED);
+        let reachedStart = false;
+        for (const sale of data.sales || []) {
+          if (Date.parse(sale.createdAt || "") < Date.parse(bounds.start)) { reachedStart = true; continue; }
+          if (!within(sale.createdAt, bounds)) continue;
+          if (sale.cancelled) cancelled += 1; else sales.push(sale);
+        }
+        if (reachedStart || !data.next) break;
+        cursor = `?before=${encodeURIComponent(data.next.createdAt)}&id=${encodeURIComponent(data.next.id)}`;
+      }
+
+      const byMethod: Record<string, number> = {};
+      const byDay = new Map<string, { ventes: number; total: number; depenses: number }>();
+      const dayRow = (day: string) => byDay.get(day) ?? byDay.set(day, { ventes: 0, total: 0, depenses: 0 }).get(day)!;
+      const byProduct = new Map<string, { nom: string; quantite: number; chiffre: number; cout: number }>();
+      let salesTotal = 0, cost = 0;
+      for (const sale of sales) {
+        salesTotal += sale.total;
+        byMethod[sale.method] = (byMethod[sale.method] || 0) + sale.total;
+        const row = dayRow(dayIn(new Date(sale.createdAt || ""), timeZone));
+        row.ventes += 1; row.total += sale.total;
+        for (const item of sale.items || []) {
+          const key = item.productId === undefined ? `nom:${item.name}` : `id:${item.productId}`;
+          const product = byProduct.get(key) ?? byProduct.set(key, { nom: item.name, quantite: 0, chiffre: 0, cout: 0 }).get(key)!;
+          product.quantite = roundQty(product.quantite + item.qty);
+          product.chiffre += lineTotal(item.price, item.qty);
+          product.cout += (item.cost ?? 0) * item.qty;
+          cost += (item.cost ?? 0) * item.qty;
+        }
+      }
+      const expenses = (state.snapshot.expenses || []).filter((expense) => within(expense.createdAt, bounds));
+      const byCategory: Record<string, number> = {};
+      let expensesTotal = 0;
+      for (const expense of expenses) {
+        expensesTotal += expense.amount;
+        byCategory[expense.category || "Autre"] = (byCategory[expense.category || "Autre"] || 0) + expense.amount;
+        dayRow(dayIn(new Date(expense.createdAt || ""), timeZone)).depenses += expense.amount;
+      }
+      const repaid = state.permissions.manageCredits
+        ? (state.snapshot.credits || []).filter((credit) => !credit.cancelled).reduce((sum, credit) => sum + (credit.payments || []).filter((payment) => within(payment.at, bounds)).reduce((total, payment) => total + (Number(payment.amount) || 0), 0), 0)
+        : null;
+      const ranking = [...byProduct.values()].sort((a, b) => b.chiffre - a.chiffre);
+      const gross = Math.round(salesTotal - cost);
+      return {
+        periode: { debut: first, fin: last, jours: days }, devise: state.snapshot.shop.currency,
+        ...(complete ? {} : { incomplet: `Plus de ${BILAN_MAX_PAGES * 30} ventes sur cette période : seules les plus récentes sont comptées. Demandez une période plus courte.` }),
+        ventes: {
+          nombre: sales.length, total: salesTotal, panier_moyen: sales.length ? Math.round(salesTotal / sales.length) : 0,
+          par_mode_de_paiement: byMethod, ventes_annulees_non_comptees: cancelled,
+        },
+        produits: {
+          nombre_de_produits_vendus: ranking.length,
+          meilleurs: ranking.slice(0, top).map((product) => ({ nom: product.nom, quantite: product.quantite, chiffre: product.chiffre, ...(showCost ? { marge: Math.round(product.chiffre - product.cout) } : {}) })),
+        },
+        depenses: { nombre: expenses.length, total: expensesTotal, hors_achats_de_marchandises: operatingExpenses(expenses), par_categorie: byCategory },
+        ...(repaid === null ? {} : { versements_de_credits_recus: repaid }),
+        // Same definition as the app's dashboard (gross profit minus expenses other than
+        // purchases of goods), and the owner's only (purchase costs).
+        ...(showCost ? { cout_des_articles_vendus: Math.round(cost), benefice_brut: gross, taux_de_marge_pourcent: salesTotal > 0 ? Math.round((gross / salesTotal) * 100) : 0, resultat_estime: Math.round(gross - operatingExpenses(expenses)) } : {}),
+        // Only the days with something to show, oldest first.
+        ...(days <= BILAN_DAILY_DAYS ? { par_jour: [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([jour, row]) => ({ jour, ...row })) } : {}),
       };
     },
   },
@@ -185,7 +289,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "ventes_recentes", title: "Historique des ventes", write: false,
-    description: "Ventes de la boutique, de la plus récente à la plus ancienne, par pages de 30. Pour la page suivante, renvoyez la valeur « suite » reçue.",
+    description: "Détail des ventes une par une, de la plus récente à la plus ancienne, par pages de 30. Pour la page suivante, renvoyez la valeur « suite » reçue. Pour des totaux sur une période, utilisez plutôt bilan_periode.",
     inputSchema: object({ suite: object({ avant: { type: "string" }, id: { type: "string" } }, ["avant", "id"]) }),
     async run(context, args) {
       const cursor = args.suite && typeof args.suite === "object" ? args.suite as { avant?: unknown; id?: unknown } : null;

@@ -8,7 +8,7 @@ import { archivedSalesById } from "../../lib/sales-archive";
 
 const ALLOWED_EVENTS = new Set([
   "sale", "expense", "expense_update", "expense_delete", "credit", "payment",
-  "cancellation", "closure", "restore", "qr_print",
+  "cancellation", "closure", "restore", "qr_print", "stock",
 ]);
 
 const TEAM_ACTIONS: Record<string, { type: "team" | "access"; label: string }> = {
