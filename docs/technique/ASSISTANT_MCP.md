@@ -18,7 +18,7 @@ et, si la personne l'a permis, écrit dans cette boutique, avec les droits de ce
 | Sujet | Fichier |
 | --- | --- |
 | Serveur MCP (JSON-RPC, sans session, réponses JSON) | `app/api/mcp/route.ts` |
-| Les 13 outils | `app/lib/assistant/tools.ts` |
+| Les 18 outils | `app/lib/assistant/tools.ts` |
 | Serveur d'autorisation OAuth 2.1 | `app/lib/assistant/oauth.ts` |
 | Identité de l'assistant pendant un appel | `app/lib/assistant/acting-identity.ts` |
 | Découverte | `app/.well-known/oauth-protected-resource/`, `app/.well-known/oauth-authorization-server/` |
@@ -64,8 +64,17 @@ demandait 12 pages de `ventes_recentes` (environ 69 000 jetons).
 Le résultat estimé suit l'application : bénéfice brut moins les dépenses, hors catégorie
 « Achats » (le coût des marchandises est déjà compté dans le coût des articles vendus).
 
+Atelier de réparation (boutiques « Vente et réparation électronique », droit « Réparation /
+SAV ») : `atelier_reparations` et `atelier_dossier` en lecture ; `atelier_deposer_appareil`,
+`atelier_changer_statut` et `atelier_utiliser_piece` en écriture. Ils appellent la route
+`/api/bej-reparations` : mêmes étapes permises, mêmes motifs obligatoires, même sortie de
+stock, même encaissement à la restitution. Les contrôles de réception et de restitution
+(checklists) restent à valider dans l'application : sans eux, l'assistant ne peut ni lancer
+la réparation ni restituer. L'historique du dossier indique « via l'assistant … ».
+
 Volontairement absents : annuler une vente, clôturer la journée, supprimer un produit,
-équipe, abonnement, sauvegarde et restauration, atelier.
+équipe, abonnement, sauvegarde et restauration ; pour l'atelier, le catalogue des modèles et
+des pièces et les checklists de contrôle.
 
 Chaque opération porte le nom de l'assistant dans le journal (« via l'assistant … »). Les
 prix d'achat et le résultat estimé ne sont donnés qu'au propriétaire.

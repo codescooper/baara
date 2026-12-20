@@ -153,7 +153,7 @@ test("lecture : résumé, produits, et rien sans l'accord « écriture »", asyn
   assert.equal(notification.status, 202);
 
   const listed = await (await rpc(reader.access_token, "tools/list")).json() as { result: { tools: Array<{ name: string; annotations: { readOnlyHint: boolean } }> } };
-  assert.deepEqual(listed.result.tools.map((tool) => tool.name), ["boutique_info", "resume_du_jour", "bilan_periode", "lister_produits", "ventes_recentes", "lister_credits", "lister_depenses"]);
+  assert.deepEqual(listed.result.tools.map((tool) => tool.name), ["boutique_info", "resume_du_jour", "bilan_periode", "lister_produits", "ventes_recentes", "lister_credits", "lister_depenses", "atelier_reparations", "atelier_dossier"]);
   assert.ok(listed.result.tools.every((tool) => tool.annotations.readOnlyHint));
 
   const info = await call<{ boutique: string; acces_assistant: string; profil: string }>(reader.access_token, "boutique_info");
@@ -174,7 +174,7 @@ test("écriture : vente, vente à crédit, versement, dépense, stock, produit �
   const writer = await connect(owner, owner.id, "write", "ChatGPT");
   assert.equal(writer.scope, "boutique.lecture boutique.ecriture");
   const tools = await (await rpc(writer.access_token, "tools/list")).json() as { result: { tools: unknown[] } };
-  assert.equal(tools.result.tools.length, 13);
+  assert.equal(tools.result.tools.length, 18);
 
   const sale = await call<{ vente: string; total: number; recu: string; stock_restant: Array<{ stock: number }> }>(writer.access_token, "enregistrer_vente", { articles: [{ produit_id: 1, quantite: 1.5 }, { produit_id: 2, quantite: 2, prix_unitaire: 250 }], mode_paiement: "Espèces" });
   assert.ok(!sale.failed, sale.text);
@@ -397,4 +397,84 @@ test("journal : le motif d'une correction de stock faite dans l'application est 
   delete jar["baara-session"];
   assert.equal(posted.status, 201, await posted.clone().text());
   assert.equal(await env.DB.prepare("SELECT label FROM transaction_events WHERE owner_id = ? AND event_type = 'stock'").bind(owner.id).first("label"), "Correction stock · Savon (5 → 3) : deux savons abîmés");
+});
+
+test("atelier : dépôt, devis, pièce, restitution encaissée — avec les contrôles et les droits de l'atelier", async () => {
+  const owner = await account("Moussa", "moussa@fixture.test");
+  await env.DB.prepare("INSERT INTO user_snapshots(owner_id, owner_email, payload, updated_at) VALUES(?, ?, ?, ?)")
+    .bind(owner.id, owner.email, JSON.stringify({ shop: { name: "Répar Phone", country: "Côte d’Ivoire", currency: "FCFA", language: "fr", activity: "Vente et réparation électronique" }, products: [{ ...riz, name: "Écran Tecno", price: 18000, cost: 12000, stock: 3, unit: "pièce" }], sales: [], expenses: [], credits: [] }), new Date().toISOString()).run();
+  const seller = await account("Caissier", "caissier-atelier@fixture.test");
+  await env.DB.prepare("INSERT INTO shop_members(id, shop_owner_id, user_id, role, status, permissions_json, created_by, created_at, updated_at) VALUES(?, ?, ?, 'seller', 'active', '{}', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(crypto.randomUUID(), owner.id, seller.id, owner.id).run();
+  const validate = async (repairId: string, phase: "reception" | "restitution", cycle: number) => {
+    const at = new Date().toISOString();
+    await env.DB.prepare("INSERT OR IGNORE INTO workshop_device_links(owner, repair_id, device_ref, linked_at) VALUES(?, ?, ?, ?)").bind(owner.id, repairId, "APP-" + repairId.slice(0, 8), at).run();
+    await env.DB.prepare("INSERT INTO workshop_device_inspections(owner, repair_id, phase, cycle, revision, payload, updated_at, validated_at, validated_by, validator_label) VALUES(?, ?, ?, ?, 1, '{}', ?, ?, 'test', 'Test')").bind(owner.id, repairId, phase, cycle, at, at).run();
+  };
+  type Dossier = { id: string; code_statut: string; statut: string; devis: number | null; regle: number; etapes_possibles: Array<{ code: string }>; code_de_suivi?: string; vente?: { id: string; montant: number }; historique?: Array<{ par: string; note?: string }>; pieces?: Array<{ nom: string; quantite: number }> };
+  type Liste = { resume: { dossiers_en_cours: number; prets_au_retrait: number; devis_en_attente_de_reponse: number; a_encaisser_a_la_restitution: number; deja_encaisse: number }; total: number; dossiers: Array<{ id: string; appareil: string }> };
+
+  // Lecture seule : la liste s'ouvre, le dépôt est refusé.
+  const reader = await connect(owner, owner.id, "read");
+  assert.equal((await call<Liste>(reader.access_token, "atelier_reparations")).data.total, 0);
+  assert.match((await call(reader.access_token, "atelier_deposer_appareil", { appareil: "Tecno Spark 10", panne: "Écran cassé", client: "Kouamé" })).text, /lecture seule/);
+
+  const writer = await connect(owner, owner.id, "write", "Claude");
+  const deposit = await call<Dossier>(writer.access_token, "atelier_deposer_appareil", { appareil: "Tecno Spark 10", panne: "Écran cassé, coque rayée", client: "Kouamé", categorie: "mobile" });
+  assert.ok(!deposit.failed, deposit.text);
+  assert.equal(deposit.data.code_statut, "recu");
+  assert.match(deposit.data.code_de_suivi!, /^[0-9a-f]{32}$/);
+  const id = deposit.data.id;
+  const step = (statut: string, extra: Record<string, unknown> = {}) => call<Dossier>(writer.access_token, "atelier_changer_statut", { dossier_id: id, statut, ...extra });
+
+  // Une étape hors parcours est refusée avec les étapes permises ; un motif manquant aussi.
+  assert.match((await step("pret")).text, /Étapes possibles : diagnostic \(Diagnostic en cours\), annule/);
+  assert.ok(!(await step("diagnostic")).failed);
+  assert.match((await step("devis")).text, /Devis : montant invalide/);
+  assert.equal((await step("devis", { montant: 25000 })).data.devis, 25000);
+  let list = await call<Liste>(writer.access_token, "atelier_reparations");
+  assert.deepEqual([list.data.resume.dossiers_en_cours, list.data.resume.devis_en_attente_de_reponse, list.data.resume.a_encaisser_a_la_restitution], [1, 1, 0]);
+  assert.ok(!(await step("accepte")).failed);
+  assert.equal((await call<Liste>(writer.access_token, "atelier_reparations")).data.resume.a_encaisser_a_la_restitution, 25000);
+
+  // Les contrôles de réception se valident dans l'application : sans eux, pas d'intervention.
+  assert.match((await step("reparation", { note: "Écran en stock" })).text, /contrôles de réception/);
+  const piece = await call<{ piece: string; quantite: number; stock_restant: number }>(writer.access_token, "atelier_utiliser_piece", { dossier_id: id, produit_id: 1 });
+  assert.deepEqual([piece.data.piece, piece.data.quantite, piece.data.stock_restant], ["Écran Tecno", 1, 2]);
+  assert.match((await call(writer.access_token, "atelier_utiliser_piece", { dossier_id: id, produit_id: 1, quantite: 5 })).text, /Stock insuffisant/);
+  assert.equal((await copyOf(owner.id)).products[0].stock, 2);
+  await validate(id, "reception", 0);
+  assert.ok(!(await step("reparation", { note: "Écran en stock" })).failed);
+  assert.ok(!(await step("controle")).failed);
+  assert.ok(!(await step("pret")).failed);
+  assert.equal((await call<Liste>(writer.access_token, "atelier_reparations", { statut: "pret", recherche: "TECNO" })).data.resume.prets_au_retrait, 1);
+
+  // Restitution : contrôles de sortie, règlement égal au devis, mode de paiement.
+  assert.match((await step("restitue", { montant: 25000, mode_paiement: "Espèces" })).text, /contrôles après la dernière intervention/);
+  await validate(id, "restitution", 1);
+  assert.match((await step("restitue", { montant: 20000, mode_paiement: "Espèces" })).text, /correspondre au devis/);
+  assert.match((await step("restitue", { montant: 25000 })).text, /mode de règlement/);
+  const back = await step("restitue", { montant: 25000, mode_paiement: "Mobile money" });
+  assert.ok(!back.failed, back.text);
+  assert.deepEqual([back.data.code_statut, back.data.regle, back.data.vente!.montant, back.data.etapes_possibles.length], ["restitue", 25000, 25000, 0]);
+  const copy = await copyOf(owner.id);
+  assert.deepEqual([copy.sales.length, copy.sales[0].id, copy.sales[0].total, copy.sales[0].method], [1, back.data.vente!.id, 25000, "Mobile money"]);
+  const line = await env.DB.prepare("SELECT amount, metadata FROM transaction_events WHERE owner_id = ? AND event_type = 'sale'").bind(owner.id).first<{ amount: number; metadata: string }>();
+  assert.deepEqual([line!.amount, JSON.parse(line!.metadata).assistant], [25000, "Claude"]);
+  // La vente de l'atelier entre dans le bilan comme une autre.
+  assert.equal((await call<{ ventes: { total: number } }>(writer.access_token, "bilan_periode")).data.ventes.total, 25000);
+
+  const detail = await call<Dossier>(writer.access_token, "atelier_dossier", { dossier_id: id });
+  assert.ok(detail.data.historique!.every((event) => event.par === "Moussa · via l’assistant Claude"));
+  assert.deepEqual(detail.data.pieces!.map((part) => [part.nom, part.quantite]), [["Écran Tecno", 1]]);
+  list = await call<Liste>(writer.access_token, "atelier_reparations");
+  assert.deepEqual([list.data.total, list.data.resume.dossiers_en_cours, list.data.resume.deja_encaisse], [0, 0, 25000]);
+  assert.equal((await call<Liste>(writer.access_token, "atelier_reparations", { statut: "termines" })).data.total, 1);
+  assert.match((await call(writer.access_token, "atelier_dossier", { dossier_id: "abc" })).text, /identifiant/);
+  assert.match((await call(writer.access_token, "atelier_dossier", { dossier_id: crypto.randomUUID() })).text, /introuvable/);
+
+  // Sans le droit « Réparation / SAV », ou dans une boutique sans atelier : refus.
+  assert.match((await call(await connect(seller, owner.id, "write").then((c) => c.access_token), "atelier_reparations")).text, /Atelier réservé/);
+  const grocer = await account("Épicier", "epicier@fixture.test");
+  await shopFor(grocer.id, grocer.email);
+  assert.match((await call(await connect(grocer, grocer.id, "read").then((c) => c.access_token), "atelier_reparations")).text, /Atelier réservé/);
 });
