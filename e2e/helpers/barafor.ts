@@ -62,17 +62,23 @@ export async function login(page: Page, email: string) {
   await dismissGuide(page);
 }
 
-export async function openView(page: Page, desktopLabel: string, mobileLabel?: string) {
-  const escaped = desktopLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const desktop = page.getByRole("button", { name: new RegExp(`${escaped}$`) });
-  if (await desktop.isVisible().catch(() => false)) {
-    await desktop.click();
-  } else if (mobileLabel) {
-    await page.getByRole("button", { name: mobileLabel }).click();
+// The screens that are a tab of another menu entry.
+const TAB_OF: Record<string, string> = { "Étiquettes QR": "Stock", "Dépenses": "Argent", "Crédits clients": "Argent", "Clôture et ventes": "Argent", Journal: "Plus", "Ma boutique": "Plus", Aide: "Plus" };
+
+/** Opens a screen as a person does: the menu entry then its tab, or the phone's menu. */
+export async function openView(page: Page, label: string, mobileLabel?: string) {
+  const sidebar = page.getByRole("navigation", { name: "Navigation principale" });
+  const bottom = page.getByRole("navigation", { name: "Navigation mobile" });
+  await expect(sidebar.or(bottom).filter({ visible: true })).toBeVisible();
+  if (await sidebar.isVisible()) {
+    await sidebar.getByRole("button", { name: TAB_OF[label] ?? label, exact: true }).click();
+    if (TAB_OF[label]) await page.locator("nav.section-tabs").getByRole("button", { name: label, exact: true }).click();
+  } else if (mobileLabel || !TAB_OF[label]) {
+    await bottom.getByRole("button", { name: mobileLabel ?? label, exact: true }).click();
   } else {
-    throw new Error(`Vue inaccessible: ${desktopLabel}`);
+    await bottom.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("dialog", { name: "Menu" }).getByRole("button", { name: label, exact: true }).click();
   }
-  await dismissGuide(page);
 }
 
 export async function addProduct(page: Page, name = "Cacao test") {

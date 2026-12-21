@@ -1,12 +1,13 @@
 import {expect,test,type Page} from "@playwright/test";
-import {registerAndCreateShop} from "./helpers/barafor";
+import {openView,registerAndCreateShop} from "./helpers/barafor";
 import {tests as matrix} from "../app/lib/workshop-inspections";
 
 const model="Atelier de réparation et vente électronique";
 const url="/api/workshop-inspections";
 async function deposit(page:Page,name:string,customer:string){
   await expect.poll(async()=>((await (await page.request.get("/api/sync")).json()).snapshot?.shop?.activity)).toBe("Vente et réparation électronique");
-  await page.getByRole("button",{name:/Ouvrir l[’']atelier de réparation/}).click();
+  await openView(page,"Atelier");
+  await page.getByRole("button",{name:"Nouveau dépôt"}).click();
   await page.locator('input[name="device"]').fill(name);
   await page.locator('input[name="customer"]').fill(customer);
   await page.locator('textarea[name="issue"]').fill("Panne de recette fictive");
@@ -21,6 +22,7 @@ test("checklist réception, restitution, reprise et confidentialité de la réf�
   await registerAndCreateShop(page,"atelier-checklist@barafor.test","Atelier contrôles",model);
   const card=await deposit(page,"Téléphone fictif A","CLIENT-PREV-PRIVE");
   const id=(await card.locator("code").nth(1).innerText()).trim(), token=(await card.locator("code").first().innerText()).trim();
+  const reopen=async()=>{await page.locator(".bej-row").filter({hasText:"Téléphone fictif A"}).click();await open();};
   const open=async()=>{await card.getByText("Contrôles du téléphone",{exact:true}).click();};
   await open();
   await card.getByRole("button",{name:"Attribuer une référence appareil"}).click();
@@ -38,7 +40,7 @@ test("checklist réception, restitution, reprise et confidentialité de la réf�
   await card.getByRole("button",{name:"Enregistrer le brouillon"}).click();
   await expect(card.getByText("Brouillon enregistré.",{exact:true})).toBeVisible();
   await page.reload();
-  await open();
+  await reopen();
   await expect(card.getByLabel("Constat : Coque, châssis et chocs",{exact:true})).toHaveValue("Rayure fictive à gauche");
   page.once("dialog",d=>d.accept());
   await card.getByRole("button",{name:"Valider la fiche de reception"}).click();
@@ -56,7 +58,7 @@ test("checklist réception, restitution, reprise et confidentialité de la réf�
     expect((await setStatus(status,note,amount)).status()).toBe(200);
   expect((await setStatus("restitue","",5000)).status()).toBe(409);
   await page.reload();
-  await open();
+  await reopen();
   await card.getByRole("button",{name:"Contrôle avant restitution"}).click();
   for(const item of matrix)await card.getByLabel(item.label,{exact:true}).selectOption("ok");
   await card.getByLabel("Interventions et pièces déclarées").fill("Nettoyage et coque remplacée, déclarés manuellement");

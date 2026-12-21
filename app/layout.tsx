@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Manrope } from "next/font/google";
 import "./globals.css";
+import "./interface.css";
 import LocalPreviewCacheReset from "./components/LocalPreviewCacheReset";
 
 const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin"] });

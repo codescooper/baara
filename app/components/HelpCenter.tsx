@@ -61,15 +61,15 @@ export function HelpCenter({ initialCategory, guideViews = [], onOpenGuide }: { 
         <details>
           <summary>Que se passe-t-il sans connexion ?</summary>
           <p>
-            Votre travail reste disponible sur cet appareil. L&rsquo;indicateur
-            en haut confirme quand les données sont de nouveau synchronisées.
+            Votre travail reste disponible sur cet appareil. La mention
+            « Hors connexion » disparaît en haut quand tout est de nouveau synchronisé.
           </p>
         </details>
 
         <details>
           <summary>Comment corriger une vente ?</summary>
           <p>
-            Ouvrez Outils, puis Dernières ventes. L&rsquo;annulation rétablit le
+            Ouvrez Argent, puis Clôture et ventes. L&rsquo;annulation rétablit le
             stock et crée une preuve dans le journal.
           </p>
         </details>
@@ -77,7 +77,7 @@ export function HelpCenter({ initialCategory, guideViews = [], onOpenGuide }: { 
         <details>
           <summary>Comment protéger mes données ?</summary>
           <p>
-            Téléchargez régulièrement une sauvegarde depuis Outils. Chaque
+            Téléchargez régulièrement une sauvegarde depuis Argent, Clôture et ventes. Chaque
             compte dispose d&rsquo;un espace séparé et protégé.
           </p>
         </details>

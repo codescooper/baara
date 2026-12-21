@@ -9,7 +9,7 @@ test("QR produits : sélection, aperçu roll, taille du papier et titre intègre
   await registerAndCreateShop(page, "labels-qa@barafor.test", "Boutique Etiquettes");
   await addProduct(page, long);
   await addProduct(page, impossible);
-  await openView(page, "QR produits");
+  await openView(page, "Étiquettes QR");
   const reset = page.getByRole("button", {name:"Tout enlever"});
   const select = page.getByRole("button", {name:"Tout sélectionner"});
   const print = page.getByRole("button", {name:/Imprimer .*étiquette/});

@@ -91,8 +91,7 @@ export function PartsEditor({ data, busy, onSave, onAddModel }: { data: PartsDat
   const [chosen,setChosen] = useState("");
   const product = data.products.find(item=>String(item.id)===chosen);
   const part = data.parts.find(item=>item.productId===product?.id);
-  return <details className="bej-form bej-parts">
-    <summary>Configurer les pièces et leurs rangements</summary>
+  return <div className="bej-parts">
     <p>Sélectionnez un article déjà créé dans le <Link href="/boutique?view=stock">stock de la boutique</Link>. Une pièce peut servir à plusieurs modèles : son stock reste unique.</p>
     <label>Article de stock<select value={chosen} onChange={e=>setChosen(e.target.value)}>
       <option value="">Choisir un article</option>
@@ -100,7 +99,7 @@ export function PartsEditor({ data, busy, onSave, onAddModel }: { data: PartsDat
     </select></label>
     {product&&<PartEditorForm key={product.id+":"+(part?.revision??0)} current={part??{productId:product.id,location:"",models:[],revision:0}} catalog={data.models} busy={busy} onSave={onSave} onAddModel={onAddModel}/>}
     {!data.products.length&&<p>Aucun article synchronisé disponible. Créez un article dans Stock, puis actualisez l’atelier.</p>}
-  </details>;
+  </div>;
 }
 function PartEditorForm({ current, catalog, busy, onSave, onAddModel }: {current:WorkshopPart;catalog:DeviceModel[];busy:boolean;onSave:(part:WorkshopPart)=>void;onAddModel?:(brand:string,model:string,category:DeviceCategory)=>Promise<void>}){
   const [category,setCategory] = useState<DeviceCategory>("mobile");

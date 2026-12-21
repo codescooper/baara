@@ -17,6 +17,8 @@ type Props = {
   onPriceChange: (id: number, price: number) => boolean;
   onCheckout: (method: string, credit?: { customer: string; phone: string }) => void;
   currency: string;
+  /** The three steps are explained until the first sale is made. */
+  showHelp?: boolean;
   canSellOnCredit?: boolean;
   // Present when this member can open the workshop: a scanned deposit slip opens its file.
   onOpenRepair?: (token: string) => void;
@@ -83,7 +85,7 @@ function SalePriceEditor({ product, price, currency, onApply, onEditing }: { pro
   );
 }
 
-export function Cashier({ products, cart, salePrices, total, onAdd, onChange, onPriceChange, onCheckout, currency, canSellOnCredit = false, onOpenRepair }: Props) {
+export function Cashier({ products, cart, salePrices, total, onAdd, onChange, onPriceChange, onCheckout, currency, showHelp = false, canSellOnCredit = false, onOpenRepair }: Props) {
   const [method, setMethod] = useState("Espèces");
   const [customer, setCustomer] = useState("");
   const [phone, setPhone] = useState("");
@@ -101,7 +103,7 @@ export function Cashier({ products, cart, salePrices, total, onAdd, onChange, on
   return (
     <div className="cashier-layout">
       <section>
-        <div className="page-instructions" role="note"><b>Comment faire une vente ?</b><span>1. Touchez un produit</span><span>2. Modifiez le prix si vous avez négocié</span><span>3. Confirmez la vente</span></div>
+        {showHelp && <div className="page-instructions" role="note"><b>Comment faire une vente ?</b><span>1. Touchez un produit</span><span>2. Modifiez le prix si vous avez négocié</span><span>3. Confirmez la vente</span></div>}
         <div className="search-row">
           <label>
             <span>⌕</span>

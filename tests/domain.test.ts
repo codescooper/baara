@@ -180,7 +180,7 @@ test("the first-use experience gives readable, explicit guidance", async () => {
   const dashboard = await readFile(new URL("../app/components/Dashboard.tsx", import.meta.url), "utf8");
   const onboarding = await readFile(new URL("../app/components/Onboarding.tsx", import.meta.url), "utf8");
   const cashier = await readFile(new URL("../app/components/Cashier.tsx", import.meta.url), "utf8");
-  assert.match(dashboard, /ON AVANCE ENSEMBLE/);
+  assert.match(dashboard, /POUR COMMENCER/);
   assert.match(onboarding, /ÉTAPE \{step\} SUR 2/);
   assert.match(onboarding, /Écouter les instructions/);
   assert.match(cashier, /1\. Touchez un produit/);
