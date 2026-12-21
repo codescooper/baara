@@ -34,8 +34,17 @@ export function legacyArchive(email: string): string {
 
 const STORAGE_PREFIX = "baara-data:";
 const acknowledgementKey = (key: string) => `baara-sync-ack:${key}`;
+// Every tab of a browser shares this storage. A merge treats "on the base, missing here"
+// as deleted here, so the base must be what THIS copy last agreed with the server: a base
+// written by another tab, newer than this copy, made a stale tab erase everything the
+// other tab had added (incident of 21/12/2026). Each write is tagged with its tab.
+let currentTab = "";
+export const tabId = () => (currentTab ||= typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+const ackTabKey = (key: string) => `baara-sync-ack-tab:${key}`;
+const dataTabKey = (key: string) => `baara-data-tab:${key}`;
+const readTag = (name: string) => { try { return localStorage.getItem(name); } catch { return null; } };
 export function acknowledgeLocal(key: string, state: AppState) {
-  try { localStorage.setItem(acknowledgementKey(key), JSON.stringify(state)); } catch { /* fail safe: next load presents a conflict */ }
+  try { localStorage.setItem(acknowledgementKey(key), JSON.stringify(state)); localStorage.setItem(ackTabKey(key), tabId()); } catch { /* fail safe: next load presents a conflict */ }
 }
 export function readAcknowledged(key: string): AppState | null {
   try { const raw = localStorage.getItem(acknowledgementKey(key)); return raw ? JSON.parse(raw) as AppState : null; } catch { return null; }
@@ -44,13 +53,14 @@ export function readAcknowledged(key: string): AppState | null {
 // Pushes sent but not yet confirmed (AUDIT P1-1). If the answer of a push is lost, the
 // server may have applied it anyway: it then says so, and the next merge starts from what
 // was sent instead of the older acknowledged copy, so nothing is counted twice.
-export type PendingPush = { pushId: string; state: AppState };
+export type PendingPush = { pushId: string; state: AppState; tab?: string };
 const pendingKey = (key: string) => `baara-sync-pending:${key}`;
 const MAX_PENDING = 3;
 export function readPendingPushes(key: string): PendingPush[] {
   try { const rows = JSON.parse(localStorage.getItem(pendingKey(key)) || "[]"); return Array.isArray(rows) ? rows.filter((row) => typeof row?.pushId === "string" && row.state) : []; } catch { return []; }
 }
 export function rememberPush(key: string, push: PendingPush) {
+  push = { ...push, tab: push.tab || tabId() };
   const rows = [...readPendingPushes(key), push].slice(-MAX_PENDING);
   // Storage full: the push still goes out, only the lost-answer protection is skipped.
   try { localStorage.setItem(pendingKey(key), JSON.stringify(rows)); } catch { try { localStorage.setItem(pendingKey(key), JSON.stringify([push])); } catch { /* best effort */ } }
@@ -58,10 +68,22 @@ export function rememberPush(key: string, push: PendingPush) {
 export function clearPendingPushes(key: string) {
   try { localStorage.removeItem(pendingKey(key)); } catch { /* best effort */ }
 }
-/** Base for the next merge: the latest push the server says it applied, else the acknowledged copy. */
-export function mergeBase(key: string, applied: string[] = []): AppState | null {
-  const done = readPendingPushes(key).filter((row) => applied.includes(row.pushId));
-  return done.length ? done[done.length - 1].state : readAcknowledged(key);
+/**
+ * Base for the next merge: the latest push the server says it applied, else the
+ * acknowledged copy, both taken from the tab that wrote `local`. In a running tab that is
+ * this tab, with its own acknowledged copy kept in memory (`own`). On opening, it is the
+ * tab that last saved the stored copy; when the stored base comes from another tab, there
+ * is no trustworthy base and nothing is taken as deleted (an item may come back, none is
+ * lost).
+ */
+export function mergeBase(key: string, applied: string[] = [], own?: { tab: string; acknowledged: AppState | null }): AppState | null {
+  const writer = own ? own.tab : readTag(dataTabKey(key));
+  const done = readPendingPushes(key).filter((row) => applied.includes(row.pushId) && (!writer || row.tab === writer));
+  if (done.length) return done[done.length - 1].state;
+  if (own) return own.acknowledged;
+  // Copies saved before tabs were tagged: same behaviour as before.
+  if (!writer) return readAcknowledged(key);
+  return readTag(ackTabKey(key)) === writer ? readAcknowledged(key) : null;
 }
 const pendingHeader = (ids: string[]): Record<string, string> => ids.length ? { "x-barafor-pending": ids.join(",") } : {};
 
@@ -118,6 +140,7 @@ const reportStorageFull = () => {
 export const saveLocal = (key: string, state: AppState): void => {
   try {
     localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(state));
+    localStorage.setItem(dataTabKey(key), tabId());
   } catch {
     reportStorageFull();
   }

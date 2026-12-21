@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { register } from "node:module";
 import { mergeSnapshots } from "../app/lib/merge.ts";
 import type { AppState } from "../app/lib/sync.ts";
+
+register("./helpers/next-resolve.mjs", import.meta.url);
 
 const shop = { name: "Boutique", owner: "Awa", phone: "", city: "Abidjan", country: "CI", currency: "FCFA" } as unknown as AppState["shop"];
 const riz = { id: 1, name: "Riz", emoji: "🍚", price: 500, cost: 400, stock: 10, min: 2, unit: "kg" };
@@ -104,4 +107,27 @@ test("conflit : le choix ne décide que du champ en conflit, les ventes des deux
   assert.equal(mine.products[0].price, 600);
   assert.equal(theirs.products[0].price, 450);
   for (const merged of [mine, theirs]) assert.deepEqual(merged.sales.map((s) => s.id).sort(), ["A", "B"]);
+});
+
+// A browser's tabs share one storage. Incident of 21/12/2026: a stale tab merged against
+// the base another tab had saved and erased every product that tab had added.
+test("à l'ouverture, une copie et une base écrites par deux onglets différents ne font rien supprimer", async () => {
+  const store = new Map<string, string>();
+  const previous = (globalThis as { localStorage?: unknown }).localStorage;
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } };
+  try {
+    const { saveLocal, acknowledgeLocal, mergeBase } = await import("../app/lib/sync.ts");
+    const key = "v2:[\"a@b.c\",\"shop\"]";
+    const full = state(), empty = state({ products: [] });
+    // The same tab wrote both: the stored base is trusted, as before.
+    saveLocal(key, empty); acknowledgeLocal(key, empty);
+    assert.deepEqual(mergeBase(key), empty);
+    // Another tab then acknowledged the full copy without touching this stored copy.
+    store.set(`baara-sync-ack-tab:${key}`, "autre-onglet"); store.set(`baara-sync-ack:${key}`, JSON.stringify(full));
+    assert.equal(mergeBase(key), null);
+    const { state: merged } = mergeSnapshots(mergeBase(key), empty, full);
+    assert.deepEqual(merged.products.map((p) => p.name), ["Riz", "Savon"]);
+    // In a running tab, its own acknowledged copy is the base, whatever the storage holds.
+    assert.deepEqual(mergeBase(key, [], { tab: "moi", acknowledged: empty }), empty);
+  } finally { (globalThis as { localStorage?: unknown }).localStorage = previous; }
 });
