@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Shop, Product, Expense, Receipt, Credit, SyncState, ShopPermissions, ShopRole } from "../types";
-import { localScopeKey, shopIdFromScope, legacyArchive, loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue, discardStagedExpenseEvents, resolveConflict, saveConflictCopy, readConflictCopy, completeConflictCopy, acknowledgeLocal, hasUnsyncedLocal, readAcknowledged, saveCloudVersion, readCloudVersion, saveLastSession, readLastSession, clearLastSession, SyncHttpError, mergeBase, readPendingPushes, rememberPush, clearPendingPushes, STORAGE_FULL_EVENT } from "../lib/sync";
+import { localScopeKey, shopIdFromScope, legacyArchive, loadLocal, saveLocal, fetchSnapshot, pushSnapshot, drainOfflineQueue, discardStagedExpenseEvents, resolveConflict, saveConflictCopy, readConflictCopy, completeConflictCopy, acknowledgeLocal, hasUnsyncedLocal, readAcknowledged, saveCloudVersion, readCloudVersion, saveLastSession, readLastSession, clearLastSession, SyncHttpError, mergeBase, tabId, readPendingPushes, rememberPush, clearPendingPushes, STORAGE_FULL_EVENT } from "../lib/sync";
 import type { AppState, PendingConflict, SessionUser } from "../lib/sync";
 import { mergeSnapshots } from "../lib/merge";
 import { recentSales } from "../lib/sales-window";
@@ -73,9 +73,18 @@ export function useBaaraState() {
 
   // Another device saved since our last agreement: fold its work and ours together.
   // Only the same field changed differently on both sides still asks the shopkeeper.
-  const adoptCloud = useCallback((scope: string, cloud: AppState | null, version: string | null, local: AppState, appliedPushes: string[] = []): boolean => {
+  // What this tab last agreed with the server: the base of its merges. Never the copy
+  // another tab left in the shared storage (see mergeBase).
+  const ownBase = useCallback((): { tab: string; acknowledged: AppState | null } => {
+    let acknowledgedState: AppState | null = null;
+    try { acknowledgedState = acknowledged.current ? JSON.parse(acknowledged.current) as AppState : null; } catch { acknowledgedState = null; }
+    return { tab: tabId(), acknowledged: acknowledgedState };
+  }, []);
+
+  // `opening`: the local copy comes from storage (page just opened), not from this tab.
+  const adoptCloud = useCallback((scope: string, cloud: AppState | null, version: string | null, local: AppState, appliedPushes: string[] = [], opening = false): boolean => {
     // A push applied by the server whose answer was lost is the true common base (AUDIT P1-1).
-    const base = mergeBase(scope, appliedPushes);
+    const base = mergeBase(scope, appliedPushes, opening ? undefined : ownBase());
     const { state: merged, conflicts, oversold } = mergeSnapshots(base, local, cloud);
     if (conflicts.length) {
       openConflict(scope, { local, cloud, cloudUpdatedAt: version, savedAt: new Date().toISOString(), conflicts });
@@ -87,7 +96,7 @@ export function useBaaraState() {
     clearPendingPushes(scope);
     applyState(merged);
     return true;
-  }, [applyState, openConflict]);
+  }, [applyState, openConflict, ownBase]);
 
   // Load data on mount
   useEffect(() => {
@@ -131,7 +140,7 @@ export function useBaaraState() {
         }
         if (cached && hasUnsyncedLocal(scope, cached, snapshot)) {
           // Work done here while offline: merge it with the server copy and send it.
-          if (!adoptCloud(scope, snapshot, updatedAt, cached, appliedPushes)) { applyState(cached); return; }
+          if (!adoptCloud(scope, snapshot, updatedAt, cached, appliedPushes, true)) { applyState(cached); return; }
           setSyncState("synced");
           return;
         }
@@ -332,7 +341,7 @@ export function useBaaraState() {
     try {
       // Both versions must be retained successfully before adopting either one.
       saveConflictCopy(identityKey, pending);
-      const decision = resolveConflict(choice, pending, readAcknowledged(identityKey));
+      const decision = resolveConflict(choice, pending, ownBase().acknowledged);
       let version = decision.version;
       let normalized = decision.state;
       if (decision.push) {
@@ -361,7 +370,7 @@ export function useBaaraState() {
       setSyncError(error instanceof Error ? error.message : "Impossible de résoudre le conflit. Les deux versions sont conservées.");
       setSyncState("conflict");
     } finally { inFlight.current = false; }
-  }, [identityKey]);
+  }, [identityKey, ownBase]);
 
   return {
     ...state,
