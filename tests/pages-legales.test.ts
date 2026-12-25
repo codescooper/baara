@@ -18,6 +18,13 @@ test("P0-8 — les trois pages légales existent et sont liées depuis l'accueil
   for (const page of ["app/mentions-legales/page.tsx", "app/confidentialite/page.tsx", "app/conditions/page.tsx"]) assert.doesNotMatch(read(page), /requireChatGPTUser|getChatGPTUser/);
 });
 
+test("P0-8 — tant que l'identité de l'éditeur est incomplète, rien de légal n'est publié", () => {
+  // No public page may show « à compléter »: the pages answer 404 and the links stay hidden.
+  assert.match(read("app/components/LegalPage.tsx"), /if \(!legalComplete\(\)\) notFound\(\);/);
+  assert.match(read("app/components/LegalPage.tsx"), /if \(!legalComplete\(\)\) return null;/);
+  assert.match(read("app/connexion/LocalSignIn.tsx"), /mode === "register" && legalComplete\(\) &&/);
+});
+
 const missing = Object.entries(LEGAL).filter(([, value]) => !value || String(value).includes("à préciser")).map(([key]) => key);
 test(`P0-8 — identité de l'éditeur complète${missing.length ? ` (manque : ${missing.join(", ")})` : ""}`, { todo: !legalComplete() }, () => {
   assert.deepEqual(missing, []);
