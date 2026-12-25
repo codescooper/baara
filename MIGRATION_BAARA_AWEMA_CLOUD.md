@@ -71,7 +71,7 @@ Un commit refusé est mémorisé dans `/opt/awema-barafort/failed.sha` et n'est 
 
 1. Déployer et tester la version courante via `barafort.awema.cloud`.
 2. Répéter l'import des données bêta Sites dans une copie, comparer comptes, boutiques, produits, ventes, membres, QR, reçus et photos.
-3. Créer l'enregistrement A de `baara` et vérifier le certificat HTTPS.
+3. Créer l'enregistrement A de `baara`. Une fois qu'il résout vers le KVM4, et pas avant, rajouter `|| Host(`baara.awema.cloud`)` aux deux règles Traefik (`barafort` et `barafort-http`) de `deploy/kvm4/compose.yaml` et déployer : depuis le 25/12/2026, ces règles ne visent plus que `barafort.awema.cloud`, car sans DNS Traefik échouait en boucle à obtenir le certificat. Vérifier ensuite le certificat HTTPS de `baara`.
 4. Tester connexion, inscription avec invitation, Google, caisse, scan QR, reçu, équipe, impression et partage en lecture seule.
 5. Passer `BARAFOR_PUBLIC_ORIGIN=https://baara.awema.cloud` dans l'unité systemd et `BAARA_PUBLIC_ORIGIN` dans l'environnement privé, puis redéployer.
 6. Annoncer une courte fenêtre de gel, exporter une dernière fois D1, importer le delta, vérifier les totaux et ouvrir le nouveau domaine.
