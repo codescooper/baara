@@ -129,7 +129,7 @@ rollback() {
 }
 
 wait_healthy() {
-  for _ in $(seq 1 60); do
+  for _ in $(seq 1 "${1:-60}"); do
     status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' awema-barafort 2>/dev/null || true)"
     [[ "$status" == healthy ]] && return 0
     [[ "$status" == exited || "$status" == dead || "$status" == unhealthy ]] && return 1
@@ -139,7 +139,7 @@ wait_healthy() {
 }
 
 https_ok() {
-  for _ in $(seq 1 30); do
+  for _ in $(seq 1 "${1:-30}"); do
     curl --fail --silent --max-time 10 "$health_url" >/dev/null && return 0
     sleep 2
   done
@@ -152,7 +152,7 @@ if [[ -n "$OBSERVABILITY_FILE" && -r "$OBSERVABILITY_FILE" && -r "$OBSERVABILITY
   docker compose --env-file "$DEPLOY_ENV" -f "$COMPOSE_FILE" -f "$OBSERVABILITY_FILE" config --quiet >/dev/null 2>&1; then
   log "bascule de l'application avec le suivi SigNoz"
   if docker compose --env-file "$DEPLOY_ENV" -f "$COMPOSE_FILE" -f "$OBSERVABILITY_FILE" up -d --no-deps web &&
-    wait_healthy && https_ok; then
+    wait_healthy 45 && https_ok 10; then
     observed=true
   else
     # Le suivi est peut-être en cause : juger la version sans lui avant de la refuser.
@@ -165,8 +165,12 @@ fi
 
 if [[ "$observed" != true ]]; then
 log "bascule de l'application"
-docker compose --env-file "$DEPLOY_ENV" -f "$COMPOSE_FILE" up -d --no-deps web
-wait_healthy || true
+if docker compose --env-file "$DEPLOY_ENV" -f "$COMPOSE_FILE" up -d --no-deps web; then
+  wait_healthy || true
+else
+  # Ne pas quitter ici (set -e) : la version précédente doit être rétablie.
+  status="échec de docker compose"
+fi
 fi
 if [[ "${status:-}" != healthy ]]; then
   docker logs --tail 100 awema-barafort >&2 || true
@@ -175,7 +179,7 @@ if [[ "${status:-}" != healthy ]]; then
   fail "la nouvelle version n'est pas saine"
 fi
 
-if ! https_ok; then
+if [[ "$observed" != true ]] && ! https_ok; then
   printf '%s\n' "$target" > "$FAILED_FILE"
   rollback
   fail "le contrôle HTTPS a échoué: $health_url"
