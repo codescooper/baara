@@ -1,3 +1,5 @@
+import { LegalLinks } from "./components/LegalPage";
+
 const features = [
   ["Caisse rapide", "Enregistrez les ventes et générez une preuve en quelques secondes."],
   ["Stock maîtrisé", "Suivez les quantités et repérez les produits à réapprovisionner."],
@@ -44,7 +46,7 @@ export default function Home() {
       </section>
 
       <section className="landing-final"><span className="brand-mark">B</span><h2>Prêt à mieux gérer votre boutique ?</h2><p>Créez votre espace BARAFOR et gardez enfin une vision claire de votre activité.</p><a className="landing-primary" href="/connexion?mode=register">Créer mon compte</a></section>
-      <footer className="landing-footer"><a className="landing-brand" href="#accueil"><span className="brand-mark">B</span><b>BARAFOR</b></a><p>Votre activité, bien gérée.</p><small>© 2026 BARAFOR. Tous droits réservés.</small></footer>
+      <footer className="landing-footer"><a className="landing-brand" href="#accueil"><span className="brand-mark">B</span><b>BARAFOR</b></a><p>Votre activité, bien gérée.</p><small>© 2026 BARAFOR. Tous droits réservés.</small><LegalLinks /></footer>
     </main>
   );
 }
