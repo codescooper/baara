@@ -27,12 +27,12 @@ services:
     labels:
       traefik.enable: "true"
       traefik.docker.network: coolify
-      traefik.http.routers.barafort.rule: Host(`barafort.awema.cloud`) || Host(`baara.awema.cloud`)
+      traefik.http.routers.barafort.rule: Host(`barafort.awema.cloud`)
       traefik.http.routers.barafort.entrypoints: https
       traefik.http.routers.barafort.tls: "true"
       traefik.http.routers.barafort.tls.certresolver: letsencrypt
       traefik.http.services.barafort.loadbalancer.server.port: "3000"
-      traefik.http.routers.barafort-http.rule: Host(`barafort.awema.cloud`) || Host(`baara.awema.cloud`)
+      traefik.http.routers.barafort-http.rule: Host(`barafort.awema.cloud`)
       traefik.http.routers.barafort-http.entrypoints: http
       traefik.http.routers.barafort-http.middlewares: barafort-https
       traefik.http.middlewares.barafort-https.redirectscheme.scheme: https
