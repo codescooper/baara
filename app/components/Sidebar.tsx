@@ -1,57 +1,42 @@
 "use client";
 
-import type { View, Shop, ShopPermissions } from "../types";
+import type { Section } from "../lib/navigation";
+import type { View, Shop } from "../types";
+import { Icon, type IconName } from "./Icon";
 
-type Props = {
-  view: View;
-  setView: (v: View) => void;
-  shop: Shop;
-  isAdmin: boolean;
-  permissions: ShopPermissions;
-};
+type Props = { view: View; setView: (v: View) => void; shop: Shop; sections: Section[] };
 
-export function Sidebar({ view, setView, shop, isAdmin, permissions }: Props) {
+export function Sidebar({ view, setView, shop, sections }: Props) {
   return (
     <aside className="sidebar">
       <div className="brand">
         <span className="brand-mark">B</span>
-        <div>
-          <strong>BARAFOR</strong>
-          <small>Votre activité, bien gérée.</small>
-        </div>
+        <div><strong>BARAFOR</strong></div>
       </div>
       <nav aria-label="Navigation principale">
-        <NavButton active={view === "accueil"} icon="⌂" label="Accueil" onClick={() => setView("accueil")} />
-        {permissions.sell && <NavButton active={view === "caisse"} icon="▣" label="Caisse" onClick={() => setView("caisse")} />}
-        {permissions.viewStock && <NavButton active={view === "stock"} icon="▤" label="Stock" onClick={() => setView("stock")} />}
-        {permissions.manageTeam && <NavButton active={view === "equipe"} icon="♙" label="Mon équipe" onClick={() => setView("equipe")} />}
-        {permissions.manageQr && <NavButton active={view === "qr"} icon="▦" label="QR produits" onClick={() => setView("qr")} />}
-        {permissions.manageExpenses && <NavButton active={view === "depenses"} icon="↗" label="Dépenses" onClick={() => setView("depenses")} />}
-        {permissions.manageCredits && <NavButton active={view === "credit"} icon="↺" label="Crédits clients" onClick={() => setView("credit")} />}
-        {permissions.viewDailyBalance && <NavButton active={view === "journal"} icon="≡" label="Journal" onClick={() => setView("journal")} />}
-        {permissions.closeDay && <NavButton active={view === "outils"} icon="◇" label="Outils" onClick={() => setView("outils")} />}
-        {permissions.manageShare && <NavButton active={view === "partage"} icon="◉" label="Tableau partagé" onClick={() => setView("partage")} />}
-        <NavButton active={view === "aide"} icon="?" label="Aide" onClick={() => setView("aide")} />
-        {isAdmin && (
-          <NavButton active={view === "pilotage"} icon="◎" label="Pilotage" onClick={() => setView("pilotage")} />
-        )}
+        {sections.map((section) => <NavButton key={section.id} active={section.tabs.some((tab) => tab.view === view)} icon={section.icon} label={section.label} onClick={() => setView(section.tabs[0].view)} />)}
       </nav>
       <div className="shop-card">
         <span className="avatar">{shop.name.slice(0, 2).toUpperCase()}</span>
-        <div>
-          <b>{shop.name}</b>
-          <small>{shop.activity} · {shop.currency}</small>
-        </div>
+        <div><b>{shop.name}</b></div>
       </div>
     </aside>
   );
 }
 
-export function NavButton({ active, icon, label, onClick }: { active: boolean; icon: string; label: string; onClick: () => void }) {
+export function NavButton({ active, icon, label, onClick }: { active: boolean; icon: IconName; label: string; onClick: () => void }) {
   return (
-    <button className={active ? "active" : ""} onClick={onClick}>
-      <span>{icon}</span>
+    <button type="button" className={active ? "active" : ""} aria-current={active ? "page" : undefined} onClick={onClick}>
+      <span><Icon name={icon} /></span>
       {label}
     </button>
   );
+}
+
+/** The screens of one menu entry, under the title. */
+export function SectionTabs({ section, view, setView }: { section?: Section; view: View; setView: (v: View) => void }) {
+  if (!section || section.tabs.length < 2) return null;
+  return <nav className="section-tabs" aria-label={`Rubrique ${section.label}`}>
+    {section.tabs.map((tab) => <button key={tab.view} type="button" aria-current={tab.view === view ? "page" : undefined} onClick={() => setView(tab.view)}>{tab.label}</button>)}
+  </nav>;
 }

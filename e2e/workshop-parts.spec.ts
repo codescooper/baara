@@ -6,14 +6,26 @@ test("atelier : marque, modèles, pièces multicompatibles et stock unique", asy
   await registerAndCreateShop(page,"compatibilite@barafor.test","Atelier compatibilité","Atelier de réparation et vente électronique");
   await addProduct(page,"Pièce fictive multicompatible");
   await expect.poll(async()=>(await (await page.request.get("/api/sync")).json()).snapshot?.products?.[0]?.name).toBe("Pièce fictive multicompatible");
-  await openView(page,"Accueil");
-  const workshop=page.getByRole("link",{name:/atelier de réparation/i});
-  await expect(workshop).toBeVisible();
-  await workshop.click();
-  const deposit=page.locator("form").filter({has:page.getByRole("heading",{name:"Nouveau dépôt"})});
+  await openView(page,"Atelier");
+  await page.getByRole("button",{name:"Nouveau dépôt"}).click();
+  const deposit=page.getByRole("dialog",{name:"Nouveau dépôt"});
   const brand=deposit.getByLabel("Marque de l’appareil");
   const model=deposit.getByLabel("Modèle de l’appareil");
   await expect(model).toBeDisabled();
+  // Two kinds of devices: brands and models follow the chosen one.
+  await expect(deposit.getByRole("radio",{name:/Mobile/})).toHaveAttribute("aria-checked","true");
+  await brand.fill("Del");
+  await expect(deposit.getByRole("option",{name:"Dell"})).toHaveCount(0);
+  await deposit.getByRole("radio",{name:/Ordinateur/}).click();
+  await brand.fill("Del");
+  await deposit.getByRole("option",{name:"Dell"}).click();
+  await model.fill("lat");
+  await deposit.getByRole("option",{name:"Latitude"}).click();
+  await expect(deposit.getByText("✓ Dell Latitude")).toBeVisible();
+  await brand.fill("Apple");
+  await model.fill("iphone");
+  await expect(deposit.getByRole("option",{name:/iPhone/})).toHaveCount(0);
+  await deposit.getByRole("radio",{name:/Mobile/}).click();
   await brand.fill("app");
   await deposit.getByRole("option",{name:"Apple"}).click();
   await model.fill("13 pro");
@@ -31,7 +43,10 @@ test("atelier : marque, modèles, pièces multicompatibles et stock unique", asy
   await deposit.getByRole("button",{name:"+ Ajouter « Marque fictive Appareil unique »"}).click();
   await expect(deposit.getByText("✓ Marque fictive Appareil unique")).toBeVisible();
 
-  await page.getByText("Configurer les pièces et leurs rangements",{exact:true}).click();
+  // Closing a deposit already typed asks first.
+  page.once("dialog",d=>d.accept());
+  await deposit.getByRole("button",{name:"Fermer"}).click();
+  await page.getByRole("button",{name:"Pièces et rangements"}).click();
   const article=page.getByLabel("Article de stock");
   await article.selectOption({label:(await article.locator("option").allTextContents()).find(text=>text.includes("Pièce fictive"))!});
   await page.getByLabel("Rangement de la pièce").fill("Armoire B, tiroir 3");
@@ -42,14 +57,25 @@ test("atelier : marque, modèles, pièces multicompatibles et stock unique", asy
     await page.getByRole("button",{name:"Associer le modèle"}).click();
   }
   await page.getByRole("button",{name:"Enregistrer la pièce"}).click();
+  const parts=page.getByRole("dialog",{name:"Pièces et rangements"});
+  await expect(parts.getByText("Compatibilités et rangement enregistrés.")).toBeVisible();
+  await parts.getByRole("button",{name:"Fermer"}).click();
+  await page.getByRole("button",{name:"Nouveau dépôt"}).click();
+  await brand.fill("Marque fictive");
+  await model.fill("Appareil unique");
+  await deposit.getByRole("option",{name:"Appareil unique",exact:true}).click();
   await expect(deposit.getByText(/5 disponible.*Armoire B/)).toBeVisible();
 
   await deposit.getByLabel("Référence client").fill("REF-COMPAT");
   await deposit.getByLabel("Panne et état au dépôt").fill("Fiche de recette");
   await deposit.getByRole("button",{name:"Enregistrer le dépôt"}).click();
-  await expect(page.getByRole("heading",{name:"Marque fictive Appareil unique"})).toBeVisible();
+  await expect(page.getByRole("dialog",{name:"Marque fictive Appareil unique"})).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("heading",{name:"Marque fictive Appareil unique"})).toBeVisible();
+  await page.locator(".bej-row").filter({hasText:"Marque fictive Appareil unique"}).click();
+  const dossier=page.getByRole("dialog",{name:"Marque fictive Appareil unique"});
+  await expect(dossier.getByText(/5 disponible.*Armoire B/)).toBeVisible();
+  await dossier.getByRole("button",{name:"Fermer"}).click();
+  await page.getByRole("button",{name:"Nouveau dépôt"}).click();
   await brand.fill("Samsung");
   await model.fill("Galaxy A15 5G");
   await expect(deposit.getByText(/5 disponible.*Armoire B/)).toHaveCount(1);

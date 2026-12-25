@@ -4,6 +4,14 @@
 // entry here would orphan the parts linked to it: add, never rename.
 const range = (prefix: string, names: (string | number)[]) => names.map((name) => `${prefix}${name}`);
 
+export type DeviceCategory = "mobile" | "ordinateur";
+export const DEVICE_CATEGORIES: { id: DeviceCategory; label: string; hint: string }[] = [
+  { id: "mobile", label: "Mobile", hint: "Téléphone, tablette, montre" },
+  { id: "ordinateur", label: "Ordinateur", hint: "Portable, bureau, tout-en-un" },
+];
+export const isDeviceCategory = (value: unknown): value is DeviceCategory => value === "mobile" || value === "ordinateur";
+
+// Phones, tablets and watches.
 export const DEVICE_CATALOG: [string, string[]][] = [
   ["Apple", [
     ...range("iPhone ", ["6", "6 Plus", "6s", "6s Plus", "SE (2016)", "7", "7 Plus", "8", "8 Plus", "X", "XR", "XS", "XS Max",
@@ -11,7 +19,7 @@ export const DEVICE_CATALOG: [string, string[]][] = [
       "14", "14 Plus", "14 Pro", "14 Pro Max", "15", "15 Plus", "15 Pro", "15 Pro Max", "16", "16 Plus", "16 Pro", "16 Pro Max", "16e",
       "17", "17 Pro", "17 Pro Max", "Air"]),
     ...range("iPad ", ["(9e génération)", "(10e génération)", "Air", "mini", "Pro 11 pouces", "Pro 12,9 pouces"]),
-    "MacBook Air", "MacBook Pro", "iMac", "Apple Watch",
+    "Apple Watch",
   ]],
   ["Samsung", [
     ...range("Galaxy A", ["01", "02", "02s", "03", "03s", "04", "04s", "05", "05s", "06", "10", "10s", "11", "12", "13", "14", "14 5G", "15", "15 5G", "16", "16 5G",
@@ -56,9 +64,23 @@ export const DEVICE_CATALOG: [string, string[]][] = [
   ["Nokia", ["C1", "C2", "C10", "C20", "C21", "C30", "G10", "G20", "G21", "105", "106", "110"]],
   ["Google", range("Pixel ", ["6", "6a", "7", "7a", "8", "8a", "9", "9a"])],
   ["Motorola", range("Moto ", ["E13", "E20", "E22", "G04", "G14", "G24", "G54", "G84"])],
-  ["HP", ["Pavilion", "EliteBook", "ProBook", "Victus", "250 G8", "250 G9", "Envy"]],
-  ["Dell", ["Inspiron", "Latitude", "Vostro", "XPS"]],
-  ["Lenovo", ["IdeaPad", "ThinkPad", "Legion", "V15", "Tab M10"]],
-  ["Acer", ["Aspire", "Nitro", "Swift", "Extensa"]],
-  ["Asus", ["VivoBook", "ZenBook", "TUF Gaming", "ROG"]],
+  ["Lenovo", ["Tab M10"]],
+];
+
+// Laptops, desktops and all-in-ones. "MacBook Air", "Pavilion"… keep the ids they had
+// when they were listed with the phones.
+export const COMPUTER_CATALOG: [string, string[]][] = [
+  ["Apple", ["MacBook Air", "MacBook Pro", "iMac", "Mac mini"]],
+  ["HP", ["Pavilion", "EliteBook", "ProBook", "Victus", "250 G8", "250 G9", "255 G9", "Envy", "Spectre", "Omen", "Chromebook", "EliteDesk", "ProDesk", "All-in-One"]],
+  ["Dell", ["Inspiron", "Latitude", "Vostro", "XPS", "Precision", "OptiPlex", "Alienware", "G15"]],
+  ["Lenovo", ["IdeaPad", "ThinkPad", "ThinkBook", "Legion", "Yoga", "V15", "V14", "ThinkCentre", "IdeaCentre"]],
+  ["Acer", ["Aspire", "Nitro", "Swift", "Extensa", "TravelMate", "Predator", "Chromebook"]],
+  ["Asus", ["VivoBook", "ZenBook", "TUF Gaming", "ROG", "ExpertBook", "Chromebook"]],
+  ["Samsung", ["Galaxy Book", "Galaxy Book2", "Galaxy Book3", "Galaxy Book4"]],
+  ["Huawei", ["MateBook D14", "MateBook D15", "MateBook 14"]],
+  ["Microsoft", ["Surface Laptop", "Surface Pro"]],
+  ["MSI", ["Modern", "Katana", "Thin GF63", "Prestige"]],
+  ["Toshiba", ["Satellite", "Tecra", "Portégé"]],
+  ["Infinix", ["InBook X1", "InBook Y1"]],
+  ["Tecno", ["Megabook T1"]],
 ];

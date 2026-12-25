@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { addProduct, dismissGuide, login, openView, registerAndCreateShop, sellProduct, TEST_PASSWORD } from "./helpers/barafor";
+import { addProduct, login, openView, registerAndCreateShop, sellProduct, TEST_PASSWORD } from "./helpers/barafor";
 
 test("inscription, boutique, panier, paiement, reçu, reconnexion et GeniusPay", async ({ page }) => {
   const email = "critical-path@barafor.test";
@@ -11,7 +11,16 @@ test("inscription, boutique, panier, paiement, reçu, reconnexion et GeniusPay",
   await receipt.getByRole("button", { name: "Terminer" }).click();
   await expect(page.getByText("Vente enregistrée")).toBeVisible();
 
+  // The owner sees the day, the month so far, then any period.
+  await openView(page, "Accueil");
+  for (const name of ["Aujourd’hui", "Ce mois-ci"]) await expect(page.getByRole("region", { name })).toContainText(/1[^0-9]?200[^0-9]*FCFA/);
   await page.waitForTimeout(1_500);
+  await page.getByRole("button", { name: /Voir le bilan/ }).click();
+  await expect(page.locator(".kpis")).toContainText(/1[^0-9]?200[^0-9]*FCFA/);
+  await page.getByRole("button", { name: "Mois dernier" }).click();
+  await expect(page.getByText("Aucune vente sur cette période.").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Mon compte" }).click();
   await page.getByRole("button", { name: "Se déconnecter de la boutique" }).click();
   await page.waitForURL(/\/connexion/);
   await expect(page.getByText("Vous êtes bien déconnecté.")).toBeVisible();
@@ -41,7 +50,7 @@ test("modèle électronique persistant, dépôt et suivi, autres boutiques incha
   test.setTimeout(120_000);
   const email = "atelier-electronique@barafor.test";
   await registerAndCreateShop(page, email, "Atelier fictif", "Atelier de réparation et vente électronique");
-  const workshop = page.getByRole("link", { name: "Ouvrir l’atelier de réparation" });
+  const workshop = page.getByRole("navigation", { name: "Navigation principale" }).getByRole("button", { name: "Atelier", exact: true });
   await expect(workshop).toBeVisible();
   await expect.poll(async () => {
     const data = await (await page.request.get("/api/sync")).json();
@@ -50,13 +59,14 @@ test("modèle électronique persistant, dépôt et suivi, autres boutiques incha
   await page.reload();
   await expect(workshop).toBeVisible();
   await workshop.click();
-  await expect(page.getByRole("heading", { name: "Nouveau dépôt" })).toBeVisible();
+  await page.getByRole("button", { name: "Nouveau dépôt" }).click();
+  await expect(page.getByRole("dialog", { name: "Nouveau dépôt" })).toBeVisible();
   await page.locator('input[name="device"]').fill("Smartphone test");
   await page.locator('input[name="customer"]').fill("REF-TEST");
   await page.locator('textarea[name="issue"]').fill("Écran à vérifier");
   await page.getByRole("button", { name: "Enregistrer le dépôt" }).click();
   await expect(page.getByText("Dépôt enregistré. Le code client est disponible.")).toBeVisible();
-  const token = (await page.locator("article.bej-ticket p").filter({ hasText: "Suivi client :" }).locator("code").textContent())!;
+  const token = (await page.locator(".bej-ticket p").filter({ hasText: "Suivi client :" }).locator("code").textContent())!;
   const visitor = await browser.newContext();
   const follow = await visitor.newPage();
   await follow.goto(new URL("/suivi", page.url()).toString());
@@ -66,7 +76,7 @@ test("modèle électronique persistant, dépôt et suivi, autres boutiques incha
   await expect(follow.getByText("REF-TEST")).toHaveCount(0);
   const storefront = await visitor.newPage();
   await registerAndCreateShop(storefront, "commerce-modele@barafor.test", "Commerce fictif");
-  await expect(storefront.getByRole("link", { name: "Ouvrir l’atelier de réparation" })).toHaveCount(0);
+  await expect(storefront.getByRole("navigation", { name: "Navigation principale" }).getByRole("button", { name: "Atelier", exact: true })).toHaveCount(0);
   const denied = await storefront.request.get("/api/bej-reparations");
   expect(denied.status()).toBe(403);
   const unrelated = await browser.newContext();
@@ -233,8 +243,7 @@ test("reprise Chromium hors connexion à minuit et restauration de fichier", asy
   await page.clock.setFixedTime(new Date(midnight - 5_000));
   await context.setOffline(true);
   await expect(page.getByText("Hors connexion",{exact:false})).toBeVisible();
-  await page.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name:/Dépenses$/}).click();
-  await dismissGuide(page);
+  await openView(page,"Dépenses");
   await page.getByRole("button",{name:/Nouvelle dépense/}).click();
   await page.getByLabel(/Montant/).fill("3250");
   await page.getByLabel("Motif",{exact:true}).fill("Transport minuit fictif");
@@ -248,8 +257,7 @@ test("reprise Chromium hors connexion à minuit et restauration de fichier", asy
   const draft = (await ledger()).rows[0];
   expect(draft).toMatchObject({label:"Transport minuit fictif",occurred_on:new Date(midnight-5000).toISOString().slice(0,10), status:"draft", amount:3250});
   expect((await snapshot()).snapshot.expenses).toEqual([]);
-  await page.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name:/Dépenses$/}).click();
-  await dismissGuide(page);
+  await openView(page,"Dépenses");
   await expect(page.getByRole("heading",{name:/0.*dépensés/})).toBeVisible();
   await expect(page.locator(".backdated-entry strong").filter({hasText:"Transport minuit fictif"})).toBeVisible();
 
@@ -257,7 +265,7 @@ test("reprise Chromium hors connexion à minuit et restauration de fichier", asy
   const old={format:"baara-backup",version:1,exportedAt:"2021-03-02T12:00:00.000Z",
     ...base,expenses:[{id:5150,createdAt:"2021-03-01T12:00:00.000Z",label:"Transport sauvegardé fictif",category:"Transport",amount:6500}],
     products:base.products.map((p:{stock:number})=>({...p,stock:8}))};
-  await openView(page,"Outils");
+  await openView(page,"Clôture et ventes");
   const importBackup=async()=>{
     page.once("dialog",dialog=>dialog.accept());
     await page.getByLabel("Restaurer un fichier").setInputFiles({name:"ancienne-boutique.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(old))});
@@ -266,10 +274,9 @@ test("reprise Chromium hors connexion à minuit et restauration de fichier", asy
   await expect.poll(async()=>(await snapshot()).snapshot.products[0]?.stock).toBe(8);
   await expect.poll(ledgerCount).toBe(2);
   await expect.poll(async()=> (await events()).filter(e=>e.event_type==="restore").length).toBe(1);
-  await page.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name:/Dépenses$/}).click();
-  await dismissGuide(page);
+  await openView(page,"Dépenses");
   await expect(page.locator(".backdated-entry strong").filter({hasText:"Transport sauvegardé fictif"})).toBeVisible();
-  await openView(page,"Outils");
+  await openView(page,"Clôture et ventes");
   const secondSync=page.waitForResponse(response=>response.url().endsWith("/api/sync") && response.request().method()==="PUT" && response.ok());
   await importBackup();
   expect((await (await secondSync).json()).stagedExpenseIds).toEqual([5150]);
@@ -278,7 +285,6 @@ test("reprise Chromium hors connexion à minuit et restauration de fichier", asy
   expect((await ledger()).rows).toHaveLength(2);
   expect((await ledger()).totals).toEqual([]);
   expect((await events()).filter(e=>e.label.startsWith("Transport"))).toEqual([]);
-  await page.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name:/Dépenses$/}).click();
-  await dismissGuide(page);
+  await openView(page,"Dépenses");
   await expect(page.getByRole("heading",{name:/0.*dépensés/})).toBeVisible();
 });

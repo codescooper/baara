@@ -63,6 +63,9 @@ test("daily figures exclude older records and retain losses", () => {
   assert.equal(todaysSales(sales, now).length, 1);
   assert.equal(todaysExpenses(expenses, now).length, 1);
   assert.equal(calculateProfit(todaysSales(sales, now), todaysExpenses(expenses, now)), -200);
+  // Un achat de marchandises ne pèse pas une seconde fois sur le résultat : son coût est
+  // déjà compté dans le coût d'achat des articles vendus.
+  assert.equal(calculateProfit(todaysSales(sales, now), [...todaysExpenses(expenses, now), { amount: 50000, category: "Achats" }]), -200);
 });
 
 test("backup validation rejects malformed business data", () => {
@@ -177,7 +180,7 @@ test("the first-use experience gives readable, explicit guidance", async () => {
   const dashboard = await readFile(new URL("../app/components/Dashboard.tsx", import.meta.url), "utf8");
   const onboarding = await readFile(new URL("../app/components/Onboarding.tsx", import.meta.url), "utf8");
   const cashier = await readFile(new URL("../app/components/Cashier.tsx", import.meta.url), "utf8");
-  assert.match(dashboard, /ON AVANCE ENSEMBLE/);
+  assert.match(dashboard, /POUR COMMENCER/);
   assert.match(onboarding, /ÉTAPE \{step\} SUR 2/);
   assert.match(onboarding, /Écouter les instructions/);
   assert.match(cashier, /1\. Touchez un produit/);
@@ -301,10 +304,9 @@ test("the cashier scanner adds a shop product and camera access stays same-origi
   const scanner = await readFile(new URL("../app/components/QrScannerModal.tsx", import.meta.url), "utf8");
   const worker = await readFile(new URL("../next.config.ts", import.meta.url), "utf8");
   assert.match(cashier, /Scanner un QR/);
-  assert.match(scanner, /pathname\.match\(\/\^\\\/qr/);
-  assert.match(scanner, /productsRef\.current\.find/);
-  assert.match(scanner, /onAddRef\.current\(product\.id\)/);
-  assert.match(scanner, /Ce produit n’appartient pas à cette boutique/);
+  // Recognition and the checkout decision live in app/lib/qr-codes.ts (tests/qr-commun.test.ts).
+  assert.match(scanner, /readBaraforCode\(raw\)/);
+  assert.match(cashier, /cashierScan\(code, products, onAdd, onOpenRepair\)/);
   assert.match(worker, /camera=\(self\)/);
   assert.doesNotMatch(worker, /camera=\(\)/);
 });

@@ -61,15 +61,15 @@ export function HelpCenter({ initialCategory, guideViews = [], onOpenGuide }: { 
         <details>
           <summary>Que se passe-t-il sans connexion ?</summary>
           <p>
-            Votre travail reste disponible sur cet appareil. L&rsquo;indicateur
-            en haut confirme quand les données sont de nouveau synchronisées.
+            Votre travail reste disponible sur cet appareil. La mention
+            « Hors connexion » disparaît en haut quand tout est de nouveau synchronisé.
           </p>
         </details>
 
         <details>
           <summary>Comment corriger une vente ?</summary>
           <p>
-            Ouvrez Outils, puis Dernières ventes. L&rsquo;annulation rétablit le
+            Ouvrez Argent, puis Clôture et ventes. L&rsquo;annulation rétablit le
             stock et crée une preuve dans le journal.
           </p>
         </details>
@@ -77,7 +77,7 @@ export function HelpCenter({ initialCategory, guideViews = [], onOpenGuide }: { 
         <details>
           <summary>Comment protéger mes données ?</summary>
           <p>
-            Téléchargez régulièrement une sauvegarde depuis Outils. Chaque
+            Téléchargez régulièrement une sauvegarde depuis Argent, Clôture et ventes. Chaque
             compte dispose d&rsquo;un espace séparé et protégé.
           </p>
         </details>
@@ -97,6 +97,13 @@ export function HelpCenter({ initialCategory, guideViews = [], onOpenGuide }: { 
         <p>Choisissez une fonction. Le guide se relance sans modifier les données de la boutique.</p>
         <div>{guideViews.map((guideView) => { const guide = FEATURE_GUIDES[guideView]; return guide ? <button key={guideView} type="button" onClick={() => onOpenGuide?.(guideView)}><span aria-hidden="true">{guide.icon}</span><b>{guide.label}</b><small>{guide.purpose}</small><em>Revoir →</em></button> : null; })}</div>
       </section>}
+
+      <section className="panel assistant-help">
+        <p className="eyebrow">ASSISTANT IA</p>
+        <h2>Relier un assistant à la boutique</h2>
+        <p>Demandez vos ventes du jour ou dictez une vente à Claude ou ChatGPT. Vous choisissez la boutique et ce que l&rsquo;assistant peut faire, et vous pouvez couper l&rsquo;accès à tout moment.</p>
+        <a className="assistant-help-link" href="/assistant">Assistants connectés →</a>
+      </section>
 
       <form className="panel support-card" onSubmit={send}>
         <p className="eyebrow">VOS RETOURS BÊTA</p>

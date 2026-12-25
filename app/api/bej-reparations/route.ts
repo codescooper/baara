@@ -4,6 +4,7 @@ import { env } from "../../../server/runtime";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { isSameOrigin } from "../../lib/local-auth";
 import { getWorkshopAccess } from "../../lib/workshop-access";
+import { isDeviceCategory } from "../../lib/device-catalog";
 import { changeRepair, openRepair, paymentMethod, publicRepair, RepairError, takePart, uuidOK, type Repair } from "../../lib/bej-repairs";
 import { partsCost, repairSale, stockOf, withPartTaken, withSale, type ShopCopy } from "../../lib/workshop-ledger";
 import { archiveStatements } from "../../lib/sales-archive";
@@ -59,7 +60,7 @@ export async function POST(request:Request) {
     const traceGrant = async (area:string) => { for (const grantId of access.grantIds) await appendAccessAudit({ownerId:owner,memberId:access.memberId,subjectUserId:access.userId,actorUserId:access.userId,actorEmail:access.email,action:"temporary_privilege_used",permissionKey:"manageRepairs",grantId,after:{area},reason:"Utilisation de l’atelier"}); };
     const time=new Date().toISOString(), conn=env.DB;
     if (body.action === "add-model" || body.action === "save-part") {
-      if (body.action === "add-model") addModel(conn,owner,body.brand,body.model);
+      if (body.action === "add-model") addModel(conn,owner,body.brand,body.model,body.category ?? "mobile");
       else savePart(conn,owner,stock,body);
       await traceGrant("catalogue atelier");
       return json({models:listModels(conn,owner), products:stock, parts:listParts(conn,owner)});
@@ -73,7 +74,8 @@ export async function POST(request:Request) {
       if (body.deviceModel && !deviceModel) return json({error:"Choisissez un modèle de cette boutique."},400);
       const detail = typeof body.device === "string" ? body.device.trim() : "";
       const device = deviceModel ? deviceModel.brand + " " + deviceModel.model + (detail ? " · " + detail : "") : body.device;
-      const repair={...openRepair({...body,device},randomBytes(16).toString("hex"),actor,time,deviceModel ? 245 : 100),inspectionRequired:true,...(deviceModel ? {deviceModel} : {})};
+      const category = deviceModel?.category ?? (isDeviceCategory(body.category) ? body.category : undefined);
+      const repair={...openRepair({...body,device},randomBytes(16).toString("hex"),actor,time,deviceModel ? 245 : 100),inspectionRequired:true,...(deviceModel ? {deviceModel} : {}),...(category ? {category} : {})};
       await conn.prepare("INSERT OR IGNORE INTO bej_repairs (owner,id,token_hash,rev,payload,updated) SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM bej_repairs WHERE owner = ?) < 200").bind(owner,repair.id,tokenHash(repair.token),repair.rev,JSON.stringify(repair),time,owner).run();
       const stored=await select.bind(owner,repair.id).first<Row>();
       if (stored) await traceGrant("dépôt");

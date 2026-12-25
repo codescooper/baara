@@ -2,11 +2,22 @@
 import Link from "next/link";
 import DeviceInspections from "./device-inspections";
 import {useEffect,useRef,useState,type FormEvent} from "react";
-import { DevicePicker, MatchingParts, PartsEditor, emptyParts, type PartsData } from "./parts";
+import { CategoryChoice, DevicePicker, MatchingParts, PartsEditor, emptyParts, type PartsData } from "./parts";
+import type { DeviceCategory } from "../lib/device-catalog";
+import "../bej.css";
 import QRCode from "qrcode";
 import {labels,moves,PART_STATUSES,PAYMENT_METHODS,type Repair,type Status} from "../lib/bej-repairs";
+import { QrScannerModal } from "../components/QrScannerModal";
+import { workshopScan } from "../lib/qr-codes";
+import { Modal } from "../components/Modal";
+import { Icon } from "../components/Icon";
+import { normalizeSearch } from "../lib/utils";
 
 
+// The quote is accepted and the device not handed back yet: this money is still to come.
+const TO_COLLECT:Status[]=["accepte","piece","commande","pieceRecue","reparation","controle","pret"];
+const isOpen=(r:Repair)=>moves[r.status].length>0;
+const day=(x:string)=>new Date(x).toLocaleDateString("fr-FR",{timeZone:"Africa/Abidjan",day:"numeric",month:"short"});
 const date=(x:string)=>new Date(x).toLocaleString("fr-FR",{timeZone:"Africa/Abidjan"});
 async function api(body?:unknown) {
   const response=await fetch(body ? "/api/bej-reparations" : "/api/bej-reparations?catalog=1",{cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
@@ -14,13 +25,15 @@ async function api(body?:unknown) {
   if(!response.ok) throw new Error(data.error);
   return data;
 }
-export default function Workshop({shopName,currency}:{shopName:string;currency:string}){
+// `focusToken` comes from a deposit slip scanned elsewhere (the checkout): its file opens once loaded.
+export default function Workshop({shopName,currency,initialFilter,startDeposit=false,focusToken,onFocused}:{shopName:string;currency:string;initialFilter?:string;startDeposit?:boolean;focusToken?:string;onFocused?:()=>void}){
   const money=(x:number)=>x.toLocaleString("fr-FR")+" "+currency;
   const [records,setRecords]=useState<Repair[]>([]),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false);
-  const [notice,setNotice]=useState(""),[error,setError]=useState(""),[search,setSearch]=useState(""),[filter,setFilter]=useState("");
+  const [notice,setNotice]=useState(""),[error,setError]=useState(""),[search,setSearch]=useState(""),[filter,setFilter]=useState(initialFilter||"__open");
+  const [openId,setOpenId]=useState<string|null>(null),[panel,setPanel]=useState<"deposit"|"parts"|null>(startDeposit?"deposit":null);
   const [partsData,setPartsData] = useState<PartsData>(emptyParts);
-  const [deviceModel,setDeviceModel] = useState(""),[formKey,setFormKey]=useState(0);
-  const [printing,setPrinting]=useState<{repair:Repair;qr:string}|null>(null);
+  const [deviceModel,setDeviceModel] = useState(""),[formKey,setFormKey]=useState(0),[category,setCategory]=useState<DeviceCategory>("mobile");
+  const [printing,setPrinting]=useState<{repair:Repair;qr:string}|null>(null),[scanning,setScanning]=useState(false);
   const lock=useRef(false), tasks=useRef(new Map<string,string>());
   useEffect(()=>{let mounted=true;api().then(d=>{if(mounted) {setRecords(d.repairs);setPartsData(d);}}).catch(e=>{if(mounted)setError(e.message)}).finally(()=>{if(mounted)setLoaded(true)});return()=>{mounted=false}},[]);
   useEffect(()=>{if(!printing)return; const frame=window.requestAnimationFrame(()=>{window.print();setPrinting(null)});return()=>window.cancelAnimationFrame(frame)},[printing]);
@@ -39,10 +52,19 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
     lock.current=true;setBusy(true);setNotice("");setError("");
     try{await action()}catch(e){setError(e instanceof Error ? e.message : "Action non confirmée.")}finally{setBusy(false);lock.current=false}
   }
+  // Each window starts without the message of the one before.
+  function show(next:"deposit"|"parts"|null){setNotice("");setError("");setPanel(next);}
+  function openDossier(id:string|null){setNotice("");setError("");setOpenId(id);}
+  function openFile(id:string){setPanel(null);setOpenId(id);setError("");setNotice("Dossier "+id+" ouvert depuis le bon de dépôt.");}
+  useEffect(()=>{
+    if(!focusToken||!loaded)return;
+    const found=records.find(r=>r.token.toLowerCase()===focusToken.toLowerCase());
+    void Promise.resolve().then(()=>{if(found)openFile(found.id);else setError("Ce bon de dépôt n’appartient pas à cet atelier.");onFocused?.();});
+  },[focusToken,loaded,records,onFocused]);
   const replace = (r:Repair) => setRecords(old=>[r,...old.filter(x=>x.id!==r.id)]);
   function create(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();const form=event.currentTarget;const payload={...Object.fromEntries(new FormData(form)),deviceModel};const request=key(payload);
-    void run(async()=>{const d=await api({action:"depot",...payload,id:request.id});replace(d.repair);tasks.current.delete(request.value);form.reset();setDeviceModel("");setFormKey(k=>k+1);setNotice("Dépôt enregistré. Le code client est disponible.")});
+    event.preventDefault();const form=event.currentTarget;const payload={...Object.fromEntries(new FormData(form)),deviceModel,category};const request=key(payload);
+    void run(async()=>{const d=await api({action:"depot",...payload,id:request.id});replace(d.repair);tasks.current.delete(request.value);form.reset();setDeviceModel("");setFormKey(k=>k+1);setPanel(null);setOpenId(d.repair.id);setNotice("Dépôt enregistré. Le code client est disponible.")});
   }
   function update(event:FormEvent<HTMLFormElement>,r:Repair){
     event.preventDefault();const form=event.currentTarget;const fields=new FormData(form);
@@ -59,56 +81,110 @@ export default function Workshop({shopName,currency}:{shopName:string;currency:s
       setNotice("Pièce sortie du stock et rattachée au dossier.")});
   }
   // Adds a missing brand/model to the shop's catalogue from the picker itself.
-  async function addModel(brand:string,model:string){
+  async function addModel(brand:string,model:string,kind:DeviceCategory){
     setError("");
-    try{setPartsData(await api({action:"add-model",brand,model}));setNotice("« "+brand+" "+model+" » ajouté au catalogue de cette boutique.");}
+    try{setPartsData(await api({action:"add-model",brand,model,category:kind}));setNotice("« "+brand+" "+model+" » ajouté au catalogue de cette boutique.");}
     catch(e){setError(e instanceof Error?e.message:"Modèle non ajouté.");throw e;}
   }
-  const counts=records.reduce<Record<string,number>>((all,r)=>({...all,[r.status]:(all[r.status]||0)+1}),{});
-  const open=records.filter(r=>moves[r.status].length>0).length;
+  const open=records.filter(isOpen), closed=records.filter(r=>!isOpen(r));
+  const history=filter==="__closed";
   const customers=[...new Set(records.map(r=>r.customer))].slice(0,100);
-  const visible=records.filter(r=>(!filter||(filter==="__open"?moves[r.status].length>0:r.status===filter))&&(!search||[r.device,r.customer,r.reference,r.id].join(" ").toLowerCase().includes(search.trim().toLowerCase())));
+  const query=normalizeSearch(search);
+  // A search looks everywhere: the person rarely knows whether the file is closed.
+  const visible=records.filter(r=>query?normalizeSearch([r.device,r.customer,r.reference,r.id,r.token].join(" ")).includes(query):filter==="__open"?isOpen(r):history?!isOpen(r):r.status===filter);
+  const current=records.find(r=>r.id===openId);
+  const count=(status:Status)=>records.filter(r=>r.status===status).length;
+  const toCollect=open.filter(r=>TO_COLLECT.includes(r.status)).reduce((sum,r)=>sum+(r.quote??0),0);
+  const messages=<>{error&&<p role="alert" className="bej-alert">{error}</p>}{notice&&<p role="status" className="bej-status">{notice}</p>}</>;
+  const inWindow=Boolean(panel||current);
+  const card=(key:string,label:string,value:number)=><button type="button" className="bej-card" aria-pressed={!query&&filter===key} onClick={()=>{setSearch("");setFilter(key);}}><span>{label}</span><strong>{loaded?value:"…"}</strong></button>;
   return <>
-    <p>Ne saisissez ni mot de passe, ni code de déverrouillage, ni IMEI. Utilisez une référence client, pas ses coordonnées.</p>
-    {error&&<p role="alert" className="bej-alert">{error}</p>}{notice&&<p role="status" className="bej-status">{notice}</p>}
-    <PartsEditor data={partsData} busy={busy||!loaded} onAddModel={addModel} onSave={part=>void run(async()=>{setPartsData(await api({action:"save-part",...part}));setNotice("Compatibilités et rangement enregistrés.");})}/>
-    <div className="bej-work">
-      <section>
-      <form className="bej-form" onSubmit={create}><h2>Nouveau dépôt</h2>
-        <DevicePicker key={"depot-"+formKey} catalog={partsData.models} value={deviceModel} onChange={setDeviceModel} onAdd={addModel} busy={busy||!loaded}/>
-        <label>{deviceModel ? "Précision sur l’appareil (facultatif)" : "Appareil"}<input name="device" required={!deviceModel} minLength={deviceModel ? undefined : 2} maxLength={100} placeholder="Ex. Smartphone test"/></label>
-        <MatchingParts data={partsData} modelId={deviceModel}/>
-        <label>Référence client<input name="customer" required minLength={2} maxLength={100} list="bej-customers" autoComplete="off" placeholder="Choisir un client existant ou saisir une nouvelle référence"/></label>
+    <div className="bej-top">
+      <button type="button" className="bej-main" onClick={()=>show("deposit")}><Icon name="plus"/> Nouveau dépôt</button>
+      <button type="button" className="bej-secondary" disabled={!loaded} onClick={()=>setScanning(true)}><Icon name="scan"/> Scanner un bon de dépôt</button>
+      <button type="button" className="bej-secondary" onClick={()=>show("parts")}><Icon name="box"/> Pièces et rangements</button>
+    </div>
+    {!inWindow&&messages}
+    <div className="bej-board">
+      {card("__open","En cours",open.length)}{card("devis","Devis en attente",count("devis"))}{card("pret","Prêts au retrait",count("pret"))}
+      <p className="bej-card is-total"><span>À encaisser</span><strong>{loaded?money(toCollect):"…"}</strong></p>
+    </div>
+    <section className="bej-list" aria-label="Dossiers atelier">
+      <div className="bej-list-head">
+        <div className="section-tabs" role="group" aria-label="Dossiers affichés"><button type="button" aria-pressed={!history} onClick={()=>setFilter("__open")}>En cours · {open.length}</button><button type="button" aria-pressed={history} onClick={()=>setFilter("__closed")}>Historique · {closed.length}</button></div>
+        <label className="bej-search"><Icon name="search"/><input type="search" aria-label="Rechercher" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Appareil, client, référence…"/></label>
+      </div>
+      {filter in labels&&!query&&<p className="bej-filter">{labels[filter as Status]} <button type="button" className="bej-link" onClick={()=>setFilter("__open")}>Tout afficher</button></p>}
+      {!loaded&&<p role="status">Chargement…</p>}
+      {loaded&&!visible.length&&<p className="bej-empty" role="status">{query?"Aucun dossier ne correspond à cette recherche.":history?"Les appareils restitués apparaîtront ici.":records.length?"Aucun dossier dans cette liste.":"Aucun appareil en réparation. Commencez par « Nouveau dépôt »."}</p>}
+      {visible.map(r=><button type="button" key={r.id} className="bej-row" onClick={()=>openDossier(r.id)}>
+        <span className="bej-row-icon"><Icon name={(r.category??r.deviceModel?.category)==="ordinateur"?"laptop":"phone"}/></span>
+        <span className="bej-row-main"><b>{r.device}</b><small>{r.customer} · {r.issue}</small></span>
+        <span className={"bej-badge "+badge(r)}>{labels[r.status]}</span>
+        <span className="bej-row-side">{r.quote!==null&&<b>{money(r.quote)}</b>}<small>{day(r.created)}</small></span>
+      </button>)}
+    </section>
+    <p className="bej-foot"><button type="button" className="bej-link" disabled={busy} onClick={()=>void run(async()=>{const d=await api();setRecords(d.repairs);setPartsData(d);setNotice("Dossiers et stock actualisés.")})}>Actualiser</button> · <Link href="/suivi">Page de suivi pour les clients ↗</Link></p>
+
+    {panel==="deposit"&&<Modal title="Nouveau dépôt" guard onClose={()=>show(null)}>
+      {messages}
+      <form className="bej-sheet-form" onSubmit={create}>
+        <CategoryChoice value={category} onChange={next=>{setCategory(next);setDeviceModel("");}}/>
+        <DevicePicker key={"depot-"+category+formKey} catalog={partsData.models} category={category} value={deviceModel} onChange={setDeviceModel} onAdd={(brand,model)=>addModel(brand,model,category)} busy={busy||!loaded}/>
+        <label>{deviceModel ? "Précision sur l’appareil (facultatif)" : "Appareil"}<input name="device" required={!deviceModel} minLength={deviceModel ? undefined : 2} maxLength={100} placeholder={category==="ordinateur" ? "Ex. Portable 15 pouces gris" : "Ex. Smartphone noir"}/></label>
+        {deviceModel&&<MatchingParts data={partsData} modelId={deviceModel}/>}
+        <label>Référence client<input name="customer" required minLength={2} maxLength={100} list="bej-customers" autoComplete="off" placeholder="Client existant ou nouveau"/></label>
         <datalist id="bej-customers">{customers.map(c=><option key={c} value={c}/>)}</datalist>
-        <label>Référence appareil (facultatif)<input name="reference" maxLength={70} placeholder="Ex. SERIE-TEST-01"/></label>
         <label>Panne et état au dépôt<textarea name="issue" required minLength={3} maxLength={300} placeholder="Ex. écran fissuré, appareil sans chargeur"/></label>
+        <label>Référence appareil (facultatif)<input name="reference" maxLength={70} placeholder="Ex. SERIE-TEST-01"/></label>
+        <p className="bej-meta">Ne saisissez ni mot de passe, ni code de déverrouillage, ni IMEI.</p>
         <button disabled={busy||!loaded}>Enregistrer le dépôt</button>
       </form>
+    </Modal>}
+
+    {panel==="parts"&&<Modal title="Pièces et rangements" onClose={()=>show(null)}>
+      {messages}
+      <PartsEditor data={partsData} busy={busy||!loaded} onAddModel={addModel} onSave={part=>void run(async()=>{setPartsData(await api({action:"save-part",...part}));setNotice("Compatibilités et rangement enregistrés.");})}/>
+    </Modal>}
+
+    {current&&<Modal key={current.id} title={current.device} className="bej-ticket" onClose={()=>openDossier(null)}>
+      <Dossier r={current} money={money}/>
+      {messages}
+      {isOpen(current)&&<section className="bej-step"><h3>Étape suivante</h3><Transition key={"t"+current.rev} r={current} currency={currency} busy={busy} submit={update}/></section>}
+      <section><h3>Suivi du client</h3>
+        <p>Suivi client : <code>{current.token}</code></p>
+        <div className="bej-inline"><button type="button" className="bej-secondary" onClick={()=>print(current)}>Imprimer le bon de dépôt</button><button type="button" className="bej-secondary" onClick={()=>void navigator.clipboard?.writeText(trackingUrl(current)).then(()=>setNotice("Lien de suivi copié : envoyez-le au client."),()=>setError("Copie impossible : notez le code de suivi."))}>Copier le lien de suivi</button></div>
+        <p className="bej-meta">Référence du bon : <code>{current.id}</code></p>
       </section>
-      <section><h2>Dossiers atelier</h2><div className="bej-form bej-toolbar"><label>Rechercher<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Appareil, client, référence…"/></label>
-        <div className="bej-chips" role="group" aria-label="Filtrer par statut"><button type="button" className="bej-chip" aria-pressed={!filter} onClick={()=>setFilter("")}>Tous · {records.length}</button><button type="button" className="bej-chip" aria-pressed={filter==="__open"} onClick={()=>setFilter("__open")}>En cours · {open}</button>{Object.entries(labels).filter(([k])=>counts[k]).map(([k,l])=><button type="button" key={k} className="bej-chip" aria-pressed={filter===k} onClick={()=>setFilter(k)}>{l} · {counts[k]}</button>)}</div>
-        <label className="bej-sr">Filtrer par statut<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">Tous</option><option value="__open">En cours</option>{Object.entries(labels).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label><button type="button" className="bej-secondary" disabled={busy} onClick={()=>void run(async()=>{const d=await api();setRecords(d.repairs);setPartsData(d);setNotice("Dossiers et stock actualisés.")})}>Actualiser</button></div>
-        <p role="status">{!loaded?"Chargement…":visible.length+" dossier(s)"}</p>
-        {visible.map(r=><article key={r.id} className="bej-ticket">
-          <h3>{r.device}</h3><p className={"bej-badge bej-badge-"+(moves[r.status].length?(r.status==="pret"?"ready":"open"):"closed")}>{labels[r.status]}</p><p className="bej-meta">Déposé le {date(r.created)}</p><p>{r.customer}{r.reference&&" · "+r.reference}</p><p>{r.issue}</p>
-          <p>Suivi client : <code>{r.token}</code></p>
-          <p>Référence du bon : <code>{r.id}</code> · <Link href="/clients-boutique">Registre clients</Link></p>
-          <div className="bej-inline"><button type="button" className="bej-secondary" onClick={()=>print(r)}>Imprimer le bon de dépôt</button><button type="button" className="bej-secondary" onClick={()=>void navigator.clipboard?.writeText(trackingUrl(r)).then(()=>setNotice("Lien de suivi copié : envoyez-le au client."),()=>setError("Copie impossible : notez le code de suivi."))}>Copier le lien de suivi</button></div>
-          {r.quote!==null&&<p>Devis : {money(r.quote)}</p>}{r.sale?<p>Encaissé en caisse : {money(r.sale.amount)} · {r.sale.method} · reçu {r.sale.id}</p>:r.status==="restitue"&&r.paid>0&&<p>Règlement déclaré : {money(r.paid)} · non intégré à la caisse</p>}
-          {(r.parts||[]).length>0&&<div><p>Pièces utilisées :</p><ul>{r.parts!.map(p=><li key={p.command}>{p.name} × {p.qty} · {p.actor} · {date(p.at)}</li>)}</ul></div>}
-          {PART_STATUSES.includes(r.status)&&<PartUse key={"p"+r.rev} r={r} products={partsData.products} busy={busy} submit={takePart}/>}
-          {r.deviceModel && <MatchingParts data={partsData} modelId={r.deviceModel.id}/>}
-          {moves[r.status].length>0&&<Transition key={"t"+r.rev} r={r} currency={currency} busy={busy} submit={update}/>}
-          <DeviceInspections key={"i"+r.rev} id={r.id} closed={moves[r.status].length===0}/>
-          <details><summary>Historique ({r.events.length})</summary><ul>{r.events.map(e=><li key={e.command}>{date(e.at)} · {labels[e.status]} · {e.actor}{e.note&&" : "+e.note}</li>)}</ul></details>
-        </article>)}
-      </section>
-    </div>
+      {((current.parts||[]).length>0||PART_STATUSES.includes(current.status)||current.deviceModel)&&<section><h3>Pièces</h3>
+        {(current.parts||[]).length>0&&<ul>{current.parts!.map(p=><li key={p.command}>{p.name} × {p.qty} · {p.actor} · {date(p.at)}</li>)}</ul>}
+        {PART_STATUSES.includes(current.status)&&<PartUse key={"p"+current.rev} r={current} products={partsData.products} busy={busy} submit={takePart}/>}
+        {current.deviceModel&&<MatchingParts data={partsData} modelId={current.deviceModel.id}/>}
+      </section>}
+      <DeviceInspections key={"i"+current.rev} id={current.id} closed={!isOpen(current)}/>
+      <details><summary>Historique ({current.events.length})</summary><ul>{current.events.map(e=><li key={e.command}>{date(e.at)} · {labels[e.status]} · {e.actor}{e.note&&" : "+e.note}</li>)}</ul></details>
+    </Modal>}
+    {scanning&&<QrScannerModal eyebrow="ATELIER" title="Scanner un bon de dépôt" hint="Placez le QR du bon de dépôt dans le cadre." manualLabel="Ouvrir" doneLabel="Fermer"
+      onCode={code=>workshopScan(code,records,openFile)} onClose={()=>setScanning(false)}/>}
     {printing&&<div className="bej-print bej-print-active"><h2>{shopName} · Bon de dépôt</h2><p>Justificatif de dépôt, pas une facture</p><p>Référence : {printing.repair.id}</p><p>{printing.repair.device} · {date(printing.repair.created)}</p>
       {/* eslint-disable-next-line @next/next/no-img-element -- generated data URL, printed as is */}
       {printing.qr&&<img src={printing.qr} width={150} height={150} alt="QR de suivi de la réparation"/>}
       <p>Scannez le QR pour suivre la réparation, ou saisissez le code sur {window.location.origin}/suivi.</p><p>Code de suivi : {printing.repair.token}</p></div>}
   </>
+}
+const badge=(r:Repair)=>"bej-badge-"+(isOpen(r)?(r.status==="pret"?"ready":"open"):"closed");
+function Dossier({r,money}:{r:Repair;money:(x:number)=>string}){
+  return <div className="bej-summary">
+    <p className={"bej-badge "+badge(r)}>{labels[r.status]}</p>
+    <dl>
+      <div><dt>Client</dt><dd>{r.customer}</dd></div>
+      <div><dt>Déposé le</dt><dd>{date(r.created)}</dd></div>
+      {r.quote!==null&&<div><dt>Devis</dt><dd>{money(r.quote)}</dd></div>}
+      {r.reference&&<div><dt>Référence appareil</dt><dd>{r.reference}</dd></div>}
+      <div className="is-wide"><dt>Panne</dt><dd>{r.issue}</dd></div>
+    </dl>
+    {r.sale?<p>Encaissé en caisse : {money(r.sale.amount)} · {r.sale.method} · reçu {r.sale.id}</p>:r.status==="restitue"&&r.paid>0&&<p>Règlement déclaré : {money(r.paid)} · non intégré à la caisse</p>}
+  </div>;
 }
 function Transition({r,currency,busy,submit}:{r:Repair;currency:string;busy:boolean;submit:(e:FormEvent<HTMLFormElement>,r:Repair)=>void}){
   const [status,setStatus]=useState<Status>(moves[r.status][0]);

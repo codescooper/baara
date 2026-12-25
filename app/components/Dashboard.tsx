@@ -1,163 +1,121 @@
 "use client";
 
-import { View, Product, ShopPermissions } from "../types";
-import { money } from "../lib/utils";
-import { ProductVisual } from "./ProductVisual";
-import { ShopSetupChecklist } from "./ShopSetupChecklist";
+import { useEffect, useMemo, useState } from "react";
+import type { Credit, Expense, Product, Receipt, ShopPermissions, View } from "../types";
+import { usePeriodReport } from "../hooks/usePeriodReport";
+import { buildReport, changePercent, evolution, monthStart, shiftDay, type PeriodReport } from "../lib/period-report";
+import { SALES_WINDOW_MAX } from "../lib/sales-window";
+import { localDateKey, money } from "../lib/utils";
+import type { Repair } from "../lib/bej-repairs";
+import { EvolutionChart, Trend } from "./EvolutionChart";
+import { Icon, type IconName } from "./Icon";
 
 type Props = {
-  salesTotal: number;
-  purchaseCost: number;
-  grossProfit: number;
-  expensesTotal: number;
-  profit: number;
-  salesCount: number;
-  avgBasket: number;
-  low: Product[];
-  onView: (v: View) => void;
-  onSpeak: () => void;
+  sales: Receipt[];
+  expenses: Expense[];
+  credits: Credit[];
+  products: Product[];
   currency: string;
-  productCount: number;
-  showSensitiveFinance: boolean;
   permissions: ShopPermissions;
-  setupSaleCount: number;
-  setupExpenseCount: number;
-  setupCreditCount: number;
-  seenGuides: View[];
-  onStartGuide: (view: View) => void;
+  workshop: boolean;
+  online: boolean;
+  /** True once what is on this device has reached the server. */
+  synced: boolean;
+  onView: (v: View) => void;
+  onWorkshop: (intent: { filter?: string; deposit?: boolean }) => void;
+  onSpeak: () => void;
 };
 
-export function Dashboard({ salesTotal, purchaseCost, grossProfit, expensesTotal, profit, salesCount, avgBasket, low, onView, onSpeak, currency, productCount, showSensitiveFinance, permissions, setupSaleCount, setupExpenseCount, setupCreditCount, seenGuides, onStartGuide }: Props) {
-  const nextStep = productCount === 0 && permissions.manageCatalog ? "stock" : salesCount === 0 && permissions.sell ? "caisse" : null;
-  const grossMarginRate = salesTotal > 0 ? Math.round((grossProfit / salesTotal) * 100) : 0;
+export function Dashboard({ sales, expenses, credits, products, currency, permissions, workshop, online, synced, onView, onWorkshop, onSpeak }: Props) {
+  const owner = permissions.viewSensitiveFinance;
+  const today = localDateKey();
+  const month = monthStart(today);
+  const local = useMemo(() => {
+    const period = (first: string, last: string) => buildReport({ sales, expenses, first, last, dayOf: localDateKey });
+    return { day: period(today, today), yesterday: period(shiftDay(today, -1), shiftDay(today, -1)), month: period(month, today) };
+  }, [sales, expenses, today, month]);
+  // The month is counted on the device first (it works offline and follows each sale), then
+  // from the full history once everything is sent. A very busy shop keeps only its latest
+  // sales on the device: the history is then the only full count.
+  const version = `${synced}:${sales.length}:${local.month.cancelled}:${local.month.total}:${local.month.expensesTotal}`;
+  const { answer } = usePeriodReport(month, today, version, owner && online && synced);
+  const monthReport = answer?.report ?? local.month;
+  const monthPartial = !answer && sales.length >= SALES_WINDOW_MAX;
+  const repairs = useRepairs(workshop && online);
+  const due = credits.filter((credit) => !credit.cancelled && credit.paid < credit.amount);
+  const low = products.filter((product) => product.stock <= product.min);
+  const nextStep = !products.length && permissions.manageCatalog ? "stock" : !sales.length && products.length > 0 && permissions.sell ? "caisse" : null;
+  const ready = repairs.filter((repair) => repair.status === "pret").length;
+  const quotes = repairs.filter((repair) => repair.status === "devis").length;
+  const tasks: Array<{ key: string; icon: IconName; label: string; detail: string; open: () => void }> = [
+    ...(ready ? [{ key: "pret", icon: "wrench" as const, label: `${ready} appareil${ready > 1 ? "s" : ""} prêt${ready > 1 ? "s" : ""} au retrait`, detail: "Prévenir le client et encaisser", open: () => onWorkshop({ filter: "pret" }) }] : []),
+    ...(quotes ? [{ key: "devis", icon: "clock" as const, label: `${quotes} devis en attente`, detail: "Réponse du client à obtenir", open: () => onWorkshop({ filter: "devis" }) }] : []),
+    ...(low.length && permissions.viewStock ? [{ key: "stock", icon: "box" as const, label: `${low.length} produit${low.length > 1 ? "s" : ""} à réapprovisionner`, detail: low.slice(0, 3).map((product) => `${product.name} (${product.stock})`).join(", "), open: () => onView("stock") }] : []),
+    ...(due.length && permissions.manageCredits ? [{ key: "credit", icon: "wallet" as const, label: `${money(due.reduce((sum, credit) => sum + credit.amount - credit.paid, 0), currency)} à récupérer`, detail: `${due.length} crédit${due.length > 1 ? "s" : ""} client non soldé${due.length > 1 ? "s" : ""}`, open: () => onView("credit") }] : []),
+  ];
+
   return (
-    <div className="page-grid">
-      {permissions.manageCatalog && <ShopSetupChecklist productCount={productCount} saleCount={setupSaleCount} expenseCount={setupExpenseCount} creditCount={setupCreditCount} seenGuides={seenGuides} permissions={permissions} onStart={onStartGuide} />}
+    <div className="home">
       {nextStep && <section className="getting-started" aria-labelledby="getting-started-title">
-        <div><span className="guide-icon">👋</span><div><p className="eyebrow">ON AVANCE ENSEMBLE</p><h2 id="getting-started-title">{nextStep === "stock" ? "1. Ajoutez votre premier produit" : "2. Enregistrez votre première vente"}</h2><p>{nextStep === "stock" ? "Indiquez son nom, son prix et la quantité disponible." : "Touchez les produits vendus, puis confirmez le paiement."}</p></div></div>
-        <button onClick={() => onView(nextStep)}>{nextStep === "stock" ? "Ajouter un produit" : "Faire une vente"} →</button>
-      </section>}
-      {permissions.viewDailyBalance ? <section className="hero-card">
-        <div>
-          <span className="pill">AUJOURD&rsquo;HUI</span>
-          <p>Chiffre d&rsquo;affaires</p>
-          <strong>{money(salesTotal, currency)}</strong>
-          {showSensitiveFinance && <div className="hero-finance-strip">
-            <span><small>Coût d&rsquo;achat</small><b>{money(purchaseCost, currency)}</b></span>
-            <span><small>Bénéfice brut</small><b>{money(grossProfit, currency)}</b></span>
-          </div>}
-        </div>
-        <button className="listen" onClick={onSpeak}>
-          <span>◖))</span>
-          <div>
-            <b>Écouter mon résumé</b>
-            <small>{showSensitiveFinance ? "Ventes, dépenses et bénéfice" : "Ventes et mouvements de caisse"}</small>
-          </div>
-        </button>
-      </section> : <section className="hero-card stock-role-hero"><div><span className="pill">VOTRE MISSION</span><p>Produits suivis dans la boutique</p><strong>{productCount}</strong></div><button className="listen" onClick={() => onView("stock")}><span>▤</span><div><b>Ouvrir le stock</b><small>Vérifier les quantités et les alertes</small></div></button></section>}
-
-      <section className="quick-actions">
-        {permissions.sell && <button className="primary-action" onClick={() => onView("caisse")}>
-          <span>⌗</span>
-          <div>
-            <b>Faire une vente</b>
-            <small>Rechercher ou choisir un produit</small>
-          </div>
-          <em>→</em>
-        </button>}
-        {permissions.viewStock && <button onClick={() => onView("stock")}>
-          <span>＋</span>
-          <div>
-            <b>{permissions.manageCatalog ? "Ajouter un produit" : "Consulter le stock"}</b>
-            <small>{permissions.manageCatalog ? "Nom, prix et quantité" : "Voir les quantités disponibles"}</small>
-          </div>
-          <em>→</em>
-        </button>}
-        {permissions.manageExpenses && <button onClick={() => onView("depenses")}>
-          <span>↗</span>
-          <div>
-            <b>Noter une dépense</b>
-            <small>Montant et catégorie</small>
-          </div>
-          <em>→</em>
-        </button>}
-      </section>
-
-      {process.env.NEXT_PUBLIC_BAARA_BETA_MODE !== "false" && <section className="beta-companion">
-        <div><span aria-hidden="true">💬</span><div><p className="eyebrow">VOUS NOUS AIDEZ À ADAPTER BARAFOR</p><h2>Quelque chose vous bloque ou manque ?</h2><p>Dites-le avec vos propres mots. Même un message très court nous aide.</p></div></div>
-        <button type="button" onClick={() => onView("aide")}>Faire un retour →</button>
+        <div><p className="eyebrow">POUR COMMENCER</p><h2 id="getting-started-title">{nextStep === "stock" ? "1. Ajoutez votre premier produit" : "2. Enregistrez votre première vente"}</h2><p>{nextStep === "stock" ? "Indiquez son nom, son prix et la quantité disponible." : "Touchez les produits vendus, puis confirmez le paiement."}</p></div>
+        <button type="button" onClick={() => onView(nextStep)}>{nextStep === "stock" ? "Ajouter un produit" : "Faire une vente"} →</button>
       </section>}
 
-      {permissions.viewDailyBalance && <section className="stats-row">
-        {showSensitiveFinance && <article>
-          <span className="stat-icon blue">▣</span>
-          <div>
-            <small>Prix de vente total</small>
-            <strong>{money(salesTotal, currency)}</strong>
-            <p>Chiffre d&rsquo;affaires du jour</p>
-          </div>
-        </article>}
-        {showSensitiveFinance && <article>
-          <span className="stat-icon cream">↙</span>
-          <div><small>Prix d&rsquo;achat total</small><strong>{money(purchaseCost, currency)}</strong><p>Coût des produits vendus</p></div>
-        </article>}
-        {showSensitiveFinance && <article className="finance-highlight">
-          <span className="stat-icon mint">↗</span>
-          <div><small>Bénéfice brut</small><strong>{money(grossProfit, currency)}</strong><p>Marge brute : {grossMarginRate} %</p></div>
-        </article>}
-        <article>
-          <span className="stat-icon cream">↙</span>
-          <div>
-            <small>Dépenses</small>
-            <strong>{money(expensesTotal, currency)}</strong>
-          </div>
-        </article>
-        <article>
-          <span className="stat-icon blue">▣</span>
-          <div>
-            <small>Ventes</small>
-            <strong>{salesCount}</strong>
-            <p>
-              Panier moyen : {money(avgBasket, currency)}
-            </p>
-          </div>
-        </article>
-        {showSensitiveFinance && <article className="finance-result">
-          <span className="stat-icon mint">=</span>
-          <div><small>Résultat estimé</small><strong>{money(profit, currency)}</strong><p>Bénéfice brut − dépenses</p></div>
-        </article>}
-      </section>}
+      <div className="home-actions">
+        {permissions.sell && <button type="button" className="is-main" onClick={() => onView("caisse")}><Icon name="plus" /> Nouvelle vente</button>}
+        {workshop && <button type="button" onClick={() => onWorkshop({ deposit: true })}><Icon name="wrench" /> Déposer un appareil</button>}
+        {permissions.manageExpenses && <button type="button" onClick={() => onView("depenses")}><Icon name="wallet" /> Noter une dépense</button>}
+        {!permissions.sell && permissions.viewStock && <button type="button" onClick={() => onView("stock")}><Icon name="box" /> {permissions.manageCatalog ? "Ajouter un produit" : "Consulter le stock"}</button>}
+        {permissions.viewDailyBalance && <button type="button" className="is-quiet" onClick={onSpeak} aria-label="Écouter mon résumé"><Icon name="sound" /></button>}
+      </div>
 
-      <section className="panel stock-alerts">
-        <div className="section-title">
-          <div>
-            <p className="eyebrow">À SURVEILLER</p>
-            <h2>Stock bientôt épuisé</h2>
-          </div>
-          <button className="text-button" onClick={() => onView("stock")}>
-            Voir le stock →
-          </button>
-        </div>
-        <div className="alert-list">
-          {low.map((p) => (
-            <article key={p.id}>
-              <ProductVisual product={p} />
-              <div>
-                <b>{p.name}</b>
-                <small>
-                  {p.stock} {p.unit}{p.stock > 1 ? "s" : ""} restant{p.stock > 1 ? "s" : ""}
-                </small>
-              </div>
-              <span className={p.stock <= 2 ? "danger badge" : "warning badge"}>
-                {p.stock <= 2 ? "Critique" : "Faible"}
-              </span>
-            </article>
-          ))}
-          {!low.length && (
-            <div className="journal-empty">Tout va bien — aucun stock critique.</div>
-          )}
-        </div>
+      {permissions.viewDailyBalance && <div className={owner ? "home-figures" : "home-figures is-single"}>
+        <Figures title="Aujourd’hui" report={local.day} currency={currency} owner={owner}
+          trend={`hier ${money(local.yesterday.total, currency)}`} />
+        {owner && <Figures title="Ce mois-ci" report={monthReport} currency={currency} owner
+          trend={answer && answer.previous.total > 0 && <Trend percent={changePercent(answer.report.total, answer.previous.total)} versus="par rapport au mois dernier à la même date" />}
+          note={monthPartial ? "Dernières ventes seulement : connectez-vous pour le cumul complet." : undefined}
+          action={<button type="button" className="text-button" onClick={() => onView("bilan")}>Voir le bilan →</button>} />}
+      </div>}
+
+      {owner && monthReport.count > 0 && <EvolutionChart title="Ventes du mois, jour par jour" buckets={evolution(monthReport)} currency={currency} />}
+
+      <section className="panel todo" aria-labelledby="todo-title">
+        <h2 id="todo-title">À traiter</h2>
+        {tasks.map((task) => <button key={task.key} type="button" onClick={task.open}>
+          <span className="todo-icon"><Icon name={task.icon} /></span>
+          <span><b>{task.label}</b><small>{task.detail}</small></span>
+          <em aria-hidden="true">→</em>
+        </button>)}
+        {!tasks.length && <p className="todo-empty"><Icon name="check" /> Rien à traiter pour le moment.</p>}
       </section>
     </div>
   );
+}
+
+function Figures({ title, report, currency, owner, trend, note, action }: { title: string; report: PeriodReport; currency: string; owner: boolean; trend?: React.ReactNode; note?: string; action?: React.ReactNode }) {
+  return <section className="panel figures" aria-label={title}>
+    <div className="figures-head"><h2>{title}</h2>{action}</div>
+    <strong>{money(report.total, currency)}</strong>
+    <p className="figures-sub">{report.count} vente{report.count > 1 ? "s" : ""}{trend && <> · {trend}</>}</p>
+    <dl>
+      <div><dt>Dépenses</dt><dd>{money(report.expensesTotal, currency)}</dd></div>
+      {owner && <div><dt>Résultat estimé</dt><dd>{money(report.result, currency)}</dd></div>}
+      {!owner && <div><dt>Panier moyen</dt><dd>{money(report.averageBasket, currency)}</dd></div>}
+    </dl>
+    {note && <small>{note}</small>}
+  </section>;
+}
+
+/** Repairs, only to count what waits for someone; the workshop screen does the rest. */
+function useRepairs(enabled: boolean) {
+  const [repairs, setRepairs] = useState<Repair[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    fetch("/api/bej-reparations", { cache: "no-store" }).then((response) => response.ok ? response.json() : null)
+      .then((data: { repairs?: Repair[] } | null) => { if (live && data?.repairs) setRepairs(data.repairs); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [enabled]);
+  return enabled ? repairs : [];
 }

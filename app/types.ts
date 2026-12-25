@@ -1,4 +1,4 @@
-export type View = "accueil" | "caisse" | "stock" | "qr" | "partage" | "depenses" | "credit" | "journal" | "outils" | "equipe" | "aide" | "pilotage" | "ecosysteme" | "langues";
+export type View = "accueil" | "caisse" | "stock" | "qr" | "partage" | "depenses" | "credit" | "journal" | "outils" | "equipe" | "aide" | "pilotage" | "ecosysteme" | "langues" | "atelier" | "bilan" | "reglages";
 
 export type ShopRole = "owner" | "manager" | "cashier" | "stock" | "seller" | "reception" | "technician";
 
@@ -117,6 +117,8 @@ export type JournalEvent = {
     actorEmail?: string;
     actorName?: string;
     actorRole?: string;
+    /** Name of the AI assistant that recorded this operation for the actor (MCP). */
+    assistant?: string;
     method?: string;
     purchaseCost?: number | null;
     saleAmount?: number;

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { addProduct, login, openView, registerAndCreateShop, sellProduct } from "./helpers/barafor";
+import { addProduct, dismissGuide, login, openView, registerAndCreateShop, sellProduct } from "./helpers/barafor";
 
 type Snapshot = { snapshot: null | { sales: Array<{ id: string }>; products: Array<{ name: string; stock: number }> } };
 
@@ -55,4 +55,40 @@ test("sans réseau au démarrage, la boutique s'ouvre depuis le téléphone et l
   // Network back: the sale made offline reaches the server without a reload.
   await page.unroute("**/api/sync");
   await expect.poll(async () => ((await (await page.request.get("/api/sync")).json()) as Snapshot).snapshot?.sales.length, { timeout: 60_000 }).toBe(1);
+});
+
+test("un onglet resté sur une ancienne copie n'efface pas ce qu'un autre onglet a ajouté", async ({ page, baseURL }) => {
+  test.setTimeout(120_000);
+  const email = "deux-onglets@barafor.test";
+  await registerAndCreateShop(page, email, "Boutique deux onglets");
+  await addProduct(page, "Riz test");
+  await expect.poll(async () => ((await (await page.request.get("/api/sync")).json()) as Snapshot).snapshot?.products.length, { timeout: 20_000 }).toBe(1);
+
+  // Second tab of the same browser: it shares this browser's storage, and adds a product.
+  const tab = await page.context().newPage();
+  await tab.goto(`${baseURL}/boutique`);
+  await expect(tab.getByRole("button", { name: /Caisse$/ })).toBeVisible({ timeout: 20_000 });
+  await dismissGuide(tab);
+  await addProduct(tab, "Mil test");
+  await expect.poll(async () => ((await (await tab.request.get("/api/sync")).json()) as Snapshot).snapshot?.products.map((p) => p.name).sort(), { timeout: 20_000 }).toEqual(["Mil test", "Riz test"]);
+
+  // The first tab still shows the older copy (one product) and sells: its save meets the
+  // newer server copy and must merge with it, not treat "Mil test" as deleted here.
+  const receipt = await sellProduct(page, "Riz test");
+  await receipt.getByRole("button", { name: "Terminer" }).click();
+  await expect.poll(async () => {
+    const data = (await (await page.request.get("/api/sync")).json()) as Snapshot;
+    return [data.snapshot?.sales.length, data.snapshot?.products.map((p) => p.name).sort()];
+  }, { timeout: 30_000 }).toEqual([1, ["Mil test", "Riz test"]]);
+  await page.waitForTimeout(2_000);
+  const after = (await (await page.request.get("/api/sync")).json()) as Snapshot;
+  expect(after.snapshot?.products.map((p) => p.name).sort()).toEqual(["Mil test", "Riz test"]);
+  expect(after.snapshot?.sales.length).toBe(1);
+  // The other tab, now the stale one, must not erase the sale in turn.
+  await addProduct(tab, "Sucre test");
+  await expect.poll(async () => {
+    const data = (await (await tab.request.get("/api/sync")).json()) as Snapshot;
+    return [data.snapshot?.sales.length, data.snapshot?.products.map((p) => p.name).sort()];
+  }, { timeout: 30_000 }).toEqual([1, ["Mil test", "Riz test", "Sucre test"]]);
+  await tab.close();
 });

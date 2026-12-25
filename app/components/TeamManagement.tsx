@@ -5,6 +5,8 @@ import type { ShopPermissions } from "../types";
 import { readApiJson } from "../lib/http";
 import { customizablePermissions, permissionLabels, roleDescriptions, roleLabels, type StaffRole } from "../lib/permissions";
 import { AccessHistory } from "./AccessHistory";
+import { Icon } from "./Icon";
+import { Modal } from "./Modal";
 
 type Member = { id: string; name: string; email: string; role: StaffRole; status: "active" | "suspended"; customPermissions: Partial<ShopPermissions>; effectivePermissions: ShopPermissions; created_at?: string };
 type Activation = { name: string; email: string; code: string; expiresInHours: number };
@@ -32,9 +34,10 @@ const teamFetch = async (input: string, init?: RequestInit) => {
   return response;
 };
 
-export function TeamManagement() {
+export function TeamManagement({ ownerName }: { ownerName: string }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [adding, setAdding] = useState(false);
+  const [managingId, setManagingId] = useState<string | null>(null);
   const [customizing, setCustomizing] = useState<Member | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -64,28 +67,40 @@ export function TeamManagement() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Impossible de préparer le lien de connexion."); }
   };
 
+  const change = (member: Member, values: Parameters<typeof update>[1]) => void update(member, values).catch((reason) => setError(reason instanceof Error ? reason.message : "Impossible de modifier ce profil."));
+  const managing = members.find((member) => member.id === managingId);
+  const close = () => { setManagingId(null); setNotice(""); setError(""); };
+  const messages = <>{notice && <p className="support-success" role="status">{notice}</p>}{error && <p className="media-error" role="alert">{error}</p>}</>;
+
   return <div className="team-grid">
-    <section className="panel team-intro">
-      <div><p className="eyebrow">ACCÈS À LA BOUTIQUE</p><h2>Mon équipe</h2><p>Chaque personne se connecte avec son propre compte. BARAFOR adapte automatiquement les écrans à son travail.</p></div>
-      <button className="solid-button" type="button" onClick={() => setAdding(true)}>＋ Ajouter une personne</button>
-    </section>
-    <section className="privacy-banner"><span aria-hidden="true">🔒</span><div><b>Vos chiffres sensibles restent privés</b><p>Les prix d’achat, marges et bénéfices ne sont jamais envoyés aux comptes employés.</p></div></section>
-    {notice && <p className="support-success" role="status">{notice}</p>}
-    {error && <p className="media-error" role="alert">{error}</p>}
-    {activation && <AccessInvitation activation={activation} onClose={() => setActivation(null)} />}
-    <section className="panel team-list">
-      {members.map((member) => <article key={member.id}>
+    {!managing && !activation && messages}
+    <section className="team-cards" aria-label="Membres de l’équipe">
+      <article className="team-card is-owner"><span className="team-avatar">{ownerName.slice(0, 2).toUpperCase()}</span><b>{ownerName}</b><small>Propriétaire · tous les droits</small></article>
+      {members.map((member) => <article key={member.id} className={member.status === "active" ? "team-card" : "team-card is-suspended"}>
         <span className="team-avatar">{member.name.slice(0, 2).toUpperCase()}</span>
-        <div className="team-person"><b>{member.name}</b><small>{member.email}</small></div>
-        <label>Profil<select value={member.role} onChange={(event) => void update(member, { role: event.target.value as StaffRole })}>{roleOptions.map((role) => <option key={role} value={role}>{roleLabels[role]}</option>)}</select></label>
+        <b>{member.name}</b>
+        <small>{roleLabels[member.role]}</small>
         <span className={member.status === "active" ? "success badge" : "warning badge"}>{member.status === "active" ? "Accès actif" : "Suspendu"}</span>
-        <button className="outline-button" type="button" onClick={() => setCustomizing(member)}>Régler les droits</button>
-        <button className="outline-button access-help-button" type="button" onClick={() => void prepareAccess(member)}>Aider à se connecter</button>
-        <button className="outline-button" type="button" onClick={() => void update(member, { status: member.status === "active" ? "suspended" : "active" })}>{member.status === "active" ? "Suspendre" : "Réactiver"}</button>
+        <button className="outline-button" type="button" aria-label={`Gérer ${member.name}`} onClick={() => { setNotice(""); setError(""); setManagingId(member.id); }}>Gérer</button>
       </article>)}
-      {!members.length && <div className="journal-empty guided-empty"><span>👥</span><b>Vous gérez encore la boutique seul</b><p>Ajoutez la première personne et choisissez exactement ce qu’elle peut faire.</p></div>}
+      <button type="button" className="team-card is-add" onClick={() => setAdding(true)}><Icon name="plus" size={26} /><b>Ajouter une personne</b></button>
     </section>
-    <AccessHistory members={members.map(({ id, name, email }) => ({ id, name, email }))} />
+    <p className="team-note">Les prix d’achat, marges et bénéfices ne sont jamais envoyés aux comptes employés.</p>
+    <details className="quiet-details team-more"><summary>Accès temporaires et historique</summary>
+      <AccessHistory members={members.map(({ id, name, email }) => ({ id, name, email }))} />
+    </details>
+    {managing && !customizing && !activation && <Modal title={managing.name} className="team-manage" onClose={close}>
+      <p className="modal-help">{managing.email}</p>
+      {messages}
+      <label>Son travail<select value={managing.role} onChange={(event) => change(managing, { role: event.target.value as StaffRole })}>{roleOptions.map((role) => <option key={role} value={role}>{roleLabels[role]}</option>)}</select></label>
+      <p className="role-explanation">{roleDescriptions[managing.role]}</p>
+      <div className="team-actions">
+        <button type="button" onClick={() => setCustomizing(managing)}><b>Régler les droits</b><small>Choisir précisément ce que cette personne peut faire</small></button>
+        <button type="button" onClick={() => void prepareAccess(managing)}><b>Aider à se connecter</b><small>Préparer un lien pour choisir son mot de passe</small></button>
+        <button type="button" className={managing.status === "active" ? "is-danger" : ""} onClick={() => change(managing, { status: managing.status === "active" ? "suspended" : "active" })}><b>{managing.status === "active" ? "Suspendre l’accès" : "Réactiver l’accès"}</b><small>{managing.status === "active" ? "La personne est déconnectée immédiatement" : "La personne pourra de nouveau se connecter"}</small></button>
+      </div>
+    </Modal>}
+    {activation && <Modal title={`Envoyer le lien à ${activation.name}`} onClose={() => setActivation(null)}>{messages}<AccessInvitation activation={activation} /></Modal>}
     {adding && <AddMemberModal onClose={() => { sessionStorage.removeItem(TEAM_DRAFT_KEY); setAdding(false); }} onCreated={async (created, memberName) => { setAdding(false); setActivation(created); setNotice(created ? "Compte créé. Envoyez maintenant le lien d’activation à cette personne." : `${memberName} travaille déjà dans une autre de vos boutiques : son compte a été ajouté à celle-ci. Il choisit la boutique en haut de son écran.`); await load(); }} />}
     {customizing && <PermissionsModal member={customizing} onClose={() => setCustomizing(null)} onSave={async (permissions) => { await update(customizing, { permissions }); setCustomizing(null); }} />}
   </div>;
@@ -120,17 +135,17 @@ function AddMemberModal({ onClose, onCreated }: { onClose: () => void; onCreated
   </form></div>;
 }
 
-function AccessInvitation({ activation, onClose }: { activation: Activation; onClose: () => void }) {
+function AccessInvitation({ activation }: { activation: Activation }) {
   const [copied, setCopied] = useState(false);
   const getLink = () => `${window.location.origin}/connexion?mode=reset&email=${encodeURIComponent(activation.email)}&code=${encodeURIComponent(activation.code)}&return_to=%2Fboutique`;
   const getMessage = () => `Bonjour ${activation.name},\n\nVotre accès à la boutique BARAFOR est prêt. Ouvrez ce lien et choisissez votre mot de passe :\n${getLink()}\n\nCe lien fonctionne une seule fois et expire dans ${activation.expiresInHours} heures. Ne le transférez à personne.`;
   const copy = async () => { await navigator.clipboard.writeText(getMessage()); setCopied(true); };
   const email = () => { window.location.href = `mailto:${activation.email}?subject=${encodeURIComponent("Votre accès BARAFOR")}&body=${encodeURIComponent(getMessage())}`; };
   const whatsapp = () => window.open(`https://wa.me/?text=${encodeURIComponent(getMessage())}`, "_blank", "noopener,noreferrer");
-  return <section className="panel access-invitation" role="status">
-    <div><p className="eyebrow">ACCÈS PRÊT</p><h3>Envoyer le lien à {activation.name}</h3><p>Aucun e-mail automatique n’est envoyé pour le moment. Choisissez un moyen sûr ci-dessous.</p><small>{activation.email} · lien valable {activation.expiresInHours} heures et une seule fois</small></div>
-    <div className="invite-share-actions"><button className="solid-button" type="button" onClick={() => void copy()}>{copied ? "✓ Message copié" : "Copier le message"}</button><button className="outline-button" type="button" onClick={email}>Ouvrir l’e-mail</button><button className="outline-button" type="button" onClick={whatsapp}>Ouvrir WhatsApp</button><button className="outline-button" type="button" onClick={() => window.open(getLink(), "_blank", "noopener,noreferrer")}>Tester le lien</button><button className="close-invite" type="button" onClick={onClose}>Fermer</button></div>
-  </section>;
+  return <div className="invite-sheet">
+    <p>Aucun e-mail automatique n’est envoyé pour le moment. Choisissez un moyen sûr ci-dessous.</p><small>{activation.email} · lien valable {activation.expiresInHours} heures et une seule fois</small>
+    <div className="invite-share-actions"><button className="solid-button" type="button" onClick={() => void copy()}>{copied ? "✓ Message copié" : "Copier le message"}</button><button className="outline-button" type="button" onClick={email}>Ouvrir l’e-mail</button><button className="outline-button" type="button" onClick={whatsapp}>Ouvrir WhatsApp</button><button className="outline-button" type="button" onClick={() => window.open(getLink(), "_blank", "noopener,noreferrer")}>Tester le lien</button></div>
+  </div>;
 }
 
 function PermissionsModal({ member, onClose, onSave }: { member: Member; onClose: () => void; onSave: (permissions: Partial<ShopPermissions>) => Promise<void> }) {

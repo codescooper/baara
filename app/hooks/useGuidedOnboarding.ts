@@ -28,7 +28,9 @@ export function useGuidedOnboarding(identityKey: string, view: View, enabled: bo
   }, [identityKey]);
 
   useEffect(() => {
-    if (!enabled || !identityKey || scope !== identityKey || !FEATURE_GUIDES[view] || seen.includes(view)) return;
+    // Only the home page explains itself, once. Every other guide is opened from « Aide »: a
+    // window in front of each new screen got in the way of the work.
+    if (view !== "accueil" || !enabled || !identityKey || scope !== identityKey || !FEATURE_GUIDES[view] || seen.includes(view)) return;
     const timer = window.setTimeout(() => setActiveGuide(view), 0);
     return () => window.clearTimeout(timer);
   }, [enabled, identityKey, scope, seen, view]);

@@ -59,3 +59,10 @@ export async function salesPage<T>(ownerId: string, cursor: { createdAt: string;
   }
   return { sales, next: rows.results.length > limit && last ? { createdAt: last.created_at, id: last.sale_id } : null };
 }
+
+/** Every sale between two instants (end excluded), for the owner's report over a period. */
+export async function salesBetween<T>(ownerId: string, start: string, end: string): Promise<T[]> {
+  const rows = await env.DB.prepare("SELECT payload FROM shop_sales WHERE owner_id = ? AND created_at >= ? AND created_at < ?")
+    .bind(ownerId, start, end).all<{ payload: string }>();
+  return rows.results.flatMap((row) => { try { return [JSON.parse(row.payload) as T]; } catch { return []; } });
+}

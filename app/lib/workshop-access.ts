@@ -3,6 +3,7 @@ import type { WorkshopProduct } from "./workshop-models";
 import type { ChatGPTUser } from "../chatgpt-auth";
 import { isElectronicsWorkshop } from "./establishment-models";
 import { getShopAccess, isShopAccessDenied } from "./shop-access";
+import { actingIdentity } from "./assistant/acting-identity";
 
 // The workshop opens for the owner and for every team member holding the
 // « Réparation / SAV » right (reception and technician profiles by default, or a
@@ -22,7 +23,9 @@ export async function getWorkshopAccess(user: ChatGPTUser) {
       .bind(access.ownerId).first<{status:string;current_period_end:string | null}>();
     if (sub?.status !== "active" || (sub.current_period_end && Date.parse(sub.current_period_end) <= Date.now())) return null;
   }
-  return { owner:access.ownerId, actor:user.displayName, stock, shopName:typeof shop.name === "string" ? shop.name : "Atelier",
+  // A step recorded through an AI assistant says so in the repair history.
+  const assistant = actingIdentity()?.assistantName;
+  return { owner:access.ownerId, actor:assistant ? `${user.displayName} · via l’assistant ${assistant}`.slice(0,160) : user.displayName, stock, shopName:typeof shop.name === "string" ? shop.name : "Atelier",
     currency:typeof shop.currency === "string" ? shop.currency : "FCFA",
     role:access.role, canCollect:access.permissions.sell, memberId:access.memberId,
     grantIds:access.activeGrantIds.manageRepairs || [], userId:user.userId, email:user.email };

@@ -61,7 +61,7 @@ export function Journal({ currency, showSensitiveFinance }: Props) {
               <div>
                 <b>{event.label}</b>
                 {event.metadata?.expenseOccurredOn&&event.metadata.expenseRecordedAt&&<small>Dépense du {event.metadata.expenseOccurredOn.split("-").reverse().join("/")} · Enregistrée le {formatEventDate(event.metadata.expenseRecordedAt)}</small>}
-                <small>{event.metadata?.actorName || event.metadata?.actorEmail || "Compte boutique"}{event.metadata?.actorRole ? ` · ${ROLE_LABELS[event.metadata.actorRole] || event.metadata.actorRole}` : ""}</small>
+                <small>{event.metadata?.actorName || event.metadata?.actorEmail || "Compte boutique"}{event.metadata?.actorRole ? ` · ${ROLE_LABELS[event.metadata.actorRole] || event.metadata.actorRole}` : ""}{event.metadata?.assistant ? ` · via l’assistant ${event.metadata.assistant}` : ""}</small>
                 <small>{formatEventDate(event.created_at)}{event.metadata?.method ? ` · ${event.metadata.method}` : ""}</small>
                 {event.metadata?.saleUnconfirmed && <small className="journal-unconfirmed">Vente pas encore reçue par le serveur : à vérifier si cela dure</small>}
               </div>

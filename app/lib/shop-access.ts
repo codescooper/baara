@@ -4,6 +4,7 @@ import type { ChatGPTUser } from "../chatgpt-auth";
 import type { ShopPermissions, ShopRole } from "../types";
 import { isStaffRole, permissionsForRole } from "./permissions";
 import { ACTIVE_SHOP_COOKIE, extraShopId, isShopId } from "./shops";
+import { actingIdentity } from "./assistant/acting-identity";
 
 export type ShopAccess = {
   ownerId: string;
@@ -22,7 +23,7 @@ export type ShopAccess = {
 //   through POST /api/shop/create (no implicit owner role is granted on the way).
 export type ShopAccessDenied = {
   denied: true;
-  code: "member_suspended";
+  code: "member_suspended" | "shop_unavailable";
   message: string;
 };
 
@@ -55,6 +56,9 @@ const ownerAccess = (ownerId: string, ownerEmail: string): ShopAccess =>
   ({ ownerId, ownerEmail, role: "owner", permissions: permissionsForRole("owner"), activeGrantIds: {} });
 
 async function requestedShop(): Promise<string | null> {
+  // An assistant is tied to the shop chosen when it was authorized, never to a cookie.
+  const acting = actingIdentity();
+  if (acting) return acting.shopId;
   try {
     const value = (await cookies()).get(ACTIVE_SHOP_COOKIE)?.value;
     return isShopId(value) ? value : null;
@@ -65,6 +69,18 @@ async function requestedShop(): Promise<string | null> {
 export const ownsFirstShop = (userId: string) => ownsIndependentShop(userId);
 
 export async function getShopAccess(user: ChatGPTUser): Promise<ShopAccessResult> {
+  const access = await resolveShopAccess(user);
+  // An assistant only ever works in the shop it was authorized for: if the account can no
+  // longer open that shop (left the team, shop archived), it gets nothing instead of
+  // silently landing in another shop of the same account.
+  const acting = actingIdentity();
+  if (acting && !isShopAccessDenied(access) && access.ownerId !== acting.shopId) {
+    return { denied: true, code: "shop_unavailable", message: "Ce compte n’a plus accès à la boutique reliée à cet assistant." };
+  }
+  return access;
+}
+
+async function resolveShopAccess(user: ChatGPTUser): Promise<ShopAccessResult> {
   // Multi-boutiques: the shop picked with the cookie wins when this account owns it.
   // Anything else (a shop of someone else, an archived one, a forged value) is ignored
   // and the account lands on its usual shop.

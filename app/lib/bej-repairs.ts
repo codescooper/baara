@@ -15,7 +15,8 @@ export const moves: Record<Status, Status[]> = {
 export type Repair = {
   id: string; token: string; rev: number; device: string; issue: string; customer: string; reference: string;
   inspectionRequired?: boolean;
-  deviceModel?: { id: string; brand: string; model: string };
+  deviceModel?: { id: string; brand: string; model: string; category?: "mobile" | "ordinateur" };
+  category?: "mobile" | "ordinateur";
   created: string; updated: string; status: Status; quote: number | null; paid: number;
   events: {command: string; actor: string; status: Status; at: string; note?: string}[];
   /** Parts taken from the shop stock for this repair (names and quantities only, never costs). */

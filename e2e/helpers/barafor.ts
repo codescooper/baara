@@ -62,17 +62,23 @@ export async function login(page: Page, email: string) {
   await dismissGuide(page);
 }
 
-export async function openView(page: Page, desktopLabel: string, mobileLabel?: string) {
-  const escaped = desktopLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const desktop = page.getByRole("button", { name: new RegExp(`${escaped}$`) });
-  if (await desktop.isVisible().catch(() => false)) {
-    await desktop.click();
-  } else if (mobileLabel) {
-    await page.getByRole("button", { name: mobileLabel }).click();
+// The screens that are a tab of another menu entry.
+const TAB_OF: Record<string, string> = { "Étiquettes QR": "Stock", "Dépenses": "Argent", "Crédits clients": "Argent", "Clôture et ventes": "Argent", Journal: "Plus", "Ma boutique": "Plus", Aide: "Plus" };
+
+/** Opens a screen as a person does: the menu entry then its tab, or the phone's menu. */
+export async function openView(page: Page, label: string, mobileLabel?: string) {
+  const sidebar = page.getByRole("navigation", { name: "Navigation principale" });
+  const bottom = page.getByRole("navigation", { name: "Navigation mobile" });
+  await expect(sidebar.or(bottom).filter({ visible: true })).toBeVisible();
+  if (await sidebar.isVisible()) {
+    await sidebar.getByRole("button", { name: TAB_OF[label] ?? label, exact: true }).click();
+    if (TAB_OF[label]) await page.locator("nav.section-tabs").getByRole("button", { name: label, exact: true }).click();
+  } else if (mobileLabel || !TAB_OF[label]) {
+    await bottom.getByRole("button", { name: mobileLabel ?? label, exact: true }).click();
   } else {
-    throw new Error(`Vue inaccessible: ${desktopLabel}`);
+    await bottom.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("dialog", { name: "Menu" }).getByRole("button", { name: label, exact: true }).click();
   }
-  await dismissGuide(page);
 }
 
 export async function addProduct(page: Page, name = "Cacao test") {
@@ -114,6 +120,9 @@ export async function expectNoHorizontalOverflow(page: Page) {
   expect(dimensions.document, `débordement horizontal: ${dimensions.document}px > ${dimensions.viewport}px`).toBeLessThanOrEqual(dimensions.viewport + 1);
 }
 
+// The date in the top bar is masked in the screenshots, but its height still moved the whole
+// page: a long day name (« dimanche 20 décembre 2026 ») wraps on a phone, a short one does
+// not. It is kept to one line here so the references do not depend on the day of the run.
 export async function prepareStableVisuals(page: Page) {
-  await page.addStyleTag({ content: `nextjs-portal{display:none!important}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}` });
+  await page.addStyleTag({ content: `nextjs-portal{display:none!important}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}.topbar .eyebrow{max-height:1lh!important;overflow:hidden!important}` });
 }

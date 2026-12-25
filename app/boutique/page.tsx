@@ -18,7 +18,7 @@ export default async function BoutiquePage({ searchParams }: { searchParams: Pro
     if (subscription?.status !== "active" || expired) redirect("/abonnement");
   }
   const params = await searchParams;
-  const allowedViews: View[] = ["accueil", "caisse", "stock", "qr", "partage", "depenses", "credit", "journal", "outils", "equipe", "aide"];
+  const allowedViews: View[] = ["accueil", "caisse", "stock", "qr", "partage", "depenses", "credit", "journal", "outils", "equipe", "aide", "atelier", "bilan", "reglages"];
   const initialView = allowedViews.includes(params.view as View) ? params.view as View : "accueil";
   return <BaaraApp initialView={initialView} helpCategory={params.demande === "barra-fort" ? "Demande BARRA+FORT" : undefined} />;
 }

@@ -1,11 +1,14 @@
 import type { LocalDatabase } from "../../server/sqlite.ts";
 import { RepairError } from "./bej-repairs.ts";
 import { modelKey, type DeviceModel, type WorkshopPart, type WorkshopProduct } from "./workshop-models.ts";
-import { DEVICE_CATALOG } from "./device-catalog.ts";
+import { COMPUTER_CATALOG, DEVICE_CATALOG, isDeviceCategory } from "./device-catalog.ts";
 
-const defaults: DeviceModel[] = DEVICE_CATALOG.flatMap(([brand, names]) => names.map(model => ({ brand, model, id: modelKey(brand, model) })));
+const defaults: DeviceModel[] = [
+  ...DEVICE_CATALOG.flatMap(([brand, names]) => names.map(model => ({ brand, model, id: modelKey(brand, model), category: "mobile" as const }))),
+  ...COMPUTER_CATALOG.flatMap(([brand, names]) => names.map(model => ({ brand, model, id: modelKey(brand, model), category: "ordinateur" as const }))),
+];
 export function listModels(db: LocalDatabase, owner: string): DeviceModel[] {
-  const own = db.connection.prepare("SELECT model_id AS id,brand,model FROM workshop_models WHERE owner_id=?").all(owner) as DeviceModel[];
+  const own = db.connection.prepare("SELECT model_id AS id,brand,model,category FROM workshop_models WHERE owner_id=?").all(owner) as DeviceModel[];
   // A model the shop added before it entered the built-in catalogue is listed once.
   const ids = new Set(defaults.map(row => row.id));
   return [...defaults, ...own.filter(row => !ids.has(row.id))].sort((a, b) => a.brand.localeCompare(b.brand, "fr") || a.model.localeCompare(b.model, "fr", { numeric: true }));
@@ -17,13 +20,14 @@ function label(raw: unknown, name: string, min: number, max: number) {
   if (value.length < min || value.length > max) throw new RepairError(400, name + " : valeur invalide.");
   return value;
 }
-export function addModel(db: LocalDatabase, owner: string, rawBrand: unknown, rawModel: unknown) {
+export function addModel(db: LocalDatabase, owner: string, rawBrand: unknown, rawModel: unknown, rawCategory: unknown = "mobile") {
+  if (!isDeviceCategory(rawCategory)) throw new RepairError(400, "Catégorie : choisissez Mobile ou Ordinateur.");
   const brand = label(rawBrand, "Marque", 1, 60);
   const model = label(rawModel, "Modèle", 1, 80);
   const id = modelKey(brand, model);
   if (listModels(db, owner).some(row => row.id === id)) return;
-  const result = db.connection.prepare(`INSERT OR IGNORE INTO workshop_models(owner_id,model_id,brand,model)
-    SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM workshop_models WHERE owner_id=?) < 500`).run(owner, id, brand, model, owner);
+  const result = db.connection.prepare(`INSERT OR IGNORE INTO workshop_models(owner_id,model_id,brand,model,category)
+    SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM workshop_models WHERE owner_id=?) < 500`).run(owner, id, brand, model, rawCategory, owner);
   if (result.changes !== 1 && !listModels(db, owner).some(row => row.id === id)) throw new RepairError(409, "Limite de 500 modèles ajoutés atteinte.");
 }
 type PartRow = { productId: number; location: string; modelJson: string; revision: number };

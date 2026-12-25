@@ -1,9 +1,9 @@
 "use client";
 
 import { closeSaleCredits } from "../lib/credit-ledger";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { BackupData, Expense, Receipt, View } from "../types";
-import { averageBasket, calculateProfit, calculateSalesCost, countSales, decrementStock, restoreSaleStock, speakSummary as speakSummaryFn, todaysExpenses, todaysRepayments, todaysSales } from "../lib/utils";
+import { calculateProfit, decrementStock, restoreSaleStock, speakSummary as speakSummaryFn, todaysExpenses, todaysRepayments, todaysSales } from "../lib/utils";
 import { publishReceipt, recordEvent, shopIdFromScope } from "../lib/sync";
 import { loadRestoreCheckpoint, saveRestoreCheckpoint } from "../lib/restore";
 import { useBaaraState } from "../hooks/useBaaraState";
@@ -11,12 +11,19 @@ import { useCart } from "../hooks/useCart";
 import { useToast } from "../hooks/useToast";
 import { useGuidedOnboarding } from "../hooks/useGuidedOnboarding";
 
-import { Sidebar } from "./Sidebar";
+import { SectionTabs, Sidebar } from "./Sidebar";
 import { ShopSwitcher } from "./ShopSwitcher";
 import { ShopActivity } from "./ShopActivity";
 import { Topbar } from "./Topbar";
 import { MobileNav } from "./MobileNav";
+import dynamic from "next/dynamic";
+
+// The workshop (QR code, parts catalogue) is loaded only when its section is opened.
+const Workshop = dynamic(() => import("../atelier/workshop"), { ssr: false, loading: () => <p role="status">Chargement de l’atelier…</p> });
 import { Dashboard } from "./Dashboard";
+import { PeriodOverview } from "./PeriodOverview";
+import { ShopSetupChecklist } from "./ShopSetupChecklist";
+import { menuSections, sectionOf } from "../lib/navigation";
 import { Cashier } from "./Cashier";
 import { Stock } from "./Stock";
 import { Expenses } from "./Expenses";
@@ -42,7 +49,23 @@ import { CORE_GUIDE_VIEWS } from "../lib/feature-guides";
 
 export default function BaaraApp({ initialView = "accueil", helpCategory }: { initialView?: View; helpCategory?: string }) {
   const [view, setView] = useState<View>(initialView);
+  // The workshop keeps its address (/boutique?view=atelier): a reload or a shared link reopens it.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const inWorkshop = url.searchParams.get("view") === "atelier";
+    if (view === "atelier" && !inWorkshop) url.searchParams.set("view", "atelier");
+    else if (view !== "atelier" && inWorkshop) url.searchParams.delete("view");
+    else return;
+    window.history.replaceState(window.history.state, "", url);
+  }, [view]);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  // Deposit slip scanned at the checkout: the workshop opens on its file.
+  const [repairFocus, setRepairFocus] = useState<string | undefined>();
+  const clearRepairFocus = useCallback(() => setRepairFocus(undefined), []);
+  // What the home page asked the workshop to show: a status, or a new deposit.
+  const [workshopIntent, setWorkshopIntent] = useState<{ filter?: string; deposit?: boolean }>({});
+  const openWorkshop = (intent: { filter?: string; deposit?: boolean }) => { setWorkshopIntent(intent); setView("atelier"); };
+  const navigate = (next: View) => { setWorkshopIntent({}); setView(next); };
 
   const state = useBaaraState();
   const guidedOnboarding = useGuidedOnboarding(state.identityKey, view, Boolean(state.shop));
@@ -56,15 +79,18 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
   ) => recordEvent(type, label, amount, metadata, state.identityKey);
 
   const titles: Record<View, string> = {
+    bilan: "Bilan de la boutique",
+    reglages: "Ma boutique",
     accueil: `Bonjour${state.shop ? ` · ${state.shop.name}` : ""}`,
     caisse: "Nouvelle vente",
+    atelier: "Atelier",
     stock: "Mon stock",
-    qr: "QR de mes produits",
-    partage: "Tableau à partager",
-    depenses: "Mes dépenses",
+    qr: "Étiquettes QR",
+    partage: "Partage",
+    depenses: "Dépenses",
     credit: "Crédits clients",
-    journal: "Journal des preuves",
-    outils: "Clôture et sauvegarde",
+    journal: "Journal",
+    outils: "Clôture et ventes",
     equipe: "Mon équipe",
     aide: "Aide et confiance",
     pilotage: "Pilotage du lancement",
@@ -77,13 +103,8 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
   const todaySales = todaysSales(state.sales).filter((sale) => !sale.cancelled);
   const todayExpenses = todaysExpenses(state.expenses);
   const salesTotal = todaySales.reduce((sum, s) => sum + s.total, 0);
-  const purchaseCost = calculateSalesCost(todaySales);
-  const grossProfit = Math.round(salesTotal - purchaseCost);
   const expensesTotal = todayExpenses.reduce((sum, expense) => sum + expense.amount, 0);
   const profit = calculateProfit(todaySales, todayExpenses);
-  const salesCount = countSales(todaySales);
-  const avgBasket = averageBasket(todaySales);
-  const lowStock = state.products.filter((p) => p.stock <= p.min);
   const guideViews = [...CORE_GUIDE_VIEWS, ...(state.isAdmin ? ["pilotage" as View] : []), "ecosysteme" as View, "langues" as View].filter((guideView) => {
     if (guideView === "caisse") return state.permissions.sell;
     if (guideView === "stock") return state.permissions.viewStock;
@@ -209,69 +230,57 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
   if (!state.shop)
     return <Onboarding identity={state.identity} onComplete={state.updateShop} />;
 
+  const owner = state.role === "owner";
+  const workshop = (state.role === "owner" || state.permissions.manageRepairs) && isElectronicsWorkshop(state.shop.activity);
+
+  const sections = menuSections(state.permissions, { workshop, owner });
+  const salesVersion = `${state.syncState === "synced"}:${state.sales.length}:${state.sales.filter((sale) => sale.cancelled).length}:${state.expenses.length}`;
+
   return (
     <ErrorBoundary>
       <main className="app-shell">
-        <Sidebar
-          view={view}
-          setView={setView}
-          shop={state.shop}
-          isAdmin={state.isAdmin}
-          permissions={state.permissions}
-        />
+        <Sidebar view={view} setView={navigate} shop={state.shop} sections={sections} />
 
         <section className="workspace">
           <Topbar
             title={title}
+            showDate={view === "accueil"}
             identity={state.identity}
             syncState={state.syncState}
             online={state.online}
-            lowStockCount={lowStock.length}
             authProvider={state.authProvider}
-            onOpenStock={() => setView("stock")}
             isAdmin={state.isAdmin}
             onOpenPilotage={() => setView("pilotage")}
             role={state.role}
             canManageSubscription={state.permissions.manageSubscription}
-            canManageTeam={state.permissions.manageTeam}
-            onOpenTeam={() => setView("equipe")}
-            canViewStock={state.permissions.viewStock}
+            onOpenSettings={() => navigate("reglages")}
           />
-
-
+          <SectionTabs section={sectionOf(sections, view)} view={view} setView={navigate} />
 
           {state.syncError && <p role="alert" className="sync-alert">{state.syncError}</p>}
           {state.syncNotice && <p role="status" className="sync-alert sync-notice">{state.syncNotice} <button type="button" className="outline-button" onClick={state.dismissSyncNotice}>J’ai compris</button></p>}
-          {(state.role === "owner" || state.permissions.manageRepairs) && view === "accueil" && isElectronicsWorkshop(state.shop.activity) && (
-            <section className="onboarding-card" aria-label="Atelier électronique">
-              <h2>Atelier de réparation</h2>
-              <p>Enregistrez un dépôt, suivez le devis et remettez un code de suivi au client.</p>
-              <Link href="/atelier">Ouvrir l’atelier de réparation</Link>
-            </section>
-          )}
+          {view === "atelier" && (workshop
+            ? <section className="bej bej-embedded" aria-label="Atelier de réparation">
+                <Workshop shopName={state.shop.name} currency={state.shop.currency} key={JSON.stringify(workshopIntent)} initialFilter={workshopIntent.filter} startDeposit={workshopIntent.deposit} focusToken={repairFocus} onFocused={clearRepairFocus} />
+              </section>
+            : <p role="alert">L’atelier est réservé aux magasins « Vente et réparation électronique », pour le propriétaire et les membres autorisés « Réparation / SAV ».</p>)}
           {view === "accueil" && (
             <Dashboard
-              salesTotal={salesTotal}
-              purchaseCost={purchaseCost}
-              grossProfit={grossProfit}
-              expensesTotal={expensesTotal}
-              profit={profit}
-              salesCount={salesCount}
-              avgBasket={avgBasket}
-              low={lowStock}
-              onView={setView}
-              onSpeak={handleSpeak}
+              sales={state.sales}
+              expenses={state.expenses}
+              credits={state.credits}
+              products={state.products}
               currency={state.shop.currency}
-              productCount={state.products.length}
-              showSensitiveFinance={state.permissions.viewSensitiveFinance}
               permissions={state.permissions}
-              setupSaleCount={state.sales.length}
-              setupExpenseCount={state.expenses.length}
-              setupCreditCount={state.credits.length}
-              seenGuides={guidedOnboarding.seen}
-              onStartGuide={openGuide}
+              workshop={workshop}
+              online={state.online}
+              synced={state.syncState === "synced"}
+              onView={navigate}
+              onWorkshop={openWorkshop}
+              onSpeak={handleSpeak}
             />
           )}
+          {view === "bilan" && owner && <PeriodOverview currency={state.shop.currency} online={state.online} version={salesVersion} />}
           {view === "caisse" && state.permissions.sell && (
             <Cashier
               products={state.products}
@@ -287,12 +296,14 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
               onPriceChange={cart.updatePrice}
               onCheckout={onCheckout}
               currency={state.shop.currency}
+              showHelp={!state.sales.length}
               canSellOnCredit={state.permissions.manageCredits}
+              onOpenRepair={workshop ? (token) => { setRepairFocus(token); setView("atelier"); } : undefined}
             />
           )}
           {view === "stock" && state.permissions.viewStock && (
             <Stock products={state.products} setProducts={state.updateProducts} currency={state.shop.currency} onOpenQr={() => setView("qr")} showCost={state.permissions.viewSensitiveFinance} canAdjustStock={state.permissions.adjustStock} canManageCatalog={state.permissions.manageCatalog} canManageQr={state.permissions.manageQr} stockAdjustmentLimit={state.role === "cashier" ? 10 : null} onStockAdjusted={(details) => {
-              recordAppEvent("stock", `Correction stock · ${details.productName}`, 0, details);
+              recordAppEvent("stock", `Correction stock · ${details.productName} (${details.before} → ${details.after}) : ${details.reason}`.slice(0, 160), 0, details);
               showToast(`Stock corrigé · ${details.delta > 0 ? "+" : ""}${details.delta}`);
             }} />
           )}
@@ -337,14 +348,25 @@ export default function BaaraApp({ initialView = "accueil", helpCategory }: { in
               canCancelSales={state.permissions.cancelSales}
             />
           )}
-          {view === "aide" && <>{state.role==="owner"&&<p><Link href="/support-boutique">Assistance boutique</Link> · <Link href="/clients-boutique">Clients de la boutique</Link></p>}<HelpCenter initialCategory={helpCategory} guideViews={guideViews} onOpenGuide={openGuide} /></>}
-          {view === "equipe" && state.permissions.manageTeam && <>{state.role === "owner" && <><ShopSwitcher online={state.online} products={state.products} /><ShopActivity shop={state.shop} onChange={state.updateShop} /></>}<TeamManagement /></>}
+          {view === "aide" && <>
+            <HelpCenter initialCategory={helpCategory} guideViews={guideViews} onOpenGuide={openGuide} />
+            {state.permissions.manageCatalog && <ShopSetupChecklist productCount={state.products.length} saleCount={state.sales.length} expenseCount={state.expenses.length} creditCount={state.credits.length} seenGuides={guidedOnboarding.seen} permissions={state.permissions} onStart={openGuide} />}
+          </>}
+          {view === "equipe" && state.permissions.manageTeam && <TeamManagement ownerName={state.identity} />}
+          {view === "reglages" && state.role === "owner" && <><ShopSwitcher online={state.online} products={state.products} /><ShopActivity shop={state.shop} onChange={state.updateShop} />
+            <nav className="settings-links" aria-label="Réglages de la boutique">
+              <a href="/abonnement"><b>Abonnement</b><small>Activer ou renouveler la boutique</small></a>
+              <Link href="/clients-boutique"><b>Clients de la boutique</b><small>Fiches clients et comptes</small></Link>
+              <Link href="/assistant"><b>Assistant IA</b><small>Relier Claude ou ChatGPT à la boutique</small></Link>
+              <Link href="/support-boutique"><b>Assistance</b><small>Autoriser une correction par BARAFOR</small></Link>
+            </nav>
+          </>}
           {view === "pilotage" && <section className="panel"><h2>Administration Barrafort</h2><Link href="/administration">Ouvrir le portail Administration</Link></section>}
           {view === "ecosysteme" && <Ecosystem onOpen={setView} />}
           {view === "langues" && <Languages />}
         </section>
 
-        <MobileNav view={view} setView={setView} permissions={state.permissions} />
+        <MobileNav view={view} setView={navigate} sections={sections} />
 
         {receipt && (
           <ReceiptModal
