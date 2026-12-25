@@ -16,6 +16,9 @@ REMOTE="${BARAFOR_GIT_REMOTE:-origin}"
 BRANCH="${BARAFOR_GIT_BRANCH:-main}"
 PUBLIC_ORIGIN="${BARAFOR_PUBLIC_ORIGIN:-https://barafort.awema.cloud}"
 GOOGLE_ENABLED="${NEXT_PUBLIC_GOOGLE_AUTH_ENABLED:-false}"
+# Suivi SigNoz, facultatif : absent ou défectueux, il ne doit jamais bloquer un déploiement.
+OBSERVABILITY_FILE="${BARAFOR_OBSERVABILITY_FILE-/opt/observability/instrumentation/overrides/barafort.yaml}"
+OBSERVABILITY_PRELOAD="${BARAFOR_OBSERVABILITY_PRELOAD:-/opt/observability/instrumentation/node/preload.cjs}"
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
 fail() { log "ERREUR: $*" >&2; exit 1; }
@@ -125,14 +128,50 @@ rollback() {
   docker compose --env-file "$DEPLOY_ENV" -f "$COMPOSE_FILE" up -d --no-deps web || true
 }
 
+wait_healthy() {
+  for _ in $(seq 1 "${1:-60}"); do
+    status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' awema-barafort 2>/dev/null || true)"
+    [[ "$status" == healthy ]] && return 0
+    [[ "$status" == exited || "$status" == dead || "$status" == unhealthy ]] && return 1
+    sleep 2
+  done
+  return 1
+}
+
+https_ok() {
+  for _ in $(seq 1 "${1:-30}"); do
+    curl --fail --silent --max-time 10 "$health_url" >/dev/null && return 0
+    sleep 2
+  done
+  return 1
+}
+
+health_url="${PUBLIC_ORIGIN%/}/api/health"
+observed=false
+if [[ -n "$OBSERVABILITY_FILE" && -r "$OBSERVABILITY_FILE" && -r "$OBSERVABILITY_PRELOAD" ]] &&
+  docker compose --env-file "$DEPLOY_ENV" -f "$COMPOSE_FILE" -f "$OBSERVABILITY_FILE" config --quiet >/dev/null 2>&1; then
+  log "bascule de l'application avec le suivi SigNoz"
+  if docker compose --env-file "$DEPLOY_ENV" -f "$COMPOSE_FILE" -f "$OBSERVABILITY_FILE" up -d --no-deps web &&
+    wait_healthy 45 && https_ok 10; then
+    observed=true
+  else
+    # Le suivi est peut-être en cause : juger la version sans lui avant de la refuser.
+    log "échec avec le suivi SigNoz; nouvel essai sans lui"
+    docker logs --tail 40 awema-barafort >&2 || true
+  fi
+else
+  log "suivi SigNoz indisponible; déploiement sans lui"
+fi
+
+if [[ "$observed" != true ]]; then
 log "bascule de l'application"
-docker compose --env-file "$DEPLOY_ENV" -f "$COMPOSE_FILE" up -d --no-deps web
-for _ in $(seq 1 60); do
-  status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' awema-barafort 2>/dev/null || true)"
-  [[ "$status" == healthy ]] && break
-  [[ "$status" == exited || "$status" == dead || "$status" == unhealthy ]] && break
-  sleep 2
-done
+if docker compose --env-file "$DEPLOY_ENV" -f "$COMPOSE_FILE" up -d --no-deps web; then
+  wait_healthy || true
+else
+  # Ne pas quitter ici (set -e) : la version précédente doit être rétablie.
+  status="échec de docker compose"
+fi
+fi
 if [[ "${status:-}" != healthy ]]; then
   docker logs --tail 100 awema-barafort >&2 || true
   printf '%s\n' "$target" > "$FAILED_FILE"
@@ -140,16 +179,7 @@ if [[ "${status:-}" != healthy ]]; then
   fail "la nouvelle version n'est pas saine"
 fi
 
-health_url="${PUBLIC_ORIGIN%/}/api/health"
-https_ready=false
-for _ in $(seq 1 30); do
-  if curl --fail --silent --max-time 10 "$health_url" >/dev/null; then
-    https_ready=true
-    break
-  fi
-  sleep 2
-done
-if [[ "$https_ready" != true ]]; then
+if [[ "$observed" != true ]] && ! https_ok; then
   printf '%s\n' "$target" > "$FAILED_FILE"
   rollback
   fail "le contrôle HTTPS a échoué: $health_url"
@@ -161,4 +191,4 @@ rm -f "$FAILED_FILE"
 docker images awema-barafort --format '{{.Repository}}:{{.Tag}}' | while read -r old; do
   [[ "$old" == "$image" || "$old" == "$previous_image" ]] || docker rmi "$old" >/dev/null 2>&1 || true
 done
-log "déploiement réussi: ${target:0:12}"
+log "déploiement réussi: ${target:0:12} (suivi SigNoz: $observed)"
